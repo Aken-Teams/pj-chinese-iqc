@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, Fragment, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLevelNames } from '@/i18n/levels'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ChevronRight, Loader2, FileText, AlertTriangle, Layers, X, Check } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
@@ -50,7 +51,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 /* One Q-level compliance tile — CP, TMTT or 特規. The three read the same way,
-   so they are one component: a third hand-copied block was how Q1 ended up
+   so they are one component: a third hand-copied block was how CP ended up
    painting "N/A" in failure red, when N/A only means the product has no rule
    at that level. */
 function QComplianceCard({ label, status, hint }: { label: string; status: string; hint?: string }) {
@@ -72,6 +73,7 @@ function QComplianceCard({ label, status, hint }: { label: string; status: strin
 
 export default function ReviewPage() {
   const { t } = useTranslation('review')
+  const L = useLevelNames()
   const navigate = useNavigate()
   const location = useLocation()
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
@@ -82,7 +84,7 @@ export default function ReviewPage() {
   // server-side search replaces the list with a subset that excludes it.
   const [selectedLot, setSelectedLot] = useState<HistoryRow | null>(null)
   const [summary, setSummary] = useState<LotReviewSummary | null>(null)
-  // Per-electrical-item yield matrix (每片 × 每參數 × Q1/Q2/Q3) — the 徐州 layout.
+  // Per-electrical-item yield matrix (每片 × 每參數 × CP/TMTT/特規) — the 徐州 layout.
   const [matrix, setMatrix] = useState<ReviewMatrix | null>(null)
   const [loading, setLoading] = useState(true)
   const [reviewing, setReviewing] = useState(false)
@@ -214,12 +216,13 @@ export default function ReviewPage() {
   const notReviewed = selectedLot?.reviewed === false
   const hasMatrix = !!(matrix && matrix.params.length > 0)
 
-  // Export the per-electrical-item matrix (每片 × 每參數 × Q1/Q2/Q3) — the data
+  // Export the per-electrical-item matrix (每片 × 每參數 × CP/TMTT/特規) — the data
   // that lets a supplier see exactly which item drifted.
   const handleExportCsv = () => {
     if (!matrix) return
     const headers = [t('table.waferId'), t('table.bin1Yield')]
-    matrix.params.forEach((p) => headers.push(`${p} Q1`, `${p} Q2`, `${p} Q3`))
+    matrix.params.forEach((p) =>
+      headers.push(`${p} ${L.cp}`, `${p} ${L.tmtt}`, `${p} ${L.special}`))
     const rows = matrix.wafers.map((w) => {
       const row: (string | number)[] = [w.waferId, `${w.bin1Yield.toFixed(2)}%`]
       w.cells.forEach((c) => row.push(formatYield(c.q1), formatYield(c.q2), formatYield(c.q3)))
@@ -233,7 +236,8 @@ export default function ReviewPage() {
     const topHeader = matrix.params
       .map((p) => `<th colspan="3">${p}</th>`)
       .join('')
-    const subHeader = matrix.params.map(() => `<th>Q1</th><th>Q2</th><th>Q3</th>`).join('')
+    const subHeader = matrix.params
+      .map(() => `<th>${L.cp}</th><th>${L.tmtt}</th><th>${L.special}</th>`).join('')
     const body = matrix.wafers.map((w) => {
       const cells = w.cells
         .map((c) => `<td>${formatYield(c.q1)}</td><td>${formatYield(c.q2)}</td><td>${formatYield(c.q3)}</td>`)
@@ -445,7 +449,7 @@ export default function ReviewPage() {
             </table>
           </div>
 
-          {/* Per-Electrical-Item Yield Matrix — one row per wafer, Q1/Q2/Q3 per
+          {/* Per-Electrical-Item Yield Matrix — one row per wafer, CP/TMTT/特規 per
               parameter. Mirrors the original CP-review spreadsheet: a drifting
               item shows in its own cell instead of collapsing to a combined %. */}
           {hasMatrix && (
@@ -465,9 +469,9 @@ export default function ReviewPage() {
                     <tr>
                       {matrix!.params.map((p) => (
                         <Fragment key={p}>
-                          <th className="border-b border-l border-border-light px-2 py-1 text-right font-medium text-text-muted">Q1</th>
-                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">Q2</th>
-                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">Q3</th>
+                          <th className="border-b border-l border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.cp}</th>
+                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.tmtt}</th>
+                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.special}</th>
                         </Fragment>
                       ))}
                     </tr>

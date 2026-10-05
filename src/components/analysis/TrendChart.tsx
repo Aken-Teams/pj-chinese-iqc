@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLevelNames } from '@/i18n/levels'
 import ChartTooltip from './ChartTooltip'
 import type { TrendPoint } from '@/services/crossLot'
 
@@ -27,6 +28,7 @@ const VERDICT_TONE: Record<string, 'success' | 'warning' | 'error'> = {
  */
 export default function TrendChart({ points, passMin, warnMin }: TrendChartProps) {
   const { t } = useTranslation('analysis')
+  const L = useLevelNames()
   const [hover, setHover] = useState<number | null>(null)
 
   const usable = points.filter((p) => p.date && p.bin1Yield !== null)
@@ -129,7 +131,7 @@ export default function TrendChart({ points, passMin, warnMin }: TrendChartProps
             { label: t('trend.date'), value: (hovered.date ?? '').slice(0, 16).replace('T', ' ') },
             { label: 'BIN1', value: `${hovered.bin1Yield}%` },
             ...(hovered.q1Yield !== null
-              ? [{ label: 'Q1 (CP)', value: `${hovered.q1Yield}%` }] : []),
+              ? [{ label: L.cp, value: `${hovered.q1Yield}%` }] : []),
             { label: t('trend.wafers'), value: String(hovered.waferCount) },
             ...(hovered.judgement
               ? [{

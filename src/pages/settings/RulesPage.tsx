@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLevelNames } from '@/i18n/levels'
 import {
   AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, Search, Table2, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
@@ -184,6 +185,7 @@ function ImportPanel({
   onImported: (productCodes: string[]) => void
 }) {
   const { t, i18n } = useTranslation('settings')
+  const L = useLevelNames()
   const fileRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<RulesImportPreview | null>(null)
@@ -346,9 +348,9 @@ function ImportPanel({
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]">{t('rules.importColExcelParam')}</th>
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]">{t('rules.importColMatchedParam')}</th>
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-center">{t('rules.importColConfidence')}</th>
-                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">Q1</th>
-                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">Q2</th>
-                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">Q3</th>
+                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">{L.cp}</th>
+                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">{L.tmtt}</th>
+                  <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px] text-right">{L.special}</th>
                 </tr>
               </thead>
               <tbody>
@@ -585,7 +587,7 @@ function RulesMatrixModal({
     // Row 1: vendor, product, [param repeated 6 times per param]
     const row1 = ['', '']
     params.forEach((p) => row1.push(p, '', '', '', '', ''))
-    // Row 2: empty, empty, Q1-L Q1-U Q2-L Q2-U Q3-L Q3-U repeated
+    // Row 2: empty, empty, CP-L CP-U TMTT-L TMTT-U 特規-L 特規-U repeated
     const row2 = [t('rules.matrixColVendor'), t('rules.matrixColProduct')]
     params.forEach(() => {
       row2.push(
@@ -721,7 +723,7 @@ function RulesMatrixModal({
                     </th>
                   ))}
                 </tr>
-                {/* Row 2: Q1-L Q1-U Q2-L Q2-U Q3-L Q3-U repeated */}
+                {/* Row 2: CP-L CP-U TMTT-L TMTT-U 特規-L 特規-U repeated */}
                 <tr className="bg-bg-page">
                   {params.map((p, pi) => (
                     <Fragment key={`sub-${p}`}>
@@ -1010,7 +1012,7 @@ export default function RulesPage() {
               <History size={16} /> {t('rules.history')}
             </button>
             {/* Export before import: the sheet that goes out is the one that
-                comes back, already carrying the real parameter names and Q1. */}
+                comes back, already carrying the real parameter names and CP limits. */}
             <button
               onClick={handleExport}
               disabled={exporting}

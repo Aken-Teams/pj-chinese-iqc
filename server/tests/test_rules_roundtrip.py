@@ -98,6 +98,38 @@ def _add_product_row(ws, code: str):
 
 # ---------------------------------------------------------------------------
 
+def test_the_export_is_headed_in_the_new_vocabulary(seeded):
+    """徐州 asked for one naming across the system, so the sheet goes out
+    headed CP / TMTT / 特規 over Min / Max rather than Q1 / Q2 / Q3 over
+    L LIMIT / U LIMIT."""
+    ws = _export(seeded)["DBH"]
+
+    levels = [ws.cell(3, 4 + i * 2).value for i in range(3)]
+    limits = [ws.cell(4, 4).value, ws.cell(4, 5).value]
+
+    assert levels == ["CP", "TMTT", "特規"]
+    assert limits == ["Min", "Max"]
+
+
+def test_a_sheet_from_before_the_rename_still_imports(seeded, tmp_path):
+    """The reason the exporter could be switched at all: sheets 無錫 and 徐州
+    already have on disk are headed the old way, and must keep working."""
+    wb = _export(seeded)
+    ws = wb["DBH"]
+    for i, old in enumerate(("Q1", "Q2", "Q3")):
+        ws.cell(3, 4 + i * 2, old)
+    ws.cell(4, 4, "L LIMIT")
+    ws.cell(4, 5, "U LIMIT")
+    path = tmp_path / "rules-old-headers.xlsx"
+    wb.save(path)
+
+    parsed = parse_review_rules_excel(str(path))
+    rows = build_import_preview(seeded, parsed["rules"])
+
+    assert [r["param_name_excel"] for r in rows] == PARAMS
+    assert {r["status"] for r in rows} == {"update_existing"}
+
+
 def test_an_untouched_export_reimports_cleanly(seeded, tmp_path):
     """The baseline: what goes out comes back in, matched to the same
     parameters."""

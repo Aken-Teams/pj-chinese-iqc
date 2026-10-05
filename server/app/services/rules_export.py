@@ -35,16 +35,24 @@ from app.models.review import ReviewRule, RuleRevision
 from app.models.spec import CpSpec
 from app.models.vendor import Vendor
 
-# Q1 | Q2 | Q3, each with a lower and an upper limit.
-Q_LEVELS = ("Q1", "Q2", "Q3")
+# CP | TMTT | 特規, each with a lower and an upper limit.
+#
+# These used to be headed Q1 | Q2 | Q3 over L LIMIT | U LIMIT. 徐州 asked for
+# one vocabulary across the system (CP coding test-MBU3.pptx p4), and their
+# own 電性管控表 already heads these columns CP / TMTT / 特規 over Min / Max,
+# so the sheet now goes out in the names the people filling it in use. The
+# importer reads both spellings, which is what lets this change land without
+# stranding every sheet exported before it.
+Q_LEVELS = ("CP", "TMTT", "特規")
+LIMIT_LABELS = ("Min", "Max")
 COLS_PER_PARAM = len(Q_LEVELS) * 2
 FIRST_DATA_COL = 4          # column D, matching the importer
 
 HEADER_NOTE = (
     "電性管控項目：\n"
-    "Q1 L&U Limit 與供應商 CP data 管控一致（系統已依 CP 檔案帶出，可修改）\n"
-    "Q2 L&U Limit 由本廠自行制定，看管控項目的良率\n"
-    "Q3 選填"
+    "CP L&U Limit 與供應商 CP data 管控一致（系統已依 CP 檔案帶出，可修改）\n"
+    "TMTT L&U Limit 由本廠自行制定，看管控項目的良率\n"
+    "特規 選填"
 )
 
 _HEAD_FILL = PatternFill("solid", fgColor="EFE9E1")
@@ -149,7 +157,7 @@ def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int
                 lv.fill = _LEVEL_FILL
                 ws.merge_cells(start_row=3, start_column=lc,
                                end_row=3, end_column=lc + 1)
-                for k, label in enumerate(("L LIMIT", "U LIMIT")):
+                for k, label in enumerate(LIMIT_LABELS):
                     h = ws.cell(4, lc + k, label)
                     h.font = Font(size=9)
                     h.fill = _HEAD_FILL
