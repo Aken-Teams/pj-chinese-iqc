@@ -40,10 +40,39 @@ def parse_review_rules_excel(file_path: str) -> dict[str, Any]:
     return {"sheets_parsed": sheets_parsed, "rules": all_rules}
 
 
+# The same three levels, spelled two ways. This system's exporter writes
+# Q1 / Q2 / Q3 over L LIMIT / U LIMIT; 徐州's 電性管控表 heads the identical
+# columns CP / TMTT / 特規 over Min / Max. Reading only the first spelling did
+# not fail loudly — the level scan found nothing, fell back to "assume 2
+# levels", and then stepped 4 columns through a 6-column parameter, so every
+# parameter after the first was read off the wrong cells. A silent misread of
+# a limits table is worse than a rejected file.
+_Q_LEVELS = {
+    "Q1": 1, "CP": 1,
+    "Q2": 2, "TMTT": 2,
+    "Q3": 3, "特规": 3, "特規": 3,
+}
+_LIMIT_LABELS = {"L LIMIT", "U LIMIT", "MIN", "MAX", "LOWER", "UPPER", "下限", "上限"}
+
+
+def _q_level(value) -> int | None:
+    """Which Q level this header cell names, or None if it names nothing."""
+    if value is None:
+        return None
+    return _Q_LEVELS.get(str(value).strip().upper())
+
+
+def _is_structural_label(text: str) -> bool:
+    """True for a header cell that belongs to the table's own scaffolding
+    rather than naming an electrical parameter."""
+    key = text.strip().upper()
+    return key in _Q_LEVELS or key in _LIMIT_LABELS
+
+
 def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
     """Parse a single sheet from the review rules Excel."""
     row2 = rows[1]  # param names
-    row3 = rows[2]  # Q1, Q2, Q3 labels
+    row3 = rows[2]  # Q-level labels: Q1/Q2/Q3 or CP/TMTT/特規
 
     # Detect param positions by scanning row2 from col index 3 (col D)
     param_columns: list[dict] = []
@@ -51,14 +80,14 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
     max_col = len(row2)
     while col < max_col:
         val = row2[col]
-        if val is not None and str(val).strip() and str(val).strip() not in ("Q1", "Q2", "Q3", "L LIMIT", "U LIMIT"):
+        if val is not None and str(val).strip() and not _is_structural_label(str(val)):
             param_name = str(val).strip()
-            # Count Q-levels by scanning row3 for sequential Q1, Q2, Q3
+            # Count levels by scanning row3 for a sequential 1, 2, 3 — in
+            # whichever vocabulary this sheet uses.
             q_count = 0
             expected_q = 1
             for qc in range(col, min(col + 18, len(row3) if row3 else 0), 2):
-                q_label = str(row3[qc]).strip().upper() if row3[qc] else ""
-                if q_label == f"Q{expected_q}":
+                if _q_level(row3[qc]) == expected_q:
                     q_count += 1
                     expected_q += 1
                 else:

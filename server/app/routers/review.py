@@ -159,6 +159,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
 
     q1_compliance = compliance(has_q1_rules, lambda w: w.q1Yield)
     q2_compliance = compliance(has_q2_rules, lambda w: w.q2Yield)
+    q3_compliance = compliance(has_q3_rules, lambda w: w.q3Yield)
 
     # A lot that has not been through 執行審核 has no stored judgement, and the
     # bar would be blank on a page that is already showing a verdict per wafer.
@@ -185,6 +186,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         totalDies=total_dies,
         q1Compliance=q1_compliance,
         q2Compliance=q2_compliance,
+        q3Compliance=q3_compliance,
         wafers=wafer_rows,
         judgement=judgement,
         judgedYield=judged_yield,

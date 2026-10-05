@@ -49,6 +49,26 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+/* One Q-level compliance tile — CP, TMTT or 特規. The three read the same way,
+   so they are one component: a third hand-copied block was how Q1 ended up
+   painting "N/A" in failure red, when N/A only means the product has no rule
+   at that level. */
+function QComplianceCard({ label, status, hint }: { label: string; status: string; hint?: string }) {
+  const tone =
+    status === 'PASS' ? 'text-success' :
+    status === 'N/A' ? 'text-text-muted' : 'text-error'
+  return (
+    <div className="bg-bg-card p-4">
+      <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{label}</span>
+      <div className={`mt-1 font-heading text-2xl font-bold ${tone}`}>{status}</div>
+      <StatusBadge status={status} />
+      {status === 'N/A' && hint && (
+        <div className="mt-2 text-[11px] text-text-muted leading-tight">{hint}</div>
+      )}
+    </div>
+  )
+}
+
 
 export default function ReviewPage() {
   const { t } = useTranslation('review')
@@ -375,35 +395,22 @@ export default function ReviewPage() {
           )}
 
           {/* Summary Cards */}
-          <div className="mt-5 flex gap-4">
-            <div className="flex-1 bg-bg-card p-4">
+          {/* Five tiles no longer fit one row on a laptop, so they wrap rather
+              than squeezing each other thin. */}
+          <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+            <div className="bg-bg-card p-4">
               <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('summary.avgYield')}</span>
               <div className="mt-1 font-heading text-2xl font-bold text-text-primary">{summary.avgYield.toFixed(2)}%</div>
               <span className="text-[12px] font-semibold text-success">{t('summary.wafersPassed', { count: summary.waferCount })}</span>
             </div>
-            <div className="flex-1 bg-bg-card p-4">
+            <div className="bg-bg-card p-4">
               <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('summary.waferCount')}</span>
               <div className="mt-1 font-heading text-2xl font-bold text-text-primary">{summary.waferCount}</div>
               <span className="text-[12px] text-text-secondary">{t('summary.totalDies', { total: summary.totalDies.toLocaleString() })}</span>
             </div>
-            <div className="flex-1 bg-bg-card p-4">
-              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('summary.q1')}</span>
-              <div className={`mt-1 font-heading text-2xl font-bold ${summary.q1Compliance === 'PASS' ? 'text-success' : 'text-error'}`}>{summary.q1Compliance}</div>
-              <StatusBadge status={summary.q1Compliance} />
-            </div>
-            <div className="flex-1 bg-bg-card p-4">
-              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('summary.q2')}</span>
-              <div className={`mt-1 font-heading text-2xl font-bold ${
-                summary.q2Compliance === 'PASS' ? 'text-success' :
-                summary.q2Compliance === 'N/A' ? 'text-text-muted' : 'text-error'
-              }`}>{summary.q2Compliance}</div>
-              <StatusBadge status={summary.q2Compliance} />
-              {summary.q2Compliance === 'N/A' && (
-                <div className="mt-2 text-[11px] text-text-muted leading-tight">
-                  {t('q2NotConfigured')}
-                </div>
-              )}
-            </div>
+            <QComplianceCard label={t('summary.q1')} status={summary.q1Compliance} />
+            <QComplianceCard label={t('summary.q2')} status={summary.q2Compliance} hint={t('q2NotConfigured')} />
+            <QComplianceCard label={t('summary.q3')} status={summary.q3Compliance} hint={t('q3NotConfigured')} />
           </div>
 
           {/* Overview Table — per-wafer BIN1 + status only. Per-item Q yields

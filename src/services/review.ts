@@ -24,6 +24,8 @@ export interface LotReviewSummary {
   totalDies: number
   q1Compliance: string
   q2Compliance: string
+  /** 特規. 徐州 judges on this alongside CP and TMTT. */
+  q3Compliance: string
   wafers: WaferRow[]
 
   /** What the system worked out from the site's thresholds — advisory. */

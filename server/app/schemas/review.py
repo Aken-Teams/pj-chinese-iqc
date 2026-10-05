@@ -49,6 +49,9 @@ class LotReviewSummary(BaseModel):
     totalDies: int
     q1Compliance: str
     q2Compliance: str
+    # 徐州 judges on 特規 (Q3) alongside CP and TMTT. The yield behind it has
+    # been computed and stored all along; it just had nowhere to surface.
+    q3Compliance: str = "N/A"
     wafers: list[WaferReviewRow]
 
     # What the system worked out from the site's thresholds, and the yield it
