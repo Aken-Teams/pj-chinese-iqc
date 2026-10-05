@@ -66,7 +66,9 @@ class RulePreviewRow(BaseModel):
     q2_upper: float | None = None
     q3_lower: float | None = None
     q3_upper: float | None = None
-    status: str  # "ready" | "update_existing" | "auto_create" | "no_param_match" | "no_vendor"
+    # Importable: ready | update_existing | auto_create | new_param |
+    # no_param_match. Blocked: no_vendor.
+    status: str
 
 
 class RulesImportPreview(BaseModel):

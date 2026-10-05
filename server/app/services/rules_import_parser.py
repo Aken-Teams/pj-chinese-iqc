@@ -297,7 +297,18 @@ def build_import_preview(
 
         if matched:
             status = "update_existing" if has_existing else "ready"
+        elif not db_params:
+            # The product carries no parameter names yet because no CP file has
+            # been uploaded for it. There is nothing to match against, and that
+            # is the normal state for a product whose limits are being set up
+            # ahead of its first delivery — 無錫 saw all 16 rows of a new
+            # 東部高科 型號 flagged "無匹配" with nothing importable. The Excel
+            # name is the only name there is, so take it.
+            status = "new_param"
         else:
+            # The product does have parameters and none of them look like this
+            # one. Still importable under the Excel name, but worth a look: it
+            # is usually a renamed or mistyped 電性項目.
             status = "no_param_match"
 
         preview.append({

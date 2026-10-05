@@ -28,7 +28,12 @@ const LIMIT_KEYS: { key: LimitKey; labelKey: string }[] = [
   { key: 'q3_upper', labelKey: 'q3Upper' },
 ]
 
-const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create']
+// Everything import-confirm can write. 'new_param' and 'no_param_match' both
+// land under the Excel's own parameter name — the backend has always supported
+// that, but the preview used to file them as blocked warnings, which meant a
+// product with no CP data yet could never have its rules set up in advance.
+// Only 'no_vendor' is genuinely un-importable.
+const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create', 'new_param', 'no_param_match']
 
 type RuleDraft = Omit<ReviewRule, 'id'>
 
@@ -156,6 +161,8 @@ function StatusBadge({ status, t }: { status: string; t: (k: string) => string }
       return <span className={`${base} bg-blue-100 text-blue-800`}><RefreshCw size={12} className="shrink-0" />{t('rules.importStatusUpdate')}</span>
     case 'auto_create':
       return <span className={`${base} bg-purple-100 text-purple-800`}><PackagePlus size={12} className="shrink-0" />{t('rules.importStatusAutoCreate')}</span>
+    case 'new_param':
+      return <span className={`${base} bg-teal-100 text-teal-800`}><PackagePlus size={12} className="shrink-0" />{t('rules.importStatusNewParam')}</span>
     case 'no_param_match':
       return <span className={`${base} bg-amber-100 text-amber-800`}><AlertTriangle size={12} className="shrink-0" />{t('rules.importStatusNoMatch')}</span>
     case 'no_vendor':

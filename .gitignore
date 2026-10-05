@@ -81,3 +81,6 @@ ehthumbs.db
 Desktop.ini
 
 data/
+# Real CP files pulled from production for regression testing (~100MB).
+# Tests under server/tests/ skip when this is absent.
+test_uploads/

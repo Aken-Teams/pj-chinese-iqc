@@ -204,9 +204,14 @@ def import_preview(
     # Build preview with DB matching
     preview_rows = build_import_preview(db, raw_rules)
 
+    # Importable covers everything the confirm step can actually write. A row
+    # with no parameter match still has a name (the Excel one) and limits, and
+    # import-confirm has always been able to create it — only the preview
+    # counted it as a blocked warning, which made "set the rules up before the
+    # first CP file arrives" impossible. Only a missing vendor is fatal.
     ready = sum(
         1 for r in preview_rows
-        if r["status"] in ("ready", "update_existing", "auto_create")
+        if r["status"] in ("ready", "update_existing", "auto_create", "new_param", "no_param_match")
     )
     warning = sum(
         1 for r in preview_rows

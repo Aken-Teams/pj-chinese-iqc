@@ -28,6 +28,8 @@ _ERR = {
         "xls_not_supported": "此 .xls 檔案無法讀取，可能已損毀或受密碼保護；請用 Excel 另存後再上傳",
         "parse_failed": "檔案解析失敗：{detail}",
         "no_format_config": "廠商 {vendor} 尚未設定格式模板，請先至「廠商管理」設定後再上傳",
+        "format_other_site": "廠商 {vendor} 的格式模板目前掛在{sites}，本廠區無法使用。請至「廠商管理」將模板加掛本廠區後再上傳。",
+        "detect_other_site": "此檔案比對到的是{sites}的格式模板（{vendor}），本廠區無法使用。請至「廠商管理」將模板加掛本廠區，或改選本廠區已設定的廠商。",
         "unsupported_format": "不支援此檔案格式，請上傳 .xlsx、.xlsm、.xls、.csv 或 .txt 格式",
         "product_vendor_mismatch": "產品 {code} 已屬於廠商 {existing}，無法以 {new} 匯入。請確認廠商選擇，或先在「審核規則」刪除衝突的產品規則。",
     },
@@ -36,6 +38,8 @@ _ERR = {
         "xls_not_supported": "此 .xls 文件无法读取，可能已损坏或受密码保护；请用 Excel 另存后再上传",
         "parse_failed": "文件解析失败：{detail}",
         "no_format_config": "厂商 {vendor} 尚未设定格式模板，请先至「厂商管理」设定后再上传",
+        "format_other_site": "厂商 {vendor} 的格式模板目前挂在{sites}，本厂区无法使用。请至「厂商管理」将模板加挂本厂区后再上传。",
+        "detect_other_site": "此文件比对到的是{sites}的格式模板（{vendor}），本厂区无法使用。请至「厂商管理」将模板加挂本厂区，或改选本厂区已设定的厂商。",
         "unsupported_format": "不支持此文件格式，请上传 .xlsx、.xlsm、.xls、.csv 或 .txt 格式",
         "product_vendor_mismatch": "产品 {code} 已属于厂商 {existing}，无法以 {new} 导入。请确认厂商选择，或先在\"审核规则\"删除冲突的产品规则。",
     },
@@ -44,6 +48,8 @@ _ERR = {
         "xls_not_supported": "This .xls file could not be read; it may be corrupt or password-protected.",
         "parse_failed": "Failed to parse file: {detail}",
         "no_format_config": "Vendor {vendor} has no format configured. Please set it up in Vendor Management first.",
+        "format_other_site": "Vendor {vendor}'s format templates belong to {sites} and are not available to this site. Add the template to your site in Vendor Management first.",
+        "detect_other_site": "This file matches a {sites} format template ({vendor}), which this site cannot use. Add the template to your site in Vendor Management, or pick a vendor configured for this site.",
         "unsupported_format": "Unsupported file format. Please upload .xlsx, .xlsm, .xls, .csv or .txt files.",
         "product_vendor_mismatch": "Product {code} already belongs to vendor {existing}, cannot import as {new}. Please verify the vendor selection, or remove the conflicting product rules first.",
     },
@@ -83,9 +89,9 @@ def _check_supported(original_name: str, err: dict) -> None:
 
 
 def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, user=None) -> DynamicParser:
-    """Build a parser for an explicitly chosen vendor. When the vendor has
-    multiple templates, probe each and keep the one with the most data rows.
-    Only the uploader's own site templates are considered (no cross-site mix)."""
+    """Build a parser for an explicitly chosen vendor, picking the best of that
+    vendor's templates. Only the uploader's own site templates are considered
+    (no cross-site mix)."""
     vendor_obj = db.query(Vendor).filter(Vendor.code == vendor).first()
     if not vendor_obj:
         raise HTTPException(400, err["no_format_config"].format(vendor=vendor))
@@ -94,22 +100,12 @@ def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, 
         db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_obj.id), user
     ).all()
     if not fmts:
-        raise HTTPException(400, err["no_format_config"].format(vendor=vendor))
+        raise HTTPException(
+            400,
+            _no_format_message(err, vendor, db, user, vendor_obj),
+        )
 
-    if len(fmts) == 1:
-        return DynamicParser.from_vendor_format(vendor, fmts[0])
-
-    best_parser, best_rows = None, 0
-    for fmt in fmts:
-        parser = DynamicParser.from_vendor_format(vendor, fmt)
-        try:
-            rows = parser.preview(actual_path).get("dataRows", 0)
-        except Exception:
-            continue
-        if rows > best_rows:
-            best_rows, best_parser = rows, parser
-
-    return best_parser or DynamicParser.from_vendor_format(vendor, fmts[0])
+    return _best_format_parser(vendor, fmts, actual_path)
 
 
 def _preview_quality(pv: dict) -> tuple:
@@ -149,6 +145,109 @@ def _looks_like_id(value) -> bool:
     return bool(text) and ":" not in text and len(text) <= 40
 
 
+def _best_format_parser(vendor_code: str, fmts: list, file_path: str) -> DynamicParser:
+    """Pick the template that reads `file_path` best, ranked by _preview_quality.
+
+    This used to be decided on row count alone, in two separate copies (the
+    explicit-vendor preview and the confirm step), while auto-detection ranked
+    on _preview_quality. That split is what 無錫 hit: choosing 東部高科 by hand
+    landed on whichever DBH template read the most rows, which was not the one
+    carrying the 型號/批號 metadata cells, so the file imported as
+    "DBH_default" with a blank lot. One ranking now serves all three paths.
+    """
+    if len(fmts) == 1:
+        return DynamicParser.from_vendor_format(vendor_code, fmts[0])
+
+    best_parser, best_score = None, None
+    for fmt in fmts:
+        parser = DynamicParser.from_vendor_format(vendor_code, fmt)
+        try:
+            pv = parser.preview(file_path)
+        except Exception:
+            continue
+        if pv.get("dataRows", 0) <= 0:
+            continue
+        score = _preview_quality(pv)
+        if best_score is None or score > best_score:
+            best_parser, best_score = parser, score
+
+    # Nothing read a single row: fall back to the first template so the caller
+    # reports a parse failure on a real attempt rather than a missing parser.
+    return best_parser or DynamicParser.from_vendor_format(vendor_code, fmts[0])
+
+
+def _clean_id(value) -> str | None:
+    """The value when it reads as a real identifier, None when it is a label or
+    a stray cell that leaked in from a misaimed template."""
+    return str(value).strip() if _looks_like_id(value) else None
+
+
+def _site_names(domains) -> str:
+    """Readable site names for a set of domain codes, for an error message."""
+    from app.services.ad_auth import AD_DOMAINS
+    labels = {d["code"]: d["name"] for d in AD_DOMAINS}
+    names = sorted({labels.get(d, d) for d in domains if d})
+    return "、".join(names) if names else "其他廠區"
+
+
+def _out_of_scope_formats(db: Session, user, vendor_obj=None) -> list:
+    """Templates this user's site may NOT use — the complement of
+    scope_formats_by_domain. Empty for an admin, who may use every template."""
+    q = db.query(VendorFormat)
+    if vendor_obj is not None:
+        q = q.filter(VendorFormat.vendor_id == vendor_obj.id)
+    in_scope = {f.id for f in scope_formats_by_domain(q, user).all()}
+    return [f for f in q.all() if f.id not in in_scope]
+
+
+def _no_format_message(err: dict, vendor: str, db: Session, user, vendor_obj) -> str:
+    """Why this vendor has no usable template.
+
+    "尚未設定格式模板" is wrong — and sends the user off to build a duplicate —
+    when the template exists but is tagged to another 廠區. 無錫 hit exactly
+    this: 東部高科's PJ0120N600G1 template was filed under 徐州, and the upload
+    simply behaved as if no template existed.
+    """
+    others = _out_of_scope_formats(db, user, vendor_obj)
+    if others:
+        return err["format_other_site"].format(
+            vendor=vendor, sites=_site_names(f.domain for f in others)
+        )
+    return err["no_format_config"].format(vendor=vendor)
+
+
+def _cross_site_detect(file_path: str, db: Session, user) -> tuple[str, str] | None:
+    """When nothing in this site matched, find whether another site's template
+    reads the file. Returns (vendor_code, site_names) or None.
+
+    Only ever reached on the failure path, so probing the out-of-scope
+    templates costs nothing in the normal case.
+    """
+    candidates = _out_of_scope_formats(db, user)
+    if not candidates:
+        return None
+    vendor_codes = {
+        v.id: v.code for v in db.query(Vendor).all()
+    }
+    best, best_score = None, None
+    for fmt in candidates:
+        code = vendor_codes.get(fmt.vendor_id)
+        if not code:
+            continue
+        try:
+            pv = DynamicParser.from_vendor_format(code, fmt).preview(file_path)
+        except Exception:
+            continue
+        if pv.get("dataRows", 0) <= 0:
+            continue
+        score = _preview_quality(pv)
+        if best_score is None or score > best_score:
+            best, best_score = (code, fmt.domain), score
+    if not best:
+        return None
+    return best[0], _site_names([best[1]])
+
+
 def _detect_best_across_vendors(actual_path: str, db: Session, user=None) -> tuple[str | None, DynamicParser | None, int]:
     """Probe every vendor's every format template against the file and return
     the (vendor_code, parser, data_rows) of the best reading. Only the
@@ -176,6 +275,17 @@ def _detect_best_across_vendors(actual_path: str, db: Session, user=None) -> tup
     return best_vendor, best_parser, best_rows
 
 
+def _cannot_detect_message(err: dict, file_path: str, db: Session, user) -> str:
+    """"Cannot detect" is a dead end when the matching template merely belongs
+    to another 廠區. Say which site has it, so the fix is one setting away
+    instead of a rebuilt template."""
+    hit = _cross_site_detect(file_path, db, user)
+    if hit:
+        vendor_code, sites = hit
+        return err["detect_other_site"].format(vendor=vendor_code, sites=sites)
+    return err["cannot_detect"]
+
+
 def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, db: Session = None, user=None):
     """Return (parser_instance, path_to_use).
 
@@ -192,7 +302,7 @@ def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, 
 
     _, parser, _ = _detect_best_across_vendors(actual_path, db, user)
     if not parser:
-        raise HTTPException(400, err["cannot_detect"])
+        raise HTTPException(400, _cannot_detect_message(err, actual_path, db, user))
     return parser, actual_path
 
 
@@ -207,7 +317,12 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     if not vendor:
         raise HTTPException(400, f"Vendor {result.vendor_code} not found in database")
 
-    product_code = result.product_id.strip() if result.product_id else ""
+    # Gate the parsed identifiers the same way the preview does. Hiding a bogus
+    # product in the preview but writing it anyway would be worse than either
+    # alone: it created real products named after stray labels ("End Time:")
+    # that then had to be cleaned out of 審核規則 by hand.
+    product_code = _clean_id(result.product_id) or ""
+    lot_code = _clean_id(result.lot_id)
     if not product_code:
         product_code = f"{result.vendor_code}_default"
 
@@ -250,11 +365,11 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     # A lot with no readable number cannot be identified, so it always gets its
     # own row rather than collecting unrelated uploads together.
     lot = None
-    if result.lot_id:
+    if lot_code:
         lot = (
             db.query(Lot)
             .filter(
-                Lot.lot_id == result.lot_id,
+                Lot.lot_id == lot_code,
                 Lot.product_id == product.id,
                 Lot.domain == domain,
             )
@@ -265,11 +380,11 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     merged_into_existing = lot is not None
     if lot is None:
         lot = Lot(
-            lot_id=result.lot_id,
+            lot_id=lot_code,
             mark_lot_id=result.mark_lot_id,
             product_id=product.id,
             test_program=result.test_program,
-            file_name=result.lot_id,
+            file_name=lot_code,
             status="pending",
             domain=domain,
             test_date=getattr(result, "test_date", None),
@@ -403,7 +518,7 @@ async def upload_cp_data(
     elif det_parser:
         parser = det_parser
     else:
-        raise HTTPException(400, err["cannot_detect"])
+        raise HTTPException(400, _cannot_detect_message(err, actual_path, db, user))
 
     try:
         preview = parser.preview(actual_path)
@@ -419,8 +534,13 @@ async def upload_cp_data(
         diePerWafer=preview.get("diePerWafer"),
         dataRows=preview["dataRows"],
         format=preview["format"],
-        productId=preview.get("productId"),
-        lotId=preview.get("lotId"),
+        # A template aimed at the wrong cells still returns *something* here: a
+        # VIS file read under XRW's template previewed its product as
+        # "End Time:" and its lot as a timestamp. _looks_like_id already gates
+        # these for ranking; showing them unfiltered claimed a reading the
+        # parse had not actually made. Blank is the honest answer.
+        productId=_clean_id(preview.get("productId")),
+        lotId=_clean_id(preview.get("lotId")),
         paramNames=preview.get("paramNames", []),
         detectedVendor=det_vendor,
         detectedRows=det_rows,
@@ -453,25 +573,13 @@ def confirm_upload(
         db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_obj.id), user
     ).all()
     if not fmts:
-        raise HTTPException(400, f"Vendor {vendor_code} has no format configured")
+        raise HTTPException(
+            400, _no_format_message(err, vendor_code, db, user, vendor_obj)
+        )
 
-    # Auto-detect best template when multiple exist
-    if len(fmts) == 1:
-        parser = DynamicParser.from_vendor_format(vendor_code, fmts[0])
-    else:
-        best_parser = None
-        best_rows = 0
-        for fmt in fmts:
-            p = DynamicParser.from_vendor_format(vendor_code, fmt)
-            try:
-                preview = p.preview(file_path)
-                rows = preview.get("dataRows", 0)
-                if rows > best_rows:
-                    best_rows = rows
-                    best_parser = p
-            except Exception:
-                continue
-        parser = best_parser or DynamicParser.from_vendor_format(vendor_code, fmts[0])
+    # Same ranking as the preview step, so confirming imports the file the
+    # preview showed rather than whatever template happened to read most rows.
+    parser = _best_format_parser(vendor_code, fmts, file_path)
 
     result = parser.parse(file_path)
     return _persist_result(result, db, err, domain=user.domain)
