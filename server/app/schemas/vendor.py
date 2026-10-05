@@ -91,6 +91,11 @@ class VendorFormatCreate(_LayoutExtras):
 
 class VendorFormatUpdate(_LayoutExtras):
     format_name: str | None = None
+    # Which 廠區 may use this template. Settable here because it was previously
+    # fixed at creation with no way to change it: 東部高科 supply both 徐州 and
+    # 無錫, their shared template was filed under 徐州, and 無錫's only recourse
+    # was to delete and rebuild it. Send null for "every site".
+    domain: str | None = None
     header_row: int | None = None
     data_start_row: int | None = None
     lower_limit_row: int | None = None
@@ -131,6 +136,13 @@ class VendorFormatResponse(_LayoutExtras):
     # Newest sample kept for this template, for the download action.
     sampleToken: str | None = None
     sampleName: str | None = None
+    # Re-reading that sample with this template: ok / suspect / broken /
+    # unchecked, plus a short reason key and the numbers behind it. A template
+    # is otherwise only exercised at upload time, by which point a bad reading
+    # looks like a problem with the file.
+    health: str = "unchecked"
+    healthReason: str | None = None
+    healthDetail: dict | None = None
 
     class Config:
         from_attributes = True

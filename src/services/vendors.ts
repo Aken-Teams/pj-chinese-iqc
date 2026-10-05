@@ -100,6 +100,13 @@ export interface VendorFormat {
   /** Newest kept sample, for the download action on the template row. */
   sampleToken?: string | null
   sampleName?: string | null
+  /** Re-reading this template's own sample: ok / suspect / broken / unchecked. */
+  health?: string
+  healthReason?: string | null
+  healthDetail?: {
+    params?: number; wafers?: number; rows?: number
+    productId?: string | null; lotId?: string | null; sampleName?: string | null
+  } | null
 }
 
 export interface Product {

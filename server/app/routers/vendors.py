@@ -16,6 +16,7 @@ from app.models.wafer import Wafer
 from app.models.analytics import CpkResult as CpkResultModel
 from app.models.ai import AiAnomaly
 from app.models.vendor_score import VendorScore
+from app.services.format_health import check_format
 from app.schemas.vendor import (
     VendorCreate, VendorResponse,
     VendorFormatCreate, VendorFormatUpdate, VendorFormatResponse,
@@ -200,6 +201,10 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
         if newest:
             item.sampleToken = newest.stored_name
             item.sampleName = newest.file_name
+        health = check_format(db, fmt, vendor.code)
+        item.health = health["status"]
+        item.healthReason = health["reason"]
+        item.healthDetail = health["detail"]
         out.append(item)
     return out
 
@@ -221,13 +226,33 @@ def create_format(vendor_id: int, req: VendorFormatCreate, site: str = "",
 
 
 @router.put("/{vendor_id}/formats/{fmt_id}", response_model=VendorFormatResponse)
-def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate, db: Session = Depends(get_db)):
-    fmt = db.query(VendorFormat).filter(
-        VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id
+def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
+                  db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Edit a template. `domain` moves it between 廠區 — see the schema.
+
+    This used to take no user at all, so any site could rewrite another site's
+    template. That was survivable while the layout was all that could change;
+    it is not once a template can be reassigned.
+    """
+    fmt = scope_formats_by_domain(
+        db.query(VendorFormat).filter(
+            VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id
+        ),
+        user,
     ).first()
     if not fmt:
+        # 404 rather than 403: a site has no business learning that another
+        # site's template exists.
         raise HTTPException(404, "Format not found")
-    for field, value in req.model_dump(exclude_unset=True).items():
+
+    fields = req.model_dump(exclude_unset=True)
+    if "domain" in fields and not can_see_all_domains(user):
+        # A site may share its template with everyone or keep it to itself.
+        # Handing it to a third site is an admin's call.
+        if fields["domain"] not in (None, user.domain):
+            raise HTTPException(403, "Cannot assign a template to another site")
+
+    for field, value in fields.items():
         setattr(fmt, field, value)
     db.commit()
     db.refresh(fmt)

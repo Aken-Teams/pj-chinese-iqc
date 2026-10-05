@@ -183,6 +183,43 @@ function FormatHelpDiagram({ t: tv }: { t: (k: string) => string }) {
 }
 
 /* ── Format row editor ── */
+/* Whether a template still reads the file it was built from. Shown here
+   because a template is otherwise only exercised at upload time, by which
+   point a bad reading looks like a problem with the uploaded file — which is
+   how 無錫 lost a round of testing to a 世界先進 template that reported 669
+   wafers for a single-wafer file. */
+function HealthBadge({ fmt }: { fmt: VendorFormat }) {
+  const { t } = useTranslation('settings')
+  const status = fmt.health ?? 'unchecked'
+  if (status === 'ok') return null
+
+  const REASONS: Record<string, string> = {
+    no_params: 'healthNoParams', no_wafers: 'healthNoWafers', no_rows: 'healthNoRows',
+    parse_failed: 'healthParseFailed', product_is_a_label: 'healthProductLabel',
+    lot_is_a_label: 'healthLotLabel', too_many_wafers: 'healthTooManyWafers',
+    no_sample: 'healthNoSample', sample_missing: 'healthSampleMissing',
+  }
+  const tone = status === 'broken'
+    ? 'bg-badge-fail text-error'
+    : status === 'suspect' ? 'bg-badge-warn text-warning' : 'bg-bg-card text-text-muted'
+  const label = t(`vendors.health${status.charAt(0).toUpperCase()}${status.slice(1)}`)
+  const reason = fmt.healthReason ? t(`vendors.${REASONS[fmt.healthReason] ?? 'healthUnchecked'}`) : ''
+  const d = fmt.healthDetail
+  const detail = d && d.sampleName
+    ? t('vendors.healthDetail', {
+        file: d.sampleName, params: d.params ?? 0, wafers: d.wafers ?? 0, rows: d.rows ?? 0,
+      })
+    : ''
+
+  return (
+    <span className={`flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${tone}`}
+          title={[reason, detail, t('vendors.healthHint')].filter(Boolean).join('\n')}>
+      {status === 'unchecked' ? <HelpCircle size={11} /> : <AlertTriangle size={11} />}
+      {label}
+    </span>
+  )
+}
+
 function FormatRow({
   fmt,
   vendorId,
@@ -285,6 +322,22 @@ function FormatRow({
     onDeleted?.()
   }
 
+  // Which 廠區 may use this template. It used to be fixed at creation with no
+  // way to change it, so 東部高科's shared template — filed under 徐州 — simply
+  // did not exist as far as 無錫's uploads were concerned, and rebuilding a
+  // duplicate was the only way out. "" here means every site.
+  async function moveSite(domain: string | null) {
+    if (!fmt) return
+    setSaving(true)
+    try {
+      onSaved(await updateVendorFormat(vendorId, fmt.id, { domain }))
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (!editing) {
     return (
       <div className="flex items-center gap-3 flex-wrap px-4 py-3 bg-bg-page
@@ -310,10 +363,22 @@ function FormatRow({
             <Download size={15} />
           </button>
         )}
-        {fmt?.domain && (
-          <span className="px-1.5 py-0.5 bg-bg-card text-text-secondary text-[10px] font-semibold rounded">
-            {siteLabel(fmt.domain)}
-          </span>
+        {fmt && <HealthBadge fmt={fmt} />}
+        {fmt && (
+          <select
+            value={fmt.domain ?? ''}
+            disabled={saving}
+            onChange={(e) => moveSite(e.target.value || null)}
+            title={t('vendors.formatSiteHint')}
+            className="border border-border-light bg-bg-card px-1.5 py-0.5 text-[10px]
+                       font-semibold text-text-secondary outline-none
+                       focus:border-accent/60 disabled:opacity-50 cursor-pointer"
+          >
+            <option value="">{t('vendors.formatSiteAll')}</option>
+            {siteOptions('').slice(1).map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         )}
         <button onClick={() => setWizardOpen(true)} title={t('wizard.openSaved')}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-accent text-white
