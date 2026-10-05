@@ -12,6 +12,12 @@ class Product(Base):
     # own product + specs/rules copy, so 無錫 and 徐州 can both have "A033A"
     # independently. Null domain = legacy (pre-separation), treated as 徐州.
     product_code = Column(String(50), nullable=False)
+    # The vendor's public model number (JJW 對外型號 JMT3401LJ for Product ID
+    # J001A). Products are keyed on product_code — that is what the CP files
+    # carry — but 徐州's 電性管控表 identifies its rows by this instead, so the
+    # mapping has to be recorded to read that sheet at all. Null until a sheet
+    # that carries both has been imported. See migration 020.
+    external_code = Column(String(50))
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)

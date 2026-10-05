@@ -352,6 +352,15 @@
     "invalid": "Requires 0 < WARN <= PASS <= 100",
     "basisNote": "Judged on CP-level yield. CP-level limits are the vendor's own CP limits, so CP-level yield reproduces the bin yield — one basis serves both sites.",
     "holdBelow": "HOLD below {{warn}}%",
-    "savedOk": "Saved"
+    "savedOk": "Saved",
+    "gatesTitle": "Vendor bars",
+    "gatesDesc": "An extra acceptance bar on one grade for one vendor, on top of the site judgement. The stricter of the two wins.",
+    "addGate": "Add vendor bar",
+    "removeGate": "Remove",
+    "gateVendor": "Vendor",
+    "gateLevel": "Grade",
+    "gateNone": "No vendor bars set",
+    "gateDuplicate": "This vendor already has a bar at that grade",
+    "gateNoLimits": "A grade with no limits configured leaves this bar inactive"
   }
 }

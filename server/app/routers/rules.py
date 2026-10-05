@@ -290,6 +290,14 @@ def import_confirm(
                     products_created += 1
                 product_cache[item.product_code] = product_id
 
+        # Remember the model number alongside the product. The control
+        # standard carries both; recording it is what later lets 徐州's
+        # 電性管控表 — which carries only the model number — be read at all.
+        if item.external_code:
+            prod = db.query(Product).filter(Product.id == product_id).first()
+            if prod is not None and not prod.external_code:
+                prod.external_code = item.external_code
+
         existing = (
             db.query(ReviewRule)
             .filter(

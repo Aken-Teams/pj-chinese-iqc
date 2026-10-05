@@ -58,7 +58,12 @@ class ReviewThreshold(Base):
     __tablename__ = "review_thresholds"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    domain = Column(String(20), unique=True)
+    domain = Column(String(20))
+    # Null/null is the site's own row. A row naming a vendor and a level is an
+    # extra gate on top of it — 徐州 judge 捷捷微 on 特規 ≥ 97% and 祥瑞微 on
+    # ≥ 95%, over and above the site bands. See migration 021.
+    vendor_id = Column(Integer, ForeignKey("vendors.id"))
+    level = Column(String(4))                      # "q1" / "q2" / "q3", or null
     pass_min = Column(DOUBLE, nullable=False)      # >= this -> PASS
     warn_min = Column(DOUBLE, nullable=False)      # >= this -> WARN, below -> HOLD
     # Which yield the cut-offs read: "q1" (against the limits) or "bin1".

@@ -27,6 +27,7 @@ from app.schemas.review import (
     BatchReviewResponse,
     BatchReviewItem,
     ConfirmJudgementRequest,
+    ThresholdDelete,
     ThresholdResponse,
     ThresholdUpdate,
 )
@@ -347,10 +348,14 @@ def list_thresholds(
     q = db.query(ReviewThreshold)
     if not can_see_all_domains(user):
         q = q.filter(ReviewThreshold.domain.in_([user.domain, None]))
+    rows = q.order_by(ReviewThreshold.domain.is_(None),
+                      ReviewThreshold.domain,
+                      ReviewThreshold.level).all()
+    codes = {v.id: v.code for v in db.query(Vendor).all()}
     return [ThresholdResponse(domain=t.domain, passMin=float(t.pass_min),
-                              warnMin=float(t.warn_min), basis=t.basis or "q1")
-            for t in q.order_by(ReviewThreshold.domain.is_(None),
-                                ReviewThreshold.domain).all()]
+                              warnMin=float(t.warn_min), basis=t.basis or "q1",
+                              vendorCode=codes.get(t.vendor_id), level=t.level)
+            for t in rows]
 
 
 @router.put("/thresholds", response_model=ThresholdResponse)
@@ -367,9 +372,16 @@ def update_threshold(
         raise HTTPException(
             400, "Thresholds must satisfy 0 < WARN <= PASS <= 1 (fractions, not percent)")
 
-    row = db.query(ReviewThreshold).filter(ReviewThreshold.domain == domain).first()
+    vendor_id = _vendor_id_for(db, req.vendorCode)
+    if req.level is not None and req.level not in ("q1", "q2", "q3"):
+        raise HTTPException(400, "level must be one of q1, q2, q3")
+    if req.vendorCode and req.level is None:
+        raise HTTPException(
+            400, "A per-vendor bar must say which grade it applies to (level)")
+
+    row = _find_threshold(db, domain, vendor_id, req.level)
     if row is None:
-        row = ReviewThreshold(domain=domain)
+        row = ReviewThreshold(domain=domain, vendor_id=vendor_id, level=req.level)
         db.add(row)
     row.pass_min = req.passMin
     row.warn_min = req.warnMin
@@ -377,5 +389,49 @@ def update_threshold(
     row.updated_by = user.id
     row.updated_at = datetime.utcnow()
     db.commit()
+    codes = {v.id: v.code for v in db.query(Vendor).all()}
     return ThresholdResponse(domain=row.domain, passMin=float(row.pass_min),
-                             warnMin=float(row.warn_min), basis=row.basis)
+                             warnMin=float(row.warn_min), basis=row.basis,
+                             vendorCode=codes.get(row.vendor_id), level=row.level)
+
+
+@router.delete("/thresholds", status_code=204)
+def delete_threshold(
+    req: ThresholdDelete,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Remove a per-vendor gate. A site's own row cannot be deleted — without
+    it there is nothing to judge on."""
+    if not can_see_all_domains(user) and req.domain != user.domain:
+        raise HTTPException(403, "Cannot edit another site's thresholds")
+    if req.level is None:
+        raise HTTPException(400, "A site's own thresholds cannot be removed")
+    row = _find_threshold(db, req.domain, _vendor_id_for(db, req.vendorCode), req.level)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+
+
+def _vendor_id_for(db: Session, code: str | None) -> int | None:
+    if not code:
+        return None
+    vendor = db.query(Vendor).filter(Vendor.code == code).first()
+    if vendor is None:
+        raise HTTPException(400, f"Vendor {code} not found")
+    return vendor.id
+
+
+def _find_threshold(db: Session, domain, vendor_id, level):
+    """NULL is not a value SQL compares with `=`, so each null part of the key
+    has to be matched with IS NULL or the site's own row is never found again
+    and a duplicate is written on every save."""
+    q = db.query(ReviewThreshold).filter(
+        ReviewThreshold.domain == domain if domain is not None
+        else ReviewThreshold.domain.is_(None),
+        ReviewThreshold.vendor_id == vendor_id if vendor_id is not None
+        else ReviewThreshold.vendor_id.is_(None),
+        ReviewThreshold.level == level if level is not None
+        else ReviewThreshold.level.is_(None),
+    )
+    return q.first()

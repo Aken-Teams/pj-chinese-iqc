@@ -86,6 +86,9 @@ class RuleImportItem(BaseModel):
     product_id: int | None = None
     vendor_code: str | None = None
     product_code: str | None = None
+    # The vendor's public model number, recorded on the product so a later
+    # sheet keyed only on it can be resolved.
+    external_code: str | None = None
     param_name: str
     q1_lower: float | None = None
     q1_upper: float | None = None

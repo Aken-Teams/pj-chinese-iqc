@@ -69,14 +69,99 @@ def _is_structural_label(text: str) -> bool:
     return key in _Q_LEVELS or key in _LIMIT_LABELS
 
 
+# --- identifier columns -----------------------------------------------------
+#
+# The first three columns identify the product, and two sheets in use lay them
+# out differently:
+#
+#   exporter / 徐州 JJW 管控表   產品型號 | JJW Product ID | JJW 對外型號
+#   徐州 MOS 電性管控表          晶片供應商 | 晶片型號      | 強茂型號
+#
+# The system keys products on the vendor's own Product ID (J018A, A050A …) —
+# the middle column of the first layout. Cross-checking both sheets against the
+# codes real CP files actually carry confirmed it: 強茂型號 maps to 產品型號 and
+# 晶片型號 maps to 對外型號, and neither is the key. Reading these by position
+# is how a sheet can be parsed confidently into the wrong product entirely, so
+# they are found by header, and a sheet carrying no Product ID column is
+# rejected rather than guessed at.
+_VENDOR_HEADERS = ("晶片供應商", "晶片供应商", "供應商", "供应商", "vendor", "supplier")
+_PRODUCT_ID_HEADERS = ("product id", "productid", "料號", "料号")
+_PJXZ_HEADERS = ("產品型號", "产品型号", "強茂型號", "强茂型号")
+# The vendor's public model number. 徐州's 電性管控表 heads it 晶片型號; the
+# control standard and the exporter head the same values 對外型號.
+_EXTERNAL_HEADERS = ("對外型號", "对外型号", "晶片型號", "晶片型号")
+
+
+class SheetLayoutError(Exception):
+    """The sheet's identifier columns could not be resolved."""
+
+
+def _data_start_col(rows: list[tuple]) -> int:
+    """Where the limits block begins — the first column naming a parameter in
+    row 2. Everything to its left identifies the product.
+
+    Derived rather than fixed at column D for two reasons. A sheet may carry a
+    fourth identifier column (徐州 adding a Product ID to their 電性管控表 would
+    naturally append it rather than insert it at the front), and a fixed
+    boundary would read it as a parameter. And reading row 2 rather than row 1
+    steps around the exporter's own explanatory note, which sits in D1 and
+    contains the word 供應商 — searching row 1 that far identified the note as
+    the vendor column and dropped every data row.
+    """
+    row2 = rows[1] if len(rows) > 1 else ()
+    for j, v in enumerate(row2):
+        if v is not None and str(v).strip() and not _is_structural_label(str(v)):
+            return j if j >= 1 else 3
+    return 3
+
+
+def _header_index(header: tuple, needles: tuple, limit: int) -> int | None:
+    for j, v in enumerate(header[:limit]):
+        if v and any(n in str(v).strip().lower() for n in needles):
+            return j
+    return None
+
+
+def _identifier_columns(rows: list[tuple]) -> dict:
+    """Resolve {vendor, product, pjxz} column indices from the header row.
+
+    Falls back to the historical positions (A = 產品型號, B = Product ID) only
+    when the header names nothing recognisable, so existing unheadered sheets
+    keep working.
+    """
+    header = rows[0] if rows else ()
+    limit = _data_start_col(rows)
+    vendor = _header_index(header, _VENDOR_HEADERS, limit)
+    product = _header_index(header, _PRODUCT_ID_HEADERS, limit)
+    pjxz = _header_index(header, _PJXZ_HEADERS, limit)
+    external = _header_index(header, _EXTERNAL_HEADERS, limit)
+
+    if vendor is None and product is None and pjxz is None and external is None:
+        return {"vendor": None, "product": 1, "pjxz": 0, "external": 2}
+
+    if product is None and external is None:
+        raise SheetLayoutError(
+            "找不到可識別產品的欄位。請確認表中含「Product ID」或「對外型號」其中一欄。"
+        )
+    return {"vendor": vendor, "product": product, "pjxz": pjxz, "external": external}
+
+
+def _vendor_code_from(cell) -> str:
+    """"JJW捷捷微" -> "JJW". The code and the Chinese name share one cell."""
+    text = str(cell).strip()
+    m = re.match(r"[A-Za-z0-9_-]+", text)
+    return (m.group(0) if m else text).upper()
+
+
 def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
     """Parse a single sheet from the review rules Excel."""
     row2 = rows[1]  # param names
     row3 = rows[2]  # Q-level labels: Q1/Q2/Q3 or CP/TMTT/特規
 
-    # Detect param positions by scanning row2 from col index 3 (col D)
+    # Detect param positions by scanning row2 from wherever the limits block
+    # actually starts, not from a fixed column D.
     param_columns: list[dict] = []
-    col = 3
+    col = _data_start_col(rows)
     max_col = len(row2)
     while col < max_col:
         val = row2[col]
@@ -104,17 +189,44 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
             col += 1
 
     # Parse data rows (row 5+, index 4+)
+    cols = _identifier_columns(rows)
     rules: list[dict] = []
+
+    def cell(row, idx):
+        if idx is None or idx >= len(row) or row[idx] is None:
+            return ""
+        return str(row[idx]).strip()
+
+    # A vendor column is written once per group and left blank down the rest of
+    # the group (a merged cell, as far as the reader is concerned), so it is
+    # carried forward. Dropping rows with a blank first column — the old rule —
+    # threw away 20 of 徐州's 22 products without a word.
+    current_vendor = None
+
     for row_idx in range(4, len(rows)):
         row = rows[row_idx]
-        if not row or not row[0]:
+        if not row:
             continue
 
-        product_code_pjxz = str(row[0]).strip() if row[0] else ""
-        product_id_vendor = str(row[1]).strip() if len(row) > 1 and row[1] else ""
+        if cols["vendor"] is not None:
+            raw_vendor = cell(row, cols["vendor"])
+            if raw_vendor:
+                current_vendor = _vendor_code_from(raw_vendor)
+            row_vendor = current_vendor
+        else:
+            row_vendor = vendor_code
+        if not row_vendor:
+            continue
 
-        if not product_id_vendor:
-            # Alias row (no product ID) — skip
+        product_code_pjxz = cell(row, cols["pjxz"])
+        product_id_vendor = cell(row, cols["product"])
+        external_code = cell(row, cols.get("external"))
+
+        # A sheet keyed only on the model number leaves product_code empty for
+        # the DB layer to resolve through Product.external_code. A row with
+        # neither is a package variant sharing the row above's Product ID (a
+        # merged cell): its limits are already carried by that row.
+        if not product_id_vendor and not external_code:
             continue
 
         for param_info in param_columns:
@@ -143,7 +255,8 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
             rules.append({
                 "product_code": product_id_vendor,
                 "product_code_pjxz": product_code_pjxz,
-                "vendor_code": vendor_code,
+                "external_code": external_code,
+                "vendor_code": row_vendor,
                 "param_name_excel": param_info["name"],
                 **limits,
             })
@@ -177,6 +290,30 @@ def _normalize_param_name(name: str) -> str:
     s = re.sub(r"^([a-z]+)\d+_", r"\1_", s)
     s = re.sub(r"_-(\d)", r"_\1", s)
     return s
+
+
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _test_conditions(normalized: str) -> list[str]:
+    """The numbers in a parameter name are its test condition, not noise.
+
+    RDS at -10V and RDS at -1.8V are different measurements, but normalising
+    away the sign and the index digit leaves "rds_10v" and "rds_1.8v" two edits
+    apart — close enough for the Levenshtein tier to call them a 76% match and
+    import -10V's limits onto the -1.8V parameter. 徐州's JJW sheet hits this:
+    their P-channel parts have no -10V column at all.
+
+    The Bin suffix is dropped first — that is an index, not a condition.
+    """
+    return _NUMBER_RE.findall(normalized.split("&")[0])
+
+
+def _conditions_conflict(a: str, b: str) -> bool:
+    """True when both names state a test condition and the two disagree.
+    Silent on names that carry no number, so nothing else tightens."""
+    ca, cb = _test_conditions(a), _test_conditions(b)
+    return bool(ca) and bool(cb) and ca != cb
 
 
 def _levenshtein(s1: str, s2: str) -> int:
@@ -217,6 +354,8 @@ def fuzzy_match_param(
     best, best_score = None, 0.0
     for p in db_params:
         pn = _normalize_param_name(p)
+        if _conditions_conflict(en, pn):
+            continue
         if en in pn or pn in en:
             if 0.8 > best_score:
                 best_score = 0.8
@@ -226,6 +365,8 @@ def fuzzy_match_param(
     if best_score < 0.8:
         for p in db_params:
             pn = _normalize_param_name(p)
+            if _conditions_conflict(en, pn):
+                continue
             d = _levenshtein(en, pn)
             mx = max(len(en), len(pn))
             if mx == 0:
@@ -282,6 +423,31 @@ def build_import_preview(
     for rule in parsed_rules:
         vendor_id = vendors.get(rule["vendor_code"])
         product_code = rule["product_code"]
+
+        external_code = rule.get("external_code") or ""
+
+        # A sheet keyed only on the model number (徐州's 電性管控表 heads its
+        # rows 晶片型號) carries no Product ID. Resolve it through the mapping
+        # the control standard already taught the system.
+        if not product_code and external_code:
+            q = db.query(Product).filter(Product.external_code == external_code)
+            if vendor_id:
+                q = q.filter(Product.vendor_id == vendor_id)
+            resolved = q.first()
+            if resolved:
+                product_code = resolved.product_code
+            else:
+                # Creating a product keyed on a model number would never match
+                # the CP files, which carry the Product ID. Say what is missing.
+                preview.append({
+                    **rule,
+                    "product_code": external_code,
+                    "product_id": None,
+                    "param_name_matched": None,
+                    "match_confidence": 0.0,
+                    "status": "no_product_id",
+                })
+                continue
 
         # Lookup product
         cache_key = (vendor_id or 0, product_code)
@@ -342,6 +508,7 @@ def build_import_preview(
 
         preview.append({
             **rule,
+            "product_code": product_code,
             "product_id": product.id,
             "param_name_matched": matched,
             "match_confidence": confidence,

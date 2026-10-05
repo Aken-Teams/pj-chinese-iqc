@@ -48,6 +48,9 @@ export interface ReviewThreshold {
   passMin: number
   warnMin: number
   basis: string
+  /** Set together on a per-vendor gate; both null on a site's own row. */
+  vendorCode?: string | null
+  level?: string | null
 }
 
 export async function getThresholds(): Promise<ReviewThreshold[]> {
@@ -57,6 +60,16 @@ export async function getThresholds(): Promise<ReviewThreshold[]> {
 export async function updateThreshold(t: ReviewThreshold): Promise<ReviewThreshold> {
   return apiFetch('/review/thresholds', {
     method: 'PUT',
+    body: JSON.stringify(t),
+  })
+}
+
+/** Remove a per-vendor gate. A site's own row cannot be deleted. */
+export async function deleteThreshold(
+  t: Pick<ReviewThreshold, 'domain' | 'vendorCode' | 'level'>,
+): Promise<void> {
+  return apiFetch('/review/thresholds', {
+    method: 'DELETE',
     body: JSON.stringify(t),
   })
 }

@@ -352,6 +352,15 @@
     "invalid": "門檻須符合 0 < WARN ≤ PASS ≤ 100",
     "basisNote": "判定基準為 CP 層級良率。CP 層級上下限與供應商 CP data 管控一致，因此 CP 層級良率等同 Bin 良率，兩廠共用同一套邏輯。",
     "holdBelow": "低於 {{warn}}% 判 HOLD",
-    "savedOk": "已儲存"
+    "savedOk": "已儲存",
+    "gatesTitle": "廠商門檻",
+    "gatesDesc": "在廠區判定之上，針對個別廠商的某一等級再加一道允收標準。兩者取較嚴者。",
+    "addGate": "新增廠商門檻",
+    "removeGate": "移除",
+    "gateVendor": "廠商",
+    "gateLevel": "等級",
+    "gateNone": "尚未設定廠商門檻",
+    "gateDuplicate": "此廠商的該等級已有門檻",
+    "gateNoLimits": "此等級若未設限值，該門檻不會生效"
   }
 }

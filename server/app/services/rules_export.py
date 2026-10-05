@@ -167,6 +167,11 @@ def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int
             # Column A is only a label; the importer keys on column B.
             ws.cell(r, 1, product.product_code)
             ws.cell(r, 2, product.product_code).font = Font(bold=True)
+            # The column has always been headed 對外型號 and always left empty.
+            # Writing it means an exported sheet carries the mapping back out
+            # again, instead of the knowledge living only in 徐州's own file.
+            if product.external_code:
+                ws.cell(r, 3, product.external_code)
             rules = {rule.param_name: rule for rule in db.query(ReviewRule)
                      .filter(ReviewRule.product_id == product.id).all()}
             cp = _cp_limits(db, product)

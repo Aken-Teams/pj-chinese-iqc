@@ -84,6 +84,10 @@ class ThresholdResponse(BaseModel):
     passMin: float
     warnMin: float
     basis: str
+    # Set together on a per-vendor gate (徐州 hold 捷捷微 to 特規 ≥ 97%); both
+    # null on a site's own PASS/WARN/HOLD row.
+    vendorCode: str | None = None
+    level: str | None = None
 
 
 class ThresholdUpdate(BaseModel):
@@ -91,6 +95,14 @@ class ThresholdUpdate(BaseModel):
     passMin: float
     warnMin: float
     basis: str = "q1"
+    vendorCode: str | None = None
+    level: str | None = None
+
+
+class ThresholdDelete(BaseModel):
+    domain: str | None = None
+    vendorCode: str | None = None
+    level: str | None = None
 
 
 class ElectricalParam(BaseModel):

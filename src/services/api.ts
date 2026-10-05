@@ -30,6 +30,11 @@ export async function apiFetch<T>(
     throw new Error(err.detail || `API Error ${res.status}`)
   }
 
+  // A 204 carries no body, and parsing one as JSON throws — a DELETE that
+  // succeeded would surface to the caller as a failure.
+  if (res.status === 204 || res.headers.get('content-length') === '0') {
+    return undefined as T
+  }
   return res.json()
 }
 

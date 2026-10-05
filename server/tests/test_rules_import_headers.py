@@ -32,8 +32,12 @@ def _sheet_rows(level_labels, limit_labels, n_levels):
     def blank():
         return [None] * width
 
+    # The three identifier headers the exporter writes, so the sheet resolves
+    # its columns the same way a real one does.
     r1 = blank()
     r1[0] = "產品型號"
+    r1[1] = "JJW Product ID"
+    r1[2] = "JJW 對外型號"
     r2, r3, r4 = blank(), blank(), blank()
     for i, p in enumerate(PARAMS):
         base = 3 + i * n_levels * 2
