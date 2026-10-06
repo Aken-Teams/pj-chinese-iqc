@@ -38,6 +38,13 @@ const LIMIT_KEYS: { key: LimitKey; labelKey: string }[] = [
 // Only 'no_vendor' is genuinely un-importable.
 const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create', 'new_param', 'no_param_match']
 
+/** The identity a row carries when nothing resolved it — the model and package
+ *  codes from its sheet. Rows sharing it are the same part, so one answer
+ *  settles all of them. */
+function identityOf(row: RulePreviewRow): string {
+  return `${row.vendor_code}|${row.external_code}|${row.product_code_pjxz}`
+}
+
 type RuleDraft = Omit<ReviewRule, 'id'>
 
 function RuleRow({
@@ -210,6 +217,20 @@ function ImportPanel({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [importedCodes, setImportedCodes] = useState<string[]>([])
+  // Answers to "which product is this?", keyed by the identity a row carries.
+  //
+  // A sheet can name a part by a model or package code that exists nowhere in
+  // any CP file — 徐州's does, and theirs is the sheet they actually maintain.
+  // No amount of parsing recovers the link, so the only place it can come from
+  // is the person looking at the screen. They say it once per part; the confirm
+  // step records it on the product and nothing asks again.
+  const [resolved, setResolved] = useState<Record<string, Product>>({})
+  const [candidates, setCandidates] = useState<Product[]>([])
+
+  useEffect(() => {
+    if (!preview) return
+    getProducts(target).then(setCandidates).catch(() => setCandidates([]))
+  }, [preview, target])
 
   async function handleUpload() {
     if (!file) return
@@ -232,11 +253,18 @@ function ImportPanel({
     setError('')
     try {
       const importable = preview.rules
-        .filter((r) => IMPORTABLE_STATUSES.includes(r.status))
+        .map((r) => {
+          const pick = resolved[identityOf(r)]
+          return pick ? { ...r, product_id: pick.id, product_code: pick.product_code } : r
+        })
+        .filter((r) => IMPORTABLE_STATUSES.includes(r.status) || r.product_id !== null)
         .map((r) => ({
           product_id: r.product_id,
           vendor_code: r.vendor_code,
           product_code: r.product_code,
+          product_code_pjxz: r.product_code_pjxz,
+          external_code: r.external_code,
+          status: r.status,
           param_name: r.param_name_matched || r.param_name_excel,
           q1_lower: r.q1_lower,
           q1_upper: r.q1_upper,
@@ -267,7 +295,15 @@ function ImportPanel({
     }
   }
 
-  const readyRows = preview?.rules.filter((r) => IMPORTABLE_STATUSES.includes(r.status)) ?? []
+  const readyRows = preview?.rules.filter(
+    (r) => IMPORTABLE_STATUSES.includes(r.status) || resolved[identityOf(r)]) ?? []
+  // One entry per unidentified part, not per row: a part with five parameters
+  // asks one question, not five.
+  const unresolved = Array.from(new Map(
+    (preview?.rules ?? [])
+      .filter((r) => r.status === 'no_product_id')
+      .map((r) => [identityOf(r), r]),
+  ).values())
 
   return (
     <div className="bg-bg-card border border-border-light p-6 mb-6">
@@ -379,6 +415,63 @@ function ImportPanel({
             <span className="text-text-muted">({preview.sheets_parsed.join(', ')})</span>
           </div>
 
+          {/* Asked above the table, because until these are answered the rows
+              below are a list of failures rather than a preview. */}
+          {unresolved.length > 0 && (
+            <div className="mb-4 border border-warning/40 bg-badge-warn p-4">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-warning">
+                    {t('rules.identifyTitle', { count: unresolved.length })}
+                  </p>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
+                    {t('rules.identifyHint')}
+                  </p>
+                  <div className="mt-3 flex flex-col gap-2">
+                    {unresolved.map((row) => {
+                      const key = identityOf(row)
+                      const options = candidates.filter(
+                        (p) => !row.vendor_code || p.vendor_code === row.vendor_code)
+                      return (
+                        <div key={key} className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                          <span className="font-mono font-semibold text-text-primary">
+                            {row.external_code || row.product_code}
+                          </span>
+                          {row.product_code_pjxz && (
+                            <span className="font-mono text-text-muted">
+                              {row.product_code_pjxz}
+                            </span>
+                          )}
+                          <span className="text-text-muted">→</span>
+                          <Select
+                            size="sm"
+                            className="w-[220px]"
+                            placeholder={t('rules.identifyPick')}
+                            value={resolved[key]?.product_code ?? ''}
+                            options={options.map((p) => ({
+                              value: p.product_code,
+                              label: `${p.vendor_code} / ${p.product_code}`,
+                            }))}
+                            onChange={(code) => {
+                              const hit = options.find((p) => p.product_code === code)
+                              setResolved((prev) => {
+                                const next = { ...prev }
+                                if (hit) next[key] = hit
+                                else delete next[key]
+                                return next
+                              })
+                            }}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="border border-border-light overflow-auto max-h-[400px]">
             <table className="w-full text-left text-sm">
               <thead className="bg-bg-page sticky top-0">
@@ -396,7 +489,8 @@ function ImportPanel({
               </thead>
               <tbody>
                 {preview.rules.map((row, i) => (
-                  <ImportPreviewRow key={i} row={row} t={t} />
+                  <ImportPreviewRow key={i} row={row} t={t}
+                                    resolvedAs={resolved[identityOf(row)]?.product_code} />
                 ))}
               </tbody>
             </table>
@@ -424,8 +518,13 @@ function ImportPanel({
   )
 }
 
-function ImportPreviewRow({ row, t }: { row: RulePreviewRow; t: (k: string) => string }) {
-  const isGood = IMPORTABLE_STATUSES.includes(row.status)
+function ImportPreviewRow({ row, t, resolvedAs }: {
+  row: RulePreviewRow
+  t: (k: string) => string
+  /** Set once a person has said which product this row's 型號 is. */
+  resolvedAs?: string
+}) {
+  const isGood = IMPORTABLE_STATUSES.includes(row.status) || !!resolvedAs
   const bgClass = isGood ? '' : 'bg-red-50/50'
 
   const fmtLimits = (lo: number | null, hi: number | null) => {

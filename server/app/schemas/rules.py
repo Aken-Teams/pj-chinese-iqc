@@ -54,7 +54,11 @@ class ReviewRuleResponse(BaseModel):
 
 class RulePreviewRow(BaseModel):
     product_code: str
+    # 強茂型號 and 晶片型號 as the sheet carries them. Returned so the confirm
+    # step can record both on the product — a sheet keyed on either resolves
+    # next time without the operator supplying the mapping again.
     product_code_pjxz: str = ""
+    external_code: str = ""
     product_id: int | None = None
     vendor_code: str
     param_name_excel: str
@@ -67,7 +71,11 @@ class RulePreviewRow(BaseModel):
     q3_lower: float | None = None
     q3_upper: float | None = None
     # Importable: ready | update_existing | auto_create | new_param |
-    # no_param_match. Blocked: no_vendor.
+    # no_param_match.
+    # Blocked: no_vendor (unknown vendor), no_product_id (the sheet's model or
+    # package code resolves to no product here), no_cp_param (a datasheet
+    # heading the product has no test for — importing it would create a limit
+    # no CP file can ever report).
     status: str
 
 
@@ -89,6 +97,14 @@ class RuleImportItem(BaseModel):
     # The vendor's public model number, recorded on the product so a later
     # sheet keyed only on it can be resolved.
     external_code: str | None = None
+    # 徐州's own code for the packaged part, recorded for the same reason. The
+    # more precise of the two: one model number can cover several packages and
+    # they do not share limits.
+    product_code_pjxz: str | None = None
+    # What the preview decided about this row. Sent back so the server can
+    # refuse what the preview refused, instead of trusting the client to have
+    # filtered it.
+    status: str | None = None
     param_name: str
     q1_lower: float | None = None
     q1_upper: float | None = None

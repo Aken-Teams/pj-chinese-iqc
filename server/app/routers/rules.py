@@ -440,7 +440,22 @@ def import_confirm(
     # Cache: product_code -> product_id (refreshed after auto-create)
     product_cache: dict[str, int] = {}
 
+    # Rows the preview refused. The client sends back what it was given, so the
+    # guard lives here too: a blocked row that slipped through would write the
+    # exact thing the preview exists to prevent — a limit on a parameter name no
+    # CP file reports, which reads as configured and measures nothing.
+    BLOCKED = {"no_vendor", "no_cp_param"}
+
     for item in req.rules:
+        status = getattr(item, "status", "") or ""
+        # no_product_id is blocked only while it is still unresolved. The
+        # preview lets a person say which product an unrecognised 型號 is, and
+        # that answer arrives as a product_id on a row the server itself had
+        # refused — the whole point being that the mapping exists nowhere in the
+        # data and only a person can supply it.
+        if status in BLOCKED or (status == "no_product_id" and not item.product_id):
+            skipped += 1
+            continue
         product_id = item.product_id
 
         # Auto-create product if needed
@@ -479,13 +494,17 @@ def import_confirm(
                     products_created += 1
                 product_cache[item.product_code] = product_id
 
-        # Remember the model number alongside the product. The control
-        # standard carries both; recording it is what later lets 徐州's
-        # 電性管控表 — which carries only the model number — be read at all.
-        if item.external_code:
+        # Remember the other two names this product goes by. The control
+        # standard carries all three on one row; recording them is what later
+        # lets 徐州's 電性管控表 — which carries neither Product ID nor anything
+        # else resolvable — be read at all.
+        if item.external_code or item.product_code_pjxz:
             prod = db.query(Product).filter(Product.id == product_id).first()
-            if prod is not None and not prod.external_code:
-                prod.external_code = item.external_code
+            if prod is not None:
+                if item.external_code and not prod.external_code:
+                    prod.external_code = item.external_code
+                if item.product_code_pjxz and not prod.package_code:
+                    prod.package_code = item.product_code_pjxz
 
         existing = (
             db.query(ReviewRule)

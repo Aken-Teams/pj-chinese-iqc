@@ -52,7 +52,10 @@ export async function deleteRule(id: number): Promise<void> {
 
 export interface RulePreviewRow {
   product_code: string
+  /** 強茂型號 and 晶片型號 as the sheet carries them; sent back on confirm so
+   *  the product records both and a later sheet keyed on either resolves. */
   product_code_pjxz: string
+  external_code: string
   product_id: number | null
   vendor_code: string
   param_name_excel: string
@@ -88,6 +91,14 @@ export interface RuleImportItem {
   product_id: number | null
   vendor_code: string | null
   product_code: string | null
+  /** 徐州's own code for the packaged part, recorded on the product so a later
+   *  sheet keyed only on it resolves. */
+  product_code_pjxz: string | null
+  /** The vendor's public model number, recorded for the same reason. */
+  external_code: string | null
+  /** What the preview decided. Sent back so the server refuses what the
+   *  preview refused rather than trusting this list to have been filtered. */
+  status: string
   param_name: string
   q1_lower: number | null
   q1_upper: number | null

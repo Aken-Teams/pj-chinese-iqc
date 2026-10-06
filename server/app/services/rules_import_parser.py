@@ -385,6 +385,76 @@ def fuzzy_match_param(
 # DB helpers
 # ---------------------------------------------------------------------------
 
+# A datasheet heading names a measurement; a CP file names a test. 徐州's
+# 電性管控表 heads its columns "RDSON  @10V" while their test program reports
+# "RDS1_-10V&Bin7", and the fuzzy matcher scores those at zero — so every row of
+# the sheet they actually maintain came back unmatched.
+#
+# These are not spelling variants, so string similarity cannot bridge them. What
+# does bridge them is that both name the same three things: a family (VTH,
+# RDSON, BVDSS), a magnitude and a unit (10V, 250uA). Match on those and the
+# question becomes answerable.
+_HEADING = re.compile(
+    r"^\s*(VTH|BVDSS|BVDS|RDSON|RDS|IDSS|IGSS)\s*@\s*([\d.]+)\s*(uA|mA|A|V|nA)\s*$",
+    re.I,
+)
+
+# Which CP families a heading's family may land on. RDSON is reported as RDS
+# with a channel index; VTH keeps its index too.
+_FAMILIES = {
+    "VTH": ("VTH", "VTH0", "VTH1", "VTH2", "VTH3"),
+    "RDSON": ("RDS", "RDS1", "RDS2", "RDS3", "RDS4", "RDSON"),
+    "RDS": ("RDS", "RDS1", "RDS2", "RDS3", "RDS4", "RDSON"),
+    "BVDSS": ("BVDS", "BVDS1", "BVDS2", "BVDSS"),
+    "BVDS": ("BVDS", "BVDS1", "BVDS2", "BVDSS"),
+    "IDSS": ("IDS", "IDS0", "IDS1", "IDS2", "IDSS"),
+    "IGSS": ("IGS", "IGS0", "IGS1", "IGS2", "IGS3", "IGS4", "IGSS"),
+}
+
+
+def match_datasheet_heading(heading: str, db_params: list[str]) -> str | None:
+    """The CP parameter a datasheet heading means, or None if it is not certain.
+
+    Returns a name only when exactly one CP parameter fits. Two candidates is
+    not a near-miss to be broken by a score — it means the product measures that
+    quantity twice and only the person reading the datasheet knows which one the
+    limit is for. Guessing would attach a limit to the wrong test and still look
+    configured.
+
+    Polarity comes from the product, not from the value: RDSON is a resistance
+    and is quoted positive on P-channel parts too, so matching it on the sign of
+    the number rejects every P-channel row. A product's CP parameters are all
+    one polarity, which settles it.
+    """
+    m = _HEADING.match(heading or "")
+    if not m:
+        return None
+    family, magnitude, unit = m.group(1).upper(), m.group(2), m.group(3)
+    allowed = _FAMILIES.get(family)
+    if not allowed:
+        return None
+
+    token = (magnitude + unit).lower()
+    negative = any(
+        c.split("_", 1)[1].startswith("-")
+        for c in db_params
+        if "_" in c and c.split("_", 1)[0].upper() in allowed
+    )
+
+    hits = []
+    for cand in db_params:
+        if "_" not in cand:
+            continue
+        base, tail = cand.split("_", 1)
+        if base.upper() not in allowed:
+            continue
+        if tail.startswith("-") != negative:
+            continue
+        if tail.lstrip("-").lower().startswith(token):
+            hits.append(cand)
+    return hits[0] if len(hits) == 1 else None
+
+
 def get_product_param_names(db: Session, product_id: int) -> list[str]:
     """Return distinct electrical param names for a product."""
     result = db.execute(
@@ -436,18 +506,48 @@ def build_import_preview(
         product_code = rule["product_code"]
 
         external_code = rule.get("external_code") or ""
+        package_code = rule.get("product_code_pjxz") or ""
 
-        # A sheet keyed only on the model number (徐州's 電性管控表 heads its
-        # rows 晶片型號) carries no Product ID. Resolve it through the mapping
-        # the control standard already taught the system.
-        if not product_code and external_code:
-            q = db.query(Product).filter(
-                Product.external_code == external_code,
+        # Neither plant's own sheet has a Product ID column — both head their
+        # three identifier columns 晶片供應商 / 晶片型號 / 強茂型號 — and the
+        # same column means different things at each:
+        #
+        #   無錫   晶片型號 PJ0120N600G1   is the Product ID; the CP files say so
+        #   徐州   晶片型號 JMT3401AJ      is the vendor's model number, and the
+        #                                 CP files report J006A instead
+        #
+        # So the names are tried as a Product ID first — which settles 無錫 with
+        # no setup at all — and only then looked up as the alternate keys the
+        # control standard records, which is the only thing that can settle 徐州.
+        #
+        # 封裝型號 outranks 對外型號 among those: one model number can cover
+        # several packages and they do not share limits, so resolving by model
+        # number alone would hand one package's numbers to another.
+        if not product_code and (external_code or package_code):
+            resolved = None
+            attempts = [(Product.product_code, external_code),
+                        (Product.product_code, package_code),
+                        (Product.package_code, package_code)]
+            # Falling back to the model number is only safe while package codes
+            # mean nothing here yet. Once the site has them recorded, a package
+            # code that matches none of them is an unknown package — and one
+            # model number can cover several, with different limits, so taking
+            # the model number instead would write one package's numbers onto
+            # another and call it an update.
+            mapped = db.query(Product).filter(
                 Product.domain == domain,
-            )
-            if vendor_id:
-                q = q.filter(Product.vendor_id == vendor_id)
-            resolved = q.first()
+                Product.package_code.isnot(None)).first() is not None
+            if external_code and not (package_code and mapped):
+                attempts.append((Product.external_code, external_code))
+            for column, value in attempts:
+                if not value:
+                    continue
+                q = db.query(Product).filter(column == value, Product.domain == domain)
+                if vendor_id:
+                    q = q.filter(Product.vendor_id == vendor_id)
+                resolved = q.first()
+                if resolved:
+                    break
             if resolved:
                 product_code = resolved.product_code
             else:
@@ -455,7 +555,11 @@ def build_import_preview(
                 # the CP files, which carry the Product ID. Say what is missing.
                 preview.append({
                     **rule,
-                    "product_code": external_code,
+                    # The model number, not the package code, even though the
+                    # package code is the key tried first: this is what a person
+                    # reads to find the row in their own sheet, and both plants
+                    # head that column 晶片型號.
+                    "product_code": external_code or package_code,
                     "product_id": None,
                     "param_name_matched": None,
                     "match_confidence": 0.0,
@@ -494,6 +598,12 @@ def build_import_preview(
 
         # Fuzzy match
         matched, confidence = fuzzy_match_param(rule["param_name_excel"], db_params)
+        if not matched:
+            # Then the structured reading, for sheets written in datasheet
+            # headings rather than test names.
+            heading = match_datasheet_heading(rule["param_name_excel"], db_params)
+            if heading:
+                matched, confidence = heading, 0.9
 
         # Check existing rule
         if product.id not in existing_cache:
@@ -517,6 +627,12 @@ def build_import_preview(
             # 東部高科 型號 flagged "無匹配" with nothing importable. The Excel
             # name is the only name there is, so take it.
             status = "new_param"
+        elif _HEADING.match(rule["param_name_excel"] or ""):
+            # A datasheet heading the product has no test for. Importing it
+            # would create a rule named "RDSON  @2.5V" that no CP file will ever
+            # report: the limit would read as configured and measure nothing, so
+            # this one is refused rather than left to the operator to notice.
+            status = "no_cp_param"
         else:
             # The product does have parameters and none of them look like this
             # one. Still importable under the Excel name, but worth a look: it

@@ -145,7 +145,11 @@ def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int
             p for p in db.query(Product)
             .filter(Product.vendor_id == vendor.id, Product.domain == domain)
             .order_by(Product.product_code).all()
-            if _params_for_product(db, p)
+            # "XRW_default" is not a product; it is the bucket an upload lands
+            # in when the parser could not read a product code, and 徐州's holds
+            # 17 unrelated lots. A limit set on it would be checked against all
+            # of them at once, so the sheet must not offer the row.
+            if not p.product_code.endswith('_default') and _params_for_product(db, p)
         ]
         if not products:
             continue

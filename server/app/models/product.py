@@ -18,6 +18,11 @@ class Product(Base):
     # mapping has to be recorded to read that sheet at all. Null until a sheet
     # that carries both has been imported. See migration 020.
     external_code = Column(String(50))
+    # 徐州's own code for the packaged part (PJA3401A_R1_005A1 for J006A). The
+    # third name the same product goes by, and the one their 電性管控表 is keyed
+    # on — so a customer uploading their own working sheet can be understood
+    # without hand-translating it first. See migration 024.
+    package_code = Column(String(100), index=True)
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)

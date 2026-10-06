@@ -182,7 +182,10 @@
     "revisionSite": "廠區",
     "importTarget": "匯入到廠區",
     "importTargetPick": "請選擇廠區",
-    "importTargetRequired": "請先選擇，否則無法匯入"
+    "importTargetRequired": "請先選擇，否則無法匯入",
+    "identifyTitle": "有 {{count}} 個型號系統認不出來",
+    "identifyHint": "這份表用的型號跟 CP 資料檔不同，而且這個對應只存在於你們的文件裡，系統推導不出來。指定一次之後就會記住，以後同一份表直接上傳即可。",
+    "identifyPick": "選擇對應的型號"
   },
   "specs": {
     "title": "封裝測規管理",

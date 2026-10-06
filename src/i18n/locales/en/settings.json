@@ -182,7 +182,10 @@
     "revisionSite": "Site",
     "importTarget": "Import into",
     "importTargetPick": "Choose a site",
-    "importTargetRequired": "Required before importing"
+    "importTargetRequired": "Required before importing",
+    "identifyTitle": "{{count}} model numbers are not recognised",
+    "identifyHint": "This sheet names parts differently from the CP data files, and that mapping exists only in your own documents — nothing here can derive it. Say which is which once and it is remembered; the same sheet will import on its own from then on.",
+    "identifyPick": "Pick the product"
   },
   "specs": {
     "title": "Packaging Specs",
