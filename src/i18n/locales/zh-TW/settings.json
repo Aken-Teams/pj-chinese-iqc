@@ -106,7 +106,8 @@
     "noTemplateHint": "你的廠區沒有可用的格式模板，選了這家廠商上傳會失敗。請新增模板，或請管理員從其他廠區複製一份。",
     "pageOf": "第 {{from}}–{{to}} 筆，共 {{total}} 家",
     "prevPage": "上一頁",
-    "nextPage": "下一頁"
+    "nextPage": "下一頁",
+    "formatSite": "廠區"
   },
   "rules": {
     "title": "審核規則",
@@ -181,7 +182,7 @@
     "revisionSite": "廠區",
     "importTarget": "匯入到廠區",
     "importTargetPick": "請選擇廠區",
-    "importTargetRequired": "管理員帳號沒有所屬廠區，未選擇將無法匯入"
+    "importTargetRequired": "請先選擇，否則無法匯入"
   },
   "specs": {
     "title": "封裝測規管理",

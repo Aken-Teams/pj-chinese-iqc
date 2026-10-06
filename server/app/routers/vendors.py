@@ -297,9 +297,17 @@ def create_format(vendor_id: int, req: VendorFormatCreate, site: str = "",
     if not vendor:
         raise HTTPException(404, "Vendor not found")
     fmt = VendorFormat(vendor_id=vendor_id, **req.model_dump())
-    # Tag with the owning site: a site user's template is theirs; an admin sets
-    # the target site via `site` (from the page's site filter), else unassigned.
-    fmt.domain = (site or None) if can_see_all_domains(user) else user.domain
+    # `site` is the author's own choice from the form. A site user may keep the
+    # template or share it with everyone; assigning it to a third site is an
+    # admin's call, matching update_format. Silently overwriting their choice —
+    # which is what happened before — made the "不分廠區" option a lie.
+    chosen = site or None
+    if can_see_all_domains(user):
+        fmt.domain = chosen
+    elif chosen in (None, user.domain):
+        fmt.domain = chosen
+    else:
+        raise HTTPException(403, "Cannot create a template for another site")
     db.add(fmt)
     db.commit()
     db.refresh(fmt)

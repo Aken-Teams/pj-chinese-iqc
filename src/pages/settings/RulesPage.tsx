@@ -277,16 +277,16 @@ function ImportPanel({
         <button onClick={onDone} className="p-1 text-text-muted hover:text-text-primary cursor-pointer"><X size={16} /></button>
       </div>
 
-      {/* Where it lands. Shown to an admin, who has no 廠區 of their own;
-          a site user's is fixed and stated rather than offered. */}
-      {!success && (
-        <div className="mb-3 flex flex-wrap items-center gap-2.5">
+      {/* Destination and file on one row: both are "what am I importing and
+          where", and splitting them gave a three-row panel for two choices. */}
+      {!preview && !success && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
             {t('rules.importTarget')}
           </span>
           {isAdmin ? (
             <Select
-              className="w-36"
+              className="w-32"
               placeholder={t('rules.importTargetPick')}
               value={target}
               onChange={setTarget}
@@ -297,17 +297,7 @@ function ImportPanel({
               {siteLabel(userDomain)}
             </span>
           )}
-          {isAdmin && !target && (
-            <span className="flex items-center gap-1.5 text-[12px] text-warning">
-              <AlertTriangle size={13} /> {t('rules.importTargetRequired')}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* File upload */}
-      {!preview && !success && (
-        <div className="flex items-center gap-3">
+          <span className="mx-1 h-5 w-px bg-border-light" />
           <input
             ref={fileRef}
             type="file"
@@ -323,12 +313,19 @@ function ImportPanel({
           </button>
           <button
             onClick={handleUpload}
-            disabled={!file || uploading}
+            // No destination, no import — the server refuses it anyway, and a
+            // button that posts only to fail is worse than one that waits.
+            disabled={!file || uploading || (isAdmin && !target)}
             className="flex items-center gap-2 px-4 py-2 bg-accent text-white text-sm font-medium hover:bg-accent/90 cursor-pointer disabled:opacity-50"
           >
             {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
             {uploading ? t('rules.importUploading') : t('rules.importUpload')}
           </button>
+          {isAdmin && !target && (
+            <span className="flex items-center gap-1.5 text-[12px] text-warning">
+              <AlertTriangle size={13} /> {t('rules.importTargetRequired')}
+            </span>
+          )}
         </div>
       )}
 
@@ -524,16 +521,23 @@ function RuleGroupCard({
           onClick={(e) => e.stopPropagation()}
           title={t('rules.productSiteHint')}
         >
-          <Select
-            size="sm"
-            className={`w-[106px] ${group.domain ? '' : '[&>button]:border-warning/50 [&>button]:bg-badge-warn'}`}
-            value={group.domain ?? ''}
-            onChange={(v) => onSiteChange(v || null)}
-            // Own site or unassigned only. Picking another site is rejected by
-            // the server, and a site user could not undo it anyway — the row
-            // would vanish from their view the moment it took effect.
-            options={assignableSiteOptions(t('rules.productSiteNone'), userDomain, isAdmin)}
-          />
+          {/* Administrators only. A site user's own 廠區 is implicit in
+              everything they do here; the control is theirs to read. */}
+          {isAdmin ? (
+            <Select
+              size="sm"
+              className={`w-[106px] ${group.domain ? '' : '[&>button]:border-warning/50 [&>button]:bg-badge-warn'}`}
+              value={group.domain ?? ''}
+              onChange={(v) => onSiteChange(v || null)}
+              options={assignableSiteOptions(t('rules.productSiteNone'), userDomain, true)}
+            />
+          ) : (
+            <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${
+              group.domain ? siteTone(group.domain) : 'bg-badge-warn text-warning'
+            }`}>
+              {group.domain ? siteLabel(group.domain) : t('rules.productSiteNone')}
+            </span>
+          )}
         </span>
         <span className="font-mono text-sm font-semibold text-text-primary">{group.productCode}</span>
         <span className="text-xs text-text-muted">

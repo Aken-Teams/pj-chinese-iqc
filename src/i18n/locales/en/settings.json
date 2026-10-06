@@ -106,7 +106,8 @@
     "noTemplateHint": "Your site has no usable template, so an upload for this vendor will fail. Add one, or ask an administrator to copy one from another site.",
     "pageOf": "{{from}}–{{to}} of {{total}}",
     "prevPage": "Previous",
-    "nextPage": "Next"
+    "nextPage": "Next",
+    "formatSite": "Site"
   },
   "rules": {
     "title": "Review Rules",
@@ -181,7 +182,7 @@
     "revisionSite": "Site",
     "importTarget": "Import into",
     "importTargetPick": "Choose a site",
-    "importTargetRequired": "An administrator has no site of their own; pick one to import"
+    "importTargetRequired": "Required before importing"
   },
   "specs": {
     "title": "Packaging Specs",

@@ -228,7 +228,6 @@ function FormatRow({
   fmt,
   vendorId,
   vendorCode,
-  siteFilter,
   onSaved,
   onDeleted,
   onCopied,
@@ -236,7 +235,6 @@ function FormatRow({
   fmt: VendorFormat | null
   vendorId: number
   vendorCode: string
-  siteFilter: string
   onSaved: (f: VendorFormat) => void
   onDeleted?: () => void
   /** A copy lands as a new row, so the whole list has to be refetched. */
@@ -248,7 +246,8 @@ function FormatRow({
   const userDomain = useAuthStore((s) => s.user?.domain)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [editing, setEditing] = useState(fmt === null)
-  const [draft, setDraft] = useState<FormatDraft>(fmt ?? DEFAULT_FORMAT)
+  const [draft, setDraft] = useState<FormatDraft>(
+    fmt ?? { ...DEFAULT_FORMAT, domain: isAdmin ? null : (userDomain ?? null) })
   const [saving, setSaving] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
@@ -310,7 +309,7 @@ function FormatRow({
     try {
       const saved = fmt
         ? await updateVendorFormat(vendorId, fmt.id, draft)
-        : await createVendorFormat(vendorId, draft, siteFilter)
+        : await createVendorFormat(vendorId, draft, draft.domain ?? '')
       onSaved(saved)
       setEditing(false)
     } finally {
@@ -364,16 +363,24 @@ function FormatRow({
         )}
         {fmt && <HealthBadge fmt={fmt} />}
         {fmt && (
-          <Select
-            size="sm"
-            align="right"
-            className="w-[92px]"
-            disabled={saving}
-            value={fmt.domain ?? ''}
-            onChange={(v) => moveSite(v || null)}
-            // Own site or unassigned only — see RulesPage for why.
-            options={assignableSiteOptions(t('vendors.formatSiteAll'), userDomain, isAdmin)}
-          />
+          // 廠區 is an administrative concept: a site user's own site is
+          // implicit in everything they do, so the control is theirs to read,
+          // not to operate.
+          isAdmin ? (
+            <Select
+              size="sm"
+              align="right"
+              className="w-[92px]"
+              disabled={saving}
+              value={fmt.domain ?? ''}
+              onChange={(v) => moveSite(v || null)}
+              options={assignableSiteOptions(t('vendors.formatSiteAll'), userDomain, true)}
+            />
+          ) : (
+            <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(fmt.domain)}`}>
+              {fmt.domain ? siteLabel(fmt.domain) : t('vendors.formatSiteAll')}
+            </span>
+          )
         )}
         <button onClick={() => setWizardOpen(true)} title={t('wizard.openSaved')}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-accent text-white
@@ -422,7 +429,8 @@ function FormatRow({
             vendorCode={vendorCode}
             formatId={fmt?.id ?? null}
             initialTemplate={fmt ?? null}
-            site={siteFilter}
+            site={draft.domain ?? ''}
+            onSiteChange={(d) => setDraft((x) => ({ ...x, domain: d }))}
             onClose={() => setWizardOpen(false)}
             onApply={(tpl) => {
               setDraft((d) => ({ ...d, ...tpl }) as FormatDraft)
@@ -447,6 +455,24 @@ function FormatRow({
           value={draft.format_name ?? ''}
           onChange={(e) => setDraft((d) => ({ ...d, format_name: e.target.value }))}
         />
+        {/* Only while creating, and only for an admin. The site used to come
+            from the page's 廠區 filter at save time — a control that reads as
+            "what am I looking at" deciding where a new template lands. An
+            existing template carries the same control on its own row, so
+            repeating it here would be two places to change one thing. */}
+        {fmt === null && isAdmin && (
+          <>
+            <label className="shrink-0 text-xs font-semibold uppercase tracking-[1px] text-text-muted">
+              {tv('formatSite')}
+            </label>
+            <Select
+              className="w-32 shrink-0"
+              value={draft.domain ?? ''}
+              onChange={(v) => setDraft((d) => ({ ...d, domain: v || null }))}
+              options={assignableSiteOptions(tv('formatSiteAll'), userDomain, true)}
+            />
+          </>
+        )}
         <button
           onClick={() => setShowHelp((v) => !v)}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
@@ -473,7 +499,8 @@ function FormatRow({
           vendorId={vendorId}
           vendorCode={vendorCode}
           formatId={fmt?.id ?? null}
-          site={siteFilter}
+          site={draft.domain ?? ''}
+          onSiteChange={(d) => setDraft((x) => ({ ...x, domain: d }))}
           onClose={() => setWizardOpen(false)}
           onApply={(tpl) => {
             // The wizard only fills in what it resolved; anything it could not
@@ -788,7 +815,6 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                 fmt={fmt}
                 vendorId={vendor.id}
                 vendorCode={vendor.code}
-                siteFilter={siteFilter}
                 onSaved={(saved) => setFormats((prev) =>
                   ordered(prev.map((f) => (f.id === saved.id ? saved : f))))}
                 onDeleted={() => setFormats((prev) => prev.filter((f) => f.id !== fmt.id))}
@@ -801,7 +827,6 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                 fmt={null}
                 vendorId={vendor.id}
                 vendorCode={vendor.code}
-                siteFilter={siteFilter}
                 onSaved={(saved) => {
                   setFormats((prev) => ordered([...prev, saved]))
                   setAddingNew(false)

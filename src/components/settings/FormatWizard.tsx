@@ -12,6 +12,9 @@ import {
   type Revision, type SavedSample,
 } from '@/services/formatWizard'
 import type { VendorFormat } from '@/services/vendors'
+import Select from '@/components/ui/Select'
+import { assignableSiteOptions } from '@/config/sites'
+import { useAuthStore } from '@/store/authStore'
 
 type Draft = Partial<VendorFormat>
 
@@ -121,14 +124,38 @@ interface Props {
   onApply: (template: Draft) => void
   onSaved?: (formatId: number) => void
   onClose: () => void
+  /** Called when the admin changes the destination 廠區 from inside the
+   *  wizard, so the row's form and the wizard never disagree about it. */
+  onSiteChange?: (domain: string | null) => void
 }
 
 export default function FormatWizard({
   vendorId, vendorCode, formatId, initialTemplate, site, onApply, onSaved, onClose,
+  onSiteChange,
 }: Props) {
   const { t } = useTranslation('settings')
 
   const [busy, setBusy] = useState<'detect' | 'dry' | 'save' | null>(null)
+  const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
+  // Where this template will be saved. The wizard is a long task — detect,
+  // point-and-click, dry run — and finishing it only to find the result filed
+  // under the wrong 廠區 is the kind of thing that costs an afternoon. For a
+  // site user there is nothing to choose: it is theirs.
+  const siteControl = isAdmin && onSiteChange ? (
+    <span className="mr-2 flex items-center gap-2">
+      <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+        {t('vendors.formatSite')}
+      </span>
+      <Select
+        size="sm"
+        align="right"
+        className="w-[104px]"
+        value={site ?? ''}
+        onChange={(v) => onSiteChange(v || null)}
+        options={assignableSiteOptions(t('vendors.formatSiteAll'), undefined, true)}
+      />
+    </span>
+  ) : null
   const [error, setError] = useState<string | null>(null)
   const [detected, setDetected] = useState<DetectResponse | null>(null)
   const [grid, setGrid] = useState<GridPreview | null>(null)
@@ -342,7 +369,7 @@ export default function FormatWizard({
   /* ── step 1: pick a file ── */
   if (!detected) {
     return (
-      <Shell title={t('wizard.title')} onClose={onClose}>
+      <Shell title={t('wizard.title')} onClose={onClose} actions={siteControl}>
         <div className="p-7 flex flex-col gap-5">
           <div className="flex justify-center">
             <StepRail active={0} t={t} />
@@ -436,6 +463,7 @@ export default function FormatWizard({
     <Shell title={`${t('wizard.title')} — ${detected.fileName}`} onClose={onClose} wide
            actions={
              <>
+               {siteControl}
                <HeaderButton icon={<Upload size={15} />} label={t('wizard.changeSample')}
                              onClick={() => { setDetected(null); setPanel(null) }} />
                <HeaderButton icon={<History size={15} />} label={t('wizard.history')}
