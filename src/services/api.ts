@@ -60,7 +60,19 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(res.status, err.detail)
+    const error = new ApiError(res.status, err.detail)
+    // A token issued before the last forced logout. Clearing it here rather
+    // than leaving each page to handle a 401 is what makes a deploy actually
+    // return people to the login screen — otherwise the tab keeps retrying
+    // with a token the server will never accept again. No banner: the login
+    // screen already says what to do, and an explanation nobody asked for
+    // reads as an error rather than as a normal sign-in.
+    if (res.status === 401 && error.code() === 'session_expired') {
+      localStorage.removeItem('iqc-auth')
+      localStorage.removeItem('iqc-auth-token')
+      window.location.assign('/login')
+    }
+    throw error
   }
 
   // A 204 carries no body, and parsing one as JSON throws — a DELETE that

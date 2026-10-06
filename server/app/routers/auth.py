@@ -15,14 +15,18 @@ from app.schemas.auth import (
     LoginResponse,
     UserResponse,
 )
-from app.services import ad_auth
+from app.services import ad_auth, auth_epoch
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-def _issue_token(user: User) -> LoginResponse:
+def _issue_token(user: User, db: Session) -> LoginResponse:
     token = jwt.encode(
-        {"sub": str(user.id), "name": user.name, "role": user.role},
+        # `epoch` is what makes a deploy able to end every session. Without it
+        # a token issued once was good forever — changing the ADMIN password
+        # did not log out the browsers already holding one.
+        {"sub": str(user.id), "name": user.name, "role": user.role,
+         "epoch": auth_epoch.current(db)},
         settings.SECRET_KEY,
         algorithm="HS256",
     )
@@ -50,7 +54,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.employee_id == req.employee_id).first()
     if not user or not bcrypt.verify(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    return _issue_token(user)
+    return _issue_token(user, db)
 
 
 @router.post("/ad-login", response_model=LoginResponse)
@@ -94,4 +98,4 @@ def ad_login(req: AdLoginRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    return _issue_token(user)
+    return _issue_token(user, db)

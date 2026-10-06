@@ -74,18 +74,31 @@ def _params_for_product(db: Session, product: Product) -> list[str]:
 
     Taken from the most recent lot: a fab that renames a parameter between
     programs should have the sheet follow the newer file, not the oldest one.
+
+    Falls back to the names the stored rules already use when there is no lot.
+    A product can carry limits with no CP data behind it — 無錫 entered 16 rules
+    for PJ0074N600F1R3 whose upload then failed — and returning nothing here
+    dropped that product out of the site's own round-trip file, so the limits
+    they had typed in could not be edited and came back empty on re-import.
     """
     lot = (db.query(Lot)
            .filter(Lot.product_id == product.id)
            .order_by(Lot.upload_time.desc(), Lot.id.desc())
            .first())
-    if not lot:
-        return []
     seen, names = set(), []
-    for spec in db.query(CpSpec).filter(CpSpec.lot_id == lot.id).all():
-        if spec.param_name not in seen:
-            seen.add(spec.param_name)
-            names.append(spec.param_name)
+    if lot:
+        for spec in db.query(CpSpec).filter(CpSpec.lot_id == lot.id).all():
+            if spec.param_name not in seen:
+                seen.add(spec.param_name)
+                names.append(spec.param_name)
+    if names:
+        return names
+    for rule in (db.query(ReviewRule)
+                 .filter(ReviewRule.product_id == product.id)
+                 .order_by(ReviewRule.id).all()):
+        if rule.param_name not in seen:
+            seen.add(rule.param_name)
+            names.append(rule.param_name)
     return names
 
 
@@ -103,9 +116,18 @@ def _cp_limits(db: Session, product: Product) -> dict[str, tuple]:
 def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int]:
     """Return (xlsx bytes, version) for one site.
 
-    Only products that actually carry a lot are written. A row for a product
-    with no data would be a limit nothing can ever be checked against, which is
-    how 無錫 ended up holding 32 rules for 捷捷微 products it has no files for.
+    A product is written when it has CP data or when someone has already set
+    limits for it.
+
+    The first half of that was the original rule, and on its own it was wrong:
+    it also dropped products the site had configured deliberately. 無錫 entered
+    16 rules for PJ0074N600F1R3 and its upload then failed, so the product had
+    no lot, so the export left it out entirely — the one file they edit their
+    limits in did not contain the limits they had just entered. A product that
+    has neither data nor rules is still skipped; that is the case the rule was
+    written for (無錫 once held 32 rules for 捷捷微 products it has no files
+    for — those have rules, so they now appear, which is correct: they are
+    visible in 審核規則 and the export should agree with it).
     """
     version = current_version(db, domain)
     wb = openpyxl.Workbook()
@@ -115,13 +137,16 @@ def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int
     wrote_any = False
 
     for vendor in vendors:
+        # `_params_for_product` decides this now: it returns the CP file's
+        # parameter names, or the stored rules' names when there is no file.
+        # Empty means the product has neither, and there is nothing to write a
+        # column for.
         products = [
             p for p in db.query(Product)
             .filter(Product.vendor_id == vendor.id, Product.domain == domain)
             .order_by(Product.product_code).all()
-            if db.query(Lot).filter(Lot.product_id == p.id).count() > 0
+            if _params_for_product(db, p)
         ]
-        products = [p for p in products if _params_for_product(db, p)]
         if not products:
             continue
 

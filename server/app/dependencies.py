@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import SessionLocal
 from app.models.user import User
+from app.services import auth_epoch
 
 security = HTTPBearer()
 
@@ -33,6 +34,17 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+
+    # A token issued before the last forced logout is spent. Tokens carry no
+    # expiry of their own, so this is the only thing that can end a session
+    # someone never signed out of — which is how one site spent months
+    # operating under the shared admin account.
+    if int(payload.get("epoch") or 0) < auth_epoch.current(db):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "session_expired",
+                    "message": "系統已重新部署，請以自己的帳號重新登入。"},
+        )
 
     user = db.query(User).filter(User.id == int(user_id)).first()
     if user is None:
@@ -113,6 +125,8 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> Option
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
         user_id = payload.get("sub")
         if user_id is None:
+            return None
+        if int(payload.get("epoch") or 0) < auth_epoch.current(db):
             return None
         return db.query(User).filter(User.id == int(user_id)).first()
     except (JWTError, ValueError):

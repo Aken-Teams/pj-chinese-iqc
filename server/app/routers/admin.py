@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import get_db, require_admin
+from app.services import audit, auth_epoch
 from app.models.ai import AiTokenUsage
 from app.models.lot import Lot
 from app.models.user import User
@@ -163,3 +164,24 @@ def usage_recent(
         items=items, total=total, page=page, pageSize=page_size,
         totalPages=math.ceil(total / page_size) if total > 0 else 0,
     )
+
+
+@router.post("/logout-all")
+def logout_all(note: str = Query("", description="為什麼，會寫進稽核紀錄"),
+               db: Session = Depends(get_db),
+               user: User = Depends(require_admin)):
+    """Invalidate every token in circulation, including the caller's own.
+
+    The web equivalent of scripts/logout_all.py, for when a site is found to be
+    working under the wrong account and the fix cannot wait for a deploy.
+    Nobody loses data — everyone lands on the login screen and signs in as
+    themselves, which is the whole point.
+    """
+    before = auth_epoch.current(db)
+    after = auth_epoch.bump(db, actor_id=user.id, note=note or "管理者手動")
+    audit.record(db, user, "logout_all", audit.ACCOUNT, after,
+                 summary="強制全員重新登入（epoch %d → %d）%s"
+                         % (before, after, ("：" + note) if note else ""),
+                 detail={"from": before, "to": after, "note": note or None})
+    db.commit()
+    return {"success": True, "epoch": after}

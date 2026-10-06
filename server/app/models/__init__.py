@@ -13,6 +13,7 @@ from app.models.analytics import SpcDataPoint, CpkResult, ParamCorrelation
 from app.models.ai import AiAnomaly, AiReviewSummary, AiTokenUsage
 from app.models.vendor_score import VendorScore
 from app.models.audit import AuditLog, LotJudgement
+from app.models.app_setting import AppSetting
 
 __all__ = [
     "User",
@@ -28,4 +29,5 @@ __all__ = [
     "AiAnomaly", "AiReviewSummary", "AiTokenUsage",
     "VendorScore",
     "AuditLog", "LotJudgement",
+    "AppSetting",
 ]
