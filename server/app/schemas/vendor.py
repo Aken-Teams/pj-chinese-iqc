@@ -148,6 +148,19 @@ class VendorFormatResponse(_LayoutExtras):
         from_attributes = True
 
 
+class ProductDomainUpdate(BaseModel):
+    """Move a product between 廠區. Null means every site.
+
+    Products get their 廠區 at creation — from the uploader's site, or from
+    whoever ran the rules import — and until now nothing could change it. A
+    product created by an admin with no site of their own came out NULL, which
+    is not "shared": scope_products_by_domain matches on equality, so a NULL
+    product is invisible to every site user and only an admin can see it. 無錫's
+    PJ0074N600F1R3 and its 16 rules were sitting in exactly that state.
+    """
+    domain: str | None = None
+
+
 class ProductResponse(BaseModel):
     id: int
     product_code: str

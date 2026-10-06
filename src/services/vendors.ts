@@ -126,6 +126,29 @@ export interface LotInfo {
   status: string
 }
 
+/** Move a product between 廠區. Null means every site.
+ *  A product's site was fixed at creation with no way to change it, and a
+ *  product created without one is invisible to every site user — not shared. */
+export async function updateProductDomain(
+  productId: number, domain: string | null,
+): Promise<Product> {
+  return apiFetch(`/vendors/products/${productId}/domain`, {
+    method: 'PUT',
+    body: JSON.stringify({ domain }),
+  })
+}
+
+/** Copy a template into another 廠區. Administrators only — see the backend.
+ *  The original is untouched; the two sites get independent rows. */
+export async function copyVendorFormat(
+  vendorId: number, fmtId: number, domain: string | null,
+): Promise<VendorFormat> {
+  return apiFetch(`/vendors/${vendorId}/formats/${fmtId}/copy`, {
+    method: 'POST',
+    body: JSON.stringify({ domain }),
+  })
+}
+
 export async function getVendors(site?: string): Promise<Vendor[]> {
   const qs = site ? `?site=${encodeURIComponent(site)}` : ''
   return apiFetch(`/vendors${qs}`)

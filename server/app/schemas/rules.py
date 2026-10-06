@@ -105,6 +105,9 @@ class RulesImportConfirmRequest(BaseModel):
     # from. The temp path in file_path is meaningless to a reader.
     file_name: str | None = None
     note: str | None = None
+    # Which 廠區 these products belong to. Required of an admin, who has no
+    # site of their own; ignored for a site user, who gets their own.
+    site: str | None = None
 
 
 class RulesImportResult(BaseModel):

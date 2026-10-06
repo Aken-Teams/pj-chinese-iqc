@@ -7,10 +7,12 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import get_db, get_current_user, can_see_all_domains, scope_products_by_domain
+from app.services.site_copy import CopyError, copy_product_to_site
 from app.models.user import User
 from app.models.lot import Lot
 from app.models.product import Product
@@ -37,18 +39,21 @@ _IMPORT_ERR = {
         "parse_failed": "檔案解析失敗：{detail}",
         "no_rules": "未從檔案中解析出任何規則",
         "no_rules_confirm": "沒有可匯入的規則",
+        "no_site_for_import": "請先在上方「廠區」選擇要匯入到哪一個廠區。未指定廠區的產品，廠區使用者將完全看不到。",
     },
     "zh-CN": {
         "no_file": "请上传 Excel 文件（.xlsx）",
         "parse_failed": "文件解析失败：{detail}",
         "no_rules": "未从文件中解析出任何规则",
         "no_rules_confirm": "没有可导入的规则",
+        "no_site_for_import": "请先在上方「厂区」选择要导入到哪一个厂区。未指定厂区的产品，厂区用户将完全看不到。",
     },
     "en": {
         "no_file": "Please upload an Excel file (.xlsx)",
         "parse_failed": "Failed to parse file: {detail}",
         "no_rules": "No rules were parsed from the file",
         "no_rules_confirm": "No rules to import",
+        "no_site_for_import": "Choose a site above before importing. Products with no site are invisible to every site user.",
     },
 }
 
@@ -176,6 +181,31 @@ def _err(lang: str, key: str, **kw: str) -> str:
     return msgs.get(key, key).format(**kw)
 
 
+class ProductCopyRequest(BaseModel):
+    domain: str | None = None
+
+
+@router.post("/products/{product_id}/copy")
+def copy_product(product_id: int, req: ProductCopyRequest,
+                 db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    """Copy a product and its review rules into another 廠區. Admins only.
+
+    Rules travel; lots, wafers and CP specs do not — those are the other
+    site's measurements, not their configuration. See services/site_copy.py.
+    """
+    if not can_see_all_domains(user):
+        raise HTTPException(403, "Only an administrator can copy to another site")
+    try:
+        result = copy_product_to_site(db, product_id, req.domain, actor_id=user.id)
+    except CopyError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    db.commit()
+    return {"productId": result.new_id, "productCode": result.product_code,
+            "domain": result.to_domain, "rulesCopied": result.rules_copied}
+
+
 @router.post("/import-preview", response_model=RulesImportPreview)
 def import_preview(
     file: UploadFile = File(...),
@@ -238,13 +268,23 @@ def import_confirm(
     if not req.rules:
         raise HTTPException(400, _err(lang, "no_rules_confirm"))
 
+    # Which 廠區 the imported products belong to. A site user's own; an admin
+    # has no site of their own, and letting that through wrote products with a
+    # null 廠區 — which is not "shared": scope_products_by_domain matches on
+    # equality, so those products are invisible to every site user. 無錫's
+    # PJ0074N600F1R3 and its 16 rules landed exactly there. Admins say which
+    # site they are importing for, using the page's 廠區 filter.
+    target_domain = req.site or user.domain
+    if can_see_all_domains(user) and not target_domain:
+        raise HTTPException(400, _err(lang, "no_site_for_import"))
+
     created = 0
     updated = 0
     skipped = 0
     products_created = 0
     rules_before = (db.query(ReviewRule)
                     .join(Product, ReviewRule.product_id == Product.id)
-                    .filter(Product.domain == user.domain).count())
+                    .filter(Product.domain == target_domain).count())
 
     # Cache: vendor_code -> vendor_id
     vendor_cache = {v.code: v.id for v in db.query(Vendor).all()}
@@ -272,7 +312,7 @@ def import_confirm(
                     db.query(Product)
                     .filter(
                         Product.product_code == item.product_code,
-                        Product.domain == user.domain,
+                        Product.domain == target_domain,
                     )
                     .first()
                 )
@@ -282,7 +322,7 @@ def import_confirm(
                     new_product = Product(
                         product_code=item.product_code,
                         vendor_id=vendor_id,
-                        domain=user.domain,
+                        domain=target_domain,
                     )
                     db.add(new_product)
                     db.flush()
@@ -329,8 +369,9 @@ def import_confirm(
 
     # A version so a sheet sent back later can be traced to what it was based
     # on. Recorded before the commit so the rules and their revision land
-    # together — a ruleset with no revision has no identity.
-    domain = user.domain
+    # together — a ruleset with no revision has no identity. Filed under the
+    # site the products went to, not the importer's own.
+    domain = target_domain
     revision = RuleRevision(
         domain=domain,
         version=current_version(db, domain) + 1,

@@ -99,7 +99,8 @@
     "healthNoSample": "No sample kept, cannot verify automatically",
     "healthSampleMissing": "The sample file is gone, cannot verify",
     "healthDetail": "Re-read of {{file}}: {{params}} parameters, {{wafers}} wafers, {{rows}} rows",
-    "healthHint": "The template is re-run against the sample it was built from. Broken means the template itself is misconfigured — rebuild it with Open template."
+    "healthHint": "The template is re-run against the sample it was built from. Broken means the template itself is misconfigured — rebuild it with Open template.",
+    "deleteFormat": "Delete template"
   },
   "rules": {
     "title": "Review Rules",
@@ -167,7 +168,9 @@
     "importedAt": "When",
     "ruleCount": "Rules",
     "exportHint": "The exported sheet already carries each product's real parameter names and CP-level limits from its CP files — only TMTT needs filling in.",
-    "exportFailed": "Export failed: {{error}}"
+    "exportFailed": "Export failed: {{error}}",
+    "productSiteNone": "No site ⚠",
+    "productSiteHint": "Which site owns this product. A product with no site is not shared — site users cannot see it at all."
   },
   "specs": {
     "title": "Packaging Specs",
@@ -378,5 +381,17 @@
     "gateNone": "No vendor bars set",
     "gateDuplicate": "This vendor already has a bar at that grade",
     "gateNoLimits": "A grade with no limits configured leaves this bar inactive"
+  },
+  "copySite": {
+    "title": "Copy to another site",
+    "hint": "Copy to another site (administrators only)",
+    "what": "What is copied",
+    "target": "Copy to",
+    "pick": "Choose a site",
+    "cancel": "Cancel",
+    "unassigned": "All sites",
+    "confirmTo": "Copy to {{to}}",
+    "confirmPlain": "Copy",
+    "note": "Creates an independent copy. The original is left alone, and the two diverge freely from here."
   }
 }

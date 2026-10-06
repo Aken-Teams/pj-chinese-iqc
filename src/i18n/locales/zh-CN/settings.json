@@ -99,7 +99,8 @@
     "healthNoSample": "未留样本文件，无法自动验证",
     "healthSampleMissing": "样本文件已不存在，无法验证",
     "healthDetail": "以样本 {{file}} 重读：{{params}} 个参数、{{wafers}} 片晶圆、{{rows}} 笔数据",
-    "healthHint": "系统定期以此模板重读当初建立时留下的样本文件。异常代表模板设定有问题，请用「打开模板」重建。"
+    "healthHint": "系统定期以此模板重读当初建立时留下的样本文件。异常代表模板设定有问题，请用「打开模板」重建。",
+    "deleteFormat": "删除模板"
   },
   "rules": {
     "title": "审核规则",
@@ -167,7 +168,9 @@
     "importedAt": "时间",
     "ruleCount": "规则数",
     "exportHint": "导出的文件已带入各产品实际参数名称与 CP 层级限值（依 CP 文件），只需填 TMTT。",
-    "exportFailed": "导出失败：{{error}}"
+    "exportFailed": "导出失败：{{error}}",
+    "productSiteNone": "未分厂区 ⚠",
+    "productSiteHint": "此产品属于哪个厂区。未分厂区的产品不是「共用」——厂区用户完全看不到它，请指定厂区。"
   },
   "specs": {
     "title": "封装测规管理",
@@ -378,5 +381,17 @@
     "gateNone": "尚未设定厂商门槛",
     "gateDuplicate": "此厂商的该等级已有门槛",
     "gateNoLimits": "此等级若未设限值，该门槛不会生效"
+  },
+  "copySite": {
+    "title": "复制到其他厂区",
+    "hint": "复制一份给其他厂区（仅管理员）",
+    "what": "要复制的项目",
+    "target": "复制到",
+    "pick": "请选择厂区",
+    "cancel": "取消",
+    "unassigned": "不分厂区",
+    "confirmTo": "复制到 {{to}}",
+    "confirmPlain": "复制",
+    "note": "会建立一份独立的副本，原本那笔不会更动。两边之后各自调整，互不影响。"
   }
 }

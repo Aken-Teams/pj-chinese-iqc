@@ -99,7 +99,8 @@
     "healthNoSample": "未留樣本檔，無法自動驗證",
     "healthSampleMissing": "樣本檔已不存在，無法驗證",
     "healthDetail": "以樣本 {{file}} 重讀：{{params}} 個參數、{{wafers}} 片晶圓、{{rows}} 筆資料",
-    "healthHint": "系統定期以此模板重讀當初建立時留下的樣本檔。異常代表模板設定有問題，請用「開啟模板」重建。"
+    "healthHint": "系統定期以此模板重讀當初建立時留下的樣本檔。異常代表模板設定有問題，請用「開啟模板」重建。",
+    "deleteFormat": "刪除模板"
   },
   "rules": {
     "title": "審核規則",
@@ -167,7 +168,9 @@
     "importedAt": "時間",
     "ruleCount": "規則數",
     "exportHint": "匯出的檔案已帶入各產品實際參數名稱與 CP 層級限值（依 CP 檔案），只需填 TMTT。",
-    "exportFailed": "匯出失敗：{{error}}"
+    "exportFailed": "匯出失敗：{{error}}",
+    "productSiteNone": "未分廠區 ⚠",
+    "productSiteHint": "此產品屬於哪個廠區。未分廠區的產品不是「共用」——廠區使用者完全看不到它，請指定廠區。"
   },
   "specs": {
     "title": "封裝測規管理",
@@ -378,5 +381,17 @@
     "gateNone": "尚未設定廠商門檻",
     "gateDuplicate": "此廠商的該等級已有門檻",
     "gateNoLimits": "此等級若未設限值，該門檻不會生效"
+  },
+  "copySite": {
+    "title": "複製到其他廠區",
+    "hint": "複製一份給其他廠區（僅管理員）",
+    "what": "要複製的項目",
+    "target": "複製到",
+    "pick": "請選擇廠區",
+    "cancel": "取消",
+    "unassigned": "不分廠區",
+    "confirmTo": "複製到 {{to}}",
+    "confirmPlain": "複製",
+    "note": "會建立一份獨立的複本，原本那筆不會更動。兩邊之後各自調整，互不影響。"
   }
 }

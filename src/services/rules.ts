@@ -118,14 +118,31 @@ export async function importRulesPreview(file: File, lang = 'zh-TW'): Promise<Ru
   return res.json()
 }
 
+/** Copy a product and its review rules into another 廠區. Administrators only.
+ *  Rules travel; lots, wafers and CP specs stay with the site that measured them. */
+export async function copyProductToSite(
+  productId: number, domain: string | null,
+): Promise<{ productId: number; productCode: string; domain: string | null; rulesCopied: number }> {
+  return apiFetch(`/rules/products/${productId}/copy`, {
+    method: 'POST',
+    body: JSON.stringify({ domain }),
+  })
+}
+
 export async function confirmRulesImport(
   filePath: string,
   rules: RuleImportItem[],
   fileName?: string,
+  /** Which 廠區 the imported products belong to. Required of an admin, who has
+   *  no site of their own — without it the products come out with no site and
+   *  are invisible to every site user. Ignored for a site user. */
+  site?: string,
 ): Promise<RulesImportResult> {
   return apiFetch('/rules/import-confirm', {
     method: 'POST',
-    body: JSON.stringify({ file_path: filePath, rules, file_name: fileName ?? null }),
+    body: JSON.stringify({
+      file_path: filePath, rules, file_name: fileName ?? null, site: site || null,
+    }),
   })
 }
 

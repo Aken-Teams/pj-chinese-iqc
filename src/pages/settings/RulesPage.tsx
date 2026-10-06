@@ -10,12 +10,14 @@ import { downloadBlob } from '@/utils/downloadBlob'
 import { getProducts, type Product } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
-  importRulesPreview, confirmRulesImport, exportRules, getRuleRevisions,
+  importRulesPreview, confirmRulesImport, exportRules, getRuleRevisions, copyProductToSite,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
   type RuleRevision,
 } from '@/services/rules'
 import { useAuthStore } from '@/store/authStore'
-import { siteLabel, siteOptions } from '@/config/sites'
+import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
+import { updateProductDomain } from '@/services/vendors'
+import { siteOptions } from '@/config/sites'
 import Select from '@/components/ui/Select'
 
 type LimitKey = 'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper'
@@ -178,9 +180,12 @@ function StatusBadge({ status, t }: { status: string; t: (k: string) => string }
 /* ------------------------------------------------------------------ */
 
 function ImportPanel({
+  site,
   onDone,
   onImported,
 }: {
+  /** The page's 廠區 filter. An admin must pick one before importing. */
+  site: string
   onDone: () => void
   onImported: (productCodes: string[]) => void
 }) {
@@ -229,7 +234,7 @@ function ImportPanel({
           q3_lower: r.q3_lower,
           q3_upper: r.q3_upper,
         }))
-      const result = await confirmRulesImport(preview.file_path, importable, file?.name)
+      const result = await confirmRulesImport(preview.file_path, importable, file?.name, site)
       setSuccess(
         t('rules.importSuccess', {
           created: result.created,
@@ -439,6 +444,8 @@ function RuleGroupCard({
   onSaved,
   onDeletedRule,
   onDeleteGroup,
+  onSiteChange,
+  onCopyToSite,
 }: {
   group: RuleGroup
   expanded: boolean
@@ -449,6 +456,8 @@ function RuleGroupCard({
   onSaved: (r: ReviewRule) => void
   onDeletedRule: (id: number) => void
   onDeleteGroup: () => void
+  onSiteChange: (domain: string | null) => void
+  onCopyToSite: (domain: string | null) => Promise<void>
 }) {
   const { t } = useTranslation('settings')
 
@@ -466,16 +475,35 @@ function RuleGroupCard({
             {group.vendorCode}
           </span>
         )}
-        {group.domain && (
-          <span className="px-2 py-0.5 bg-bg-page text-text-secondary text-[11px] font-semibold rounded shrink-0">
-            {siteLabel(group.domain)}
-          </span>
-        )}
+        {/* A product with no 廠區 is not shared — it is invisible to every
+            site user, admins included only because they bypass the filter. So
+            this is a control, not a badge, and it says so when unset. */}
+        <select
+          value={group.domain ?? ''}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => { e.stopPropagation(); onSiteChange(e.target.value || null) }}
+          title={t('rules.productSiteHint')}
+          className={`shrink-0 border px-1.5 py-0.5 text-[11px] font-semibold outline-none
+                      cursor-pointer focus:border-accent/60
+                      ${group.domain
+                        ? 'border-border-light bg-bg-page text-text-secondary'
+                        : 'border-warning/40 bg-badge-warn text-warning'}`}
+        >
+          <option value="">{t('rules.productSiteNone')}</option>
+          {siteOptions('').slice(1).map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
         <span className="font-mono text-sm font-semibold text-text-primary">{group.productCode}</span>
         <span className="text-xs text-text-muted">
           {t('rules.rulesCount', { count: group.rules.length })}
         </span>
         <div className="ml-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <CopyToSiteButton
+            currentDomain={group.domain}
+            label={group.productCode}
+            onCopy={(domain) => onCopyToSite(domain)}
+          />
           <button
             onClick={onAddClick}
             className="p-1.5 text-text-muted hover:text-accent cursor-pointer"
@@ -832,15 +860,17 @@ export default function RulesPage() {
   const [importMode, setImportMode] = useState(false)
   const [matrixMode, setMatrixMode] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState('')
+  // One banner for anything this page fails at — export, or moving a
+  // product between 廠區.
+  const [pageError, setPageError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [revisions, setRevisions] = useState<RuleRevision[] | null>(null)
 
   const handleExport = async () => {
-    setExporting(true); setExportError('')
+    setExporting(true); setPageError('')
     const res = await exportRules(isAdmin ? filterSite || undefined : undefined, i18n.language)
     setExporting(false)
-    if (!res.ok) setExportError(t('rules.exportFailed', { error: res.error }))
+    if (!res.ok) setPageError(t('rules.exportFailed', { error: res.error }))
   }
 
   const openHistory = () => {
@@ -977,6 +1007,30 @@ export default function RulesPage() {
     })
   }
 
+  async function handleSiteChange(group: RuleGroup, domain: string | null) {
+    try {
+      await updateProductDomain(group.productId, domain)
+      // The rules list is scoped by product site, so moving a product can take
+      // it out of the current view entirely — reload rather than patch.
+      const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
+      setRules(freshRules)
+      setProducts(freshProducts)
+    } catch (e) {
+      setPageError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function handleCopyToSite(group: RuleGroup, domain: string | null) {
+    try {
+      await copyProductToSite(group.productId, domain)
+      const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
+      setRules(freshRules)
+      setProducts(freshProducts)
+    } catch (e) {
+      setPageError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   function handleImportDone() {
     setImportMode(false)
     loadRules()
@@ -1039,15 +1093,17 @@ export default function RulesPage() {
         }
       />
 
-      {exportError && (
+      {pageError && (
         <div className="mt-4 bg-badge-fail px-4 py-2.5 text-sm font-medium text-error">
-          {exportError}
+          {pageError}
         </div>
       )}
 
       <ThresholdSettings />
 
-      {importMode && <ImportPanel onDone={handleImportDone} onImported={handleImported} />}
+      {importMode && (
+        <ImportPanel site={filterSite} onDone={handleImportDone} onImported={handleImported} />
+      )}
       {matrixMode && (
         <RulesMatrixModal groups={groups} onClose={() => setMatrixMode(false)} />
       )}
@@ -1127,6 +1183,8 @@ export default function RulesPage() {
               onSaved={handleSaved}
               onDeletedRule={handleDeletedRule}
               onDeleteGroup={() => handleDeleteGroup(group)}
+              onSiteChange={(d) => handleSiteChange(group, d)}
+              onCopyToSite={(d) => handleCopyToSite(group, d)}
             />
           ))}
           {totalPages > 1 && (

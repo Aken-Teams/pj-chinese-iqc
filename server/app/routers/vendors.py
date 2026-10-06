@@ -17,7 +17,9 @@ from app.models.analytics import CpkResult as CpkResultModel
 from app.models.ai import AiAnomaly
 from app.models.vendor_score import VendorScore
 from app.services.format_health import check_format
+from app.services.site_copy import CopyError, copy_format_to_site
 from app.schemas.vendor import (
+    ProductDomainUpdate,
     VendorCreate, VendorResponse,
     VendorFormatCreate, VendorFormatUpdate, VendorFormatResponse,
     ProductResponse,
@@ -155,6 +157,78 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db),
     db.commit()
     return {"success": True, "deletedFormats": len(format_ids),
             "deletedProducts": removed_products}
+
+
+@router.put("/products/{product_id}/domain", response_model=ProductResponse)
+def update_product_domain(product_id: int, req: ProductDomainUpdate,
+                          db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """Reassign a product's 廠區 — see ProductDomainUpdate for why this exists.
+
+    Scoped like the template equivalent: a site may share its product with
+    everyone or keep it, but handing it to a third site is an admin's call.
+    """
+    product = scope_products_by_domain(
+        db.query(Product).filter(Product.id == product_id), user
+    ).first()
+    if product is None:
+        # An unassigned product is invisible to a site user by the same rule,
+        # so admins are the ones who can rescue those.
+        raise HTTPException(404, "Product not found")
+
+    if not can_see_all_domains(user) and req.domain not in (None, user.domain):
+        raise HTTPException(403, "Cannot assign a product to another site")
+
+    # product_code is unique per site, so moving one into a site that already
+    # has that code would collide — say so rather than let the database do it.
+    clash = (db.query(Product)
+             .filter(Product.product_code == product.product_code,
+                     Product.domain == req.domain,
+                     Product.id != product.id)
+             .first())
+    if clash is not None:
+        raise HTTPException(
+            400,
+            f"該廠區已有產品 {product.product_code}，無法移入。請先合併或刪除其中一個。",
+        )
+
+    product.domain = req.domain
+    db.commit()
+    db.refresh(product)
+    return ProductResponse(
+        id=product.id, product_code=product.product_code,
+        vendor_id=product.vendor_id,
+        vendor_code=product.vendor.code if product.vendor else "",
+        vendor_name=product.vendor.name if product.vendor else "",
+        domain=product.domain,
+    )
+
+
+@router.post("/{vendor_id}/formats/{fmt_id}/copy", response_model=VendorFormatResponse)
+def copy_format(vendor_id: int, fmt_id: int, req: ProductDomainUpdate,
+                db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Copy a template into another 廠區. Administrators only.
+
+    A site can move its own template between "mine" and "unassigned" from the
+    row itself; giving one to a *different* site has no undo, and the wrong
+    target leaves a site parsing files with a layout that was never theirs.
+    See app/services/site_copy.py for what travels and what does not.
+    """
+    if not can_see_all_domains(user):
+        raise HTTPException(403, "Only an administrator can copy to another site")
+    fmt = (db.query(VendorFormat)
+           .filter(VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id)
+           .first())
+    if fmt is None:
+        raise HTTPException(404, "Format not found")
+    try:
+        result = copy_format_to_site(db, fmt_id, req.domain, actor_id=user.id)
+    except CopyError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    db.commit()
+    return db.query(VendorFormat).filter(VendorFormat.id == result.new_id).first()
 
 
 @router.get("/products", response_model=list[ProductResponse])

@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, MoreHorizontal } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import {
   getVendors,
@@ -8,6 +8,7 @@ import {
   getVendorFormats,
   createVendorFormat,
   updateVendorFormat,
+  copyVendorFormat,
   deleteVendorFormat,
   deleteVendor,
   sitesMissingTemplate,
@@ -15,6 +16,7 @@ import {
   type VendorFormat,
 } from '@/services/vendors'
 import { useAuthStore } from '@/store/authStore'
+import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { siteLabel, siteOptions } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
@@ -220,6 +222,45 @@ function HealthBadge({ fmt }: { fmt: VendorFormat }) {
   )
 }
 
+/* The row had grown to seven controls — version, download, health, site,
+   open, copy, edit, delete — which reads as a toolbar rather than a list.
+   Only "open template" is used routinely; the rest move in here. */
+function RowMenu({ items }: {
+  items: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }[]
+}) {
+  const [open, setOpen] = useState(false)
+  if (items.length === 0) return null
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v) }}
+        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        className="p-1 text-text-muted hover:text-text-primary cursor-pointer"
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] border
+                        border-border-light bg-bg-card py-1 shadow-lg">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { setOpen(false); it.onClick() }}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px]
+                          hover:bg-bg-page ${it.danger ? 'text-error' : 'text-text-secondary'}`}
+            >
+              {it.icon}{it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function FormatRow({
   fmt,
   vendorId,
@@ -227,6 +268,7 @@ function FormatRow({
   siteFilter,
   onSaved,
   onDeleted,
+  onCopied,
 }: {
   fmt: VendorFormat | null
   vendorId: number
@@ -234,6 +276,8 @@ function FormatRow({
   siteFilter: string
   onSaved: (f: VendorFormat) => void
   onDeleted?: () => void
+  /** A copy lands as a new row, so the whole list has to be refetched. */
+  onCopied?: () => void | Promise<void>
 }) {
   const { t } = useTranslation('settings')
   const [editing, setEditing] = useState(fmt === null)
@@ -349,20 +393,6 @@ function FormatRow({
             v{fmt.version}
           </span>
         )}
-        {fmt?.sampleToken && (
-          <button
-            onClick={async () => {
-              setDownloadError(null)
-              const r = await downloadSample(fmt.sampleToken as string,
-                                             fmt.sampleName ?? 'sample')
-              if (!r.ok) setDownloadError(r.error)
-            }}
-            title={`${t('wizard.downloadSample')} — ${fmt.sampleName ?? ''}`}
-            className="p-1 text-text-muted hover:text-accent cursor-pointer"
-          >
-            <Download size={15} />
-          </button>
-        )}
         {fmt && <HealthBadge fmt={fmt} />}
         {fmt && (
           <select
@@ -385,13 +415,32 @@ function FormatRow({
                            hover:opacity-90 cursor-pointer">
           <Wand2 size={13} /> {t('wizard.openSaved')}
         </button>
-        <button onClick={() => setEditing(true)} title={t('vendors.editFields')}
-                className="p-1 text-text-muted hover:text-accent cursor-pointer">
-          <Pencil size={15} />
-        </button>
-        <button onClick={remove} className="p-1 text-text-muted hover:text-danger cursor-pointer">
-          <Trash2 size={15} />
-        </button>
+        {fmt && (
+          <CopyToSiteButton
+            currentDomain={fmt.domain}
+            label={fmt.format_name || vendorCode}
+            onCopy={async (domain) => {
+              await copyVendorFormat(vendorId, fmt.id, domain)
+              await onCopied?.()
+            }}
+          />
+        )}
+        <RowMenu items={[
+          ...(fmt?.sampleToken ? [{
+            icon: <Download size={14} />,
+            label: t('wizard.downloadSample'),
+            onClick: async () => {
+              setDownloadError(null)
+              const r = await downloadSample(fmt.sampleToken as string,
+                                             fmt.sampleName ?? 'sample')
+              if (!r.ok) setDownloadError(r.error)
+            },
+          }] : []),
+          { icon: <Pencil size={14} />, label: t('vendors.editFields'),
+            onClick: () => setEditing(true) },
+          { icon: <Trash2 size={14} />, label: t('vendors.deleteFormat'),
+            onClick: remove, danger: true },
+        ]} />
 
         {/* A failed download used to be silent: the click fired a promise with
             `void`, so the rejection went nowhere and the button looked dead. */}
@@ -657,11 +706,25 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultOpen])
 
+  /** Same name next to same name, so a template and its copies for other 廠區
+   *  sit together instead of the copy landing at the bottom of the list. */
+  function ordered(list: VendorFormat[]): VendorFormat[] {
+    return [...list].sort((a, b) =>
+      (a.format_name ?? '').localeCompare(b.format_name ?? '')
+      || (a.domain ?? '').localeCompare(b.domain ?? '')
+      || a.id - b.id)
+  }
+
   async function loadFormats() {
     if (loaded) return
-    const data = await getVendorFormats(vendor.id, siteFilter)
-    setFormats(data)
+    setFormats(ordered(await getVendorFormats(vendor.id, siteFilter)))
     setLoaded(true)
+  }
+
+  /** Refetch regardless of `loaded` — a copy adds a row this component did not
+   *  create, so patching state in place cannot show it. */
+  async function reloadFormats() {
+    setFormats(ordered(await getVendorFormats(vendor.id, siteFilter)))
   }
 
   function toggle() {
@@ -764,8 +827,10 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                 vendorId={vendor.id}
                 vendorCode={vendor.code}
                 siteFilter={siteFilter}
-                onSaved={(saved) => setFormats((prev) => prev.map((f) => (f.id === saved.id ? saved : f)))}
+                onSaved={(saved) => setFormats((prev) =>
+                  ordered(prev.map((f) => (f.id === saved.id ? saved : f))))}
                 onDeleted={() => setFormats((prev) => prev.filter((f) => f.id !== fmt.id))}
+                onCopied={reloadFormats}
               />
             ))}
 
@@ -776,7 +841,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                 vendorCode={vendor.code}
                 siteFilter={siteFilter}
                 onSaved={(saved) => {
-                  setFormats((prev) => [...prev, saved])
+                  setFormats((prev) => ordered([...prev, saved]))
                   setAddingNew(false)
                 }}
                 onDeleted={() => setAddingNew(false)}
