@@ -13,6 +13,7 @@ type Mode = 'single' | 'batch'
 
 function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
   const { t, i18n } = useTranslation('upload')
+  const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const [preview, setPreview] = useState<UploadPreview | null>(null)
@@ -83,7 +84,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
   return (
     <>
       {/* Step 1: vendor + format ID bar */}
-      <div className="mt-6 bg-bg-card p-6">
+      <div className={`${isAdmin ? 'mt-0 pt-5' : 'mt-6'} bg-bg-card p-6`}>
         <div className="flex items-end gap-6">
           <div className="flex-1 flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('formatConfig.step1')}</label>
@@ -197,6 +198,7 @@ interface BatchRow {
 
 function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
   const { t, i18n } = useTranslation('upload')
+  const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [processing, setProcessing] = useState(false)
@@ -250,7 +252,7 @@ function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableV
     <div className="mt-7 flex flex-col gap-6">
       {error && <div className="bg-badge-fail text-error text-sm px-4 py-2.5 font-medium">{error}</div>}
 
-      <div className="bg-bg-card p-6 flex flex-wrap gap-6 items-end">
+      <div className={`${isAdmin ? 'pt-5' : ''} bg-bg-card p-6 flex flex-wrap gap-6 items-end`}>
         <div className="flex flex-col gap-1.5">
           <label className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('formatConfig.vendor')}</label>
           <SearchSelect
@@ -422,9 +424,11 @@ export default function UploadPage() {
         ))}
       </div>
 
+      {/* Which site this lands in, stacked onto the step below rather than
+          floating in a box of its own — it is part of "what is this upload",
+          not a separate task. */}
       {isAdmin && (
-        <div className="mt-5 flex flex-wrap items-center gap-3 border border-border-light
-                        bg-bg-card px-4 py-3">
+        <div className="mt-6 flex flex-wrap items-center gap-3 bg-bg-card px-6 pt-5">
           <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
             {t('uploadSite')}
           </span>

@@ -97,10 +97,15 @@ export interface RuleImportItem {
   q3_upper: number | null
 }
 
-export async function importRulesPreview(file: File, lang = 'zh-TW'): Promise<RulesImportPreview> {
+/** `site` is the 廠區 the sheet is being read for — products are keyed per
+ *  site, so the preview must look in the same one the confirm step writes to. */
+export async function importRulesPreview(
+  file: File, lang = 'zh-TW', site = '',
+): Promise<RulesImportPreview> {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('lang', lang)
+  formData.append('site', site)
 
   const token = localStorage.getItem('iqc-auth-token')
   const headers: Record<string, string> = {}

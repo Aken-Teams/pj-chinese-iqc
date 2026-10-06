@@ -66,5 +66,5 @@
   "noTemplateForSite": "未設定格式模板",
   "uploadSite": "上傳到廠區",
   "uploadSitePick": "請選擇廠區",
-  "uploadSiteRequired": "管理員帳號沒有所屬廠區，未選擇將無法上傳"
+  "uploadSiteRequired": "請先選擇，否則無法上傳"
 }

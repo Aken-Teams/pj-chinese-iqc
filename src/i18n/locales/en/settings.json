@@ -178,7 +178,10 @@
     "productSiteNone": "No site ⚠",
     "productSiteHint": "Which site owns this product. A product with no site is not shared — site users cannot see it at all.",
     "deleteAllRulesBody": "{{count}} rules will be removed. If the product has no other data, it is deleted too.",
-    "revisionSite": "Site"
+    "revisionSite": "Site",
+    "importTarget": "Import into",
+    "importTargetPick": "Choose a site",
+    "importTargetRequired": "An administrator has no site of their own; pick one to import"
   },
   "specs": {
     "title": "Packaging Specs",

@@ -188,12 +188,19 @@ function ImportPanel({
   onDone,
   onImported,
 }: {
-  /** The page's 廠區 filter. An admin must pick one before importing. */
+  /** Seed for the target, taken from the page's 廠區 filter. */
   site: string
   onDone: () => void
   onImported: (productCodes: string[]) => void
 }) {
   const { t, i18n } = useTranslation('settings')
+  const userDomain = useAuthStore((s) => s.user?.domain)
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // The panel asks for its own target rather than reading the page's 廠區
+  // filter. A filter narrows what you are looking at; it does not say where an
+  // import lands, and borrowing it for that meant the destination of a
+  // write was set by a control that reads as a view option.
+  const [target, setTarget] = useState(isAdmin ? site : (userDomain ?? ''))
   const L = useLevelNames()
   const fileRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -210,7 +217,7 @@ function ImportPanel({
     setError('')
     setSuccess('')
     try {
-      const data = await importRulesPreview(file, i18n.language)
+      const data = await importRulesPreview(file, i18n.language, target)
       setPreview(data)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
@@ -238,7 +245,7 @@ function ImportPanel({
           q3_lower: r.q3_lower,
           q3_upper: r.q3_upper,
         }))
-      const result = await confirmRulesImport(preview.file_path, importable, file?.name, site)
+      const result = await confirmRulesImport(preview.file_path, importable, file?.name, target)
       setSuccess(
         t('rules.importSuccess', {
           created: result.created,
@@ -269,6 +276,34 @@ function ImportPanel({
         <h3 className="text-base font-heading font-bold text-text-primary">{t('rules.importTitle')}</h3>
         <button onClick={onDone} className="p-1 text-text-muted hover:text-text-primary cursor-pointer"><X size={16} /></button>
       </div>
+
+      {/* Where it lands. Shown to an admin, who has no 廠區 of their own;
+          a site user's is fixed and stated rather than offered. */}
+      {!success && (
+        <div className="mb-3 flex flex-wrap items-center gap-2.5">
+          <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+            {t('rules.importTarget')}
+          </span>
+          {isAdmin ? (
+            <Select
+              className="w-36"
+              placeholder={t('rules.importTargetPick')}
+              value={target}
+              onChange={setTarget}
+              options={siteOptions('').slice(1)}
+            />
+          ) : (
+            <span className={`px-2 py-0.5 text-[12px] font-semibold ${siteTone(userDomain)}`}>
+              {siteLabel(userDomain)}
+            </span>
+          )}
+          {isAdmin && !target && (
+            <span className="flex items-center gap-1.5 text-[12px] text-warning">
+              <AlertTriangle size={13} /> {t('rules.importTargetRequired')}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* File upload */}
       {!preview && !success && (
@@ -603,6 +638,7 @@ function RulesMatrixModal({
       return {
         productId: g.productId,
         vendorCode: g.vendorCode,
+        domain: g.domain,
         productCode: g.productCode,
         cells: paramsArr.map((p) => byName.get(p) ?? null),
       }
@@ -619,10 +655,11 @@ function RulesMatrixModal({
   function exportCsv() {
     const BOM = '\uFEFF'
     // Row 1: vendor, product, [param repeated 6 times per param]
-    const row1 = ['', '']
+    const row1 = ['', '', '']
     params.forEach((p) => row1.push(p, '', '', '', '', ''))
     // Row 2: empty, empty, CP-L CP-U TMTT-L TMTT-U 特規-L 特規-U repeated
-    const row2 = [t('rules.matrixColVendor'), t('rules.matrixColProduct')]
+    const row2 = [t('rules.matrixColVendor'), t('rules.revisionSite'),
+                  t('rules.matrixColProduct')]
     params.forEach(() => {
       row2.push(
         t('rules.q1Lower'),
@@ -641,7 +678,11 @@ function RulesMatrixModal({
     }
     const lines = [row1.map(escape).join(','), row2.map(escape).join(',')]
     rows.forEach((row) => {
-      const cells: string[] = [row.vendorCode ?? '', row.productCode]
+      const cells: string[] = [
+        row.vendorCode ?? '',
+        row.domain ? siteLabel(row.domain) : t('rules.productSiteNone'),
+        row.productCode,
+      ]
       row.cells.forEach((rule) => {
         cells.push(fmt(rule?.q1_lower))
         cells.push(fmt(rule?.q1_upper))
@@ -738,8 +779,16 @@ function RulesMatrixModal({
                   >
                     {t('rules.matrixColVendor')}
                   </th>
+                  {/* Whose limits these are. A matrix spanning sites is
+                      unreadable without it, and the CSV leaves the screen. */}
                   <th
                     className="sticky left-[48px] z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
+                    rowSpan={2}
+                  >
+                    {t('rules.revisionSite')}
+                  </th>
+                  <th
+                    className="sticky left-[122px] z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
                     rowSpan={2}
                     style={{ boxShadow: 'inset -2px 0 0 var(--color-border-light)' }}
                   >
@@ -795,8 +844,15 @@ function RulesMatrixModal({
                         <span className="text-text-muted">—</span>
                       )}
                     </td>
+                    <td className="sticky left-[48px] z-10 bg-bg-card px-2 py-1.5 whitespace-nowrap">
+                      <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${
+                        row.domain ? siteTone(row.domain) : 'bg-badge-warn text-warning'
+                      }`}>
+                        {row.domain ? siteLabel(row.domain) : t('rules.productSiteNone')}
+                      </span>
+                    </td>
                     <td
-                      className="sticky left-[48px] z-10 bg-bg-card px-2 py-1.5 font-mono text-[11px] font-semibold text-text-primary whitespace-nowrap overflow-hidden text-ellipsis"
+                      className="sticky left-[122px] z-10 bg-bg-card px-2 py-1.5 font-mono text-[11px] font-semibold text-text-primary whitespace-nowrap overflow-hidden text-ellipsis"
                       style={{ boxShadow: 'inset -2px 0 0 var(--color-border-light)' }}
                     >
                       {row.productCode}
