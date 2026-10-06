@@ -17,7 +17,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useConfirm } from '@/components/ui/useConfirm'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
-import { assignableSiteOptions, siteOptions } from '@/config/sites'
+import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 
 type LimitKey = 'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper'
@@ -1271,6 +1271,10 @@ export default function RulesPage() {
                 <thead>
                   <tr className="border-b border-border-light text-left text-[11px] uppercase tracking-[0.5px] text-text-tertiary">
                     <th className="py-2 pr-3">{t('rules.version')}</th>
+                    {/* Which site an import belonged to. An admin sees every
+                        site's history here, and a list of版本 with no 廠區 is
+                        unreadable once more than one plant imports. */}
+                    <th className="py-2 pr-3">{t('rules.revisionSite')}</th>
                     <th className="py-2 pr-3">{t('rules.importedFile')}</th>
                     <th className="py-2 pr-3">{t('rules.importedAt')}</th>
                     <th className="py-2 text-right">{t('rules.ruleCount')}</th>
@@ -1282,6 +1286,12 @@ export default function RulesPage() {
                       <td className="py-2.5 pr-3">
                         <span className="bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
                           v{r.version}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span className={`px-1.5 py-0.5 text-[10px] font-semibold
+                                          ${r.domain ? siteTone(r.domain) : 'bg-badge-warn text-warning'}`}>
+                          {r.domain ? siteLabel(r.domain) : t('rules.productSiteNone')}
                         </span>
                       </td>
                       <td className="py-2.5 pr-3 text-text-secondary">

@@ -63,5 +63,8 @@
     "uploadFailed": "Upload failed, please try again",
     "confirmFailed": "Import failed, please try again"
   },
-  "noTemplateForSite": "No template"
+  "noTemplateForSite": "No template",
+  "uploadSite": "Upload into",
+  "uploadSitePick": "Choose a site",
+  "uploadSiteRequired": "An administrator has no site of their own; pick one to upload"
 }

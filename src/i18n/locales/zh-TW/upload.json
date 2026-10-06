@@ -63,5 +63,8 @@
     "uploadFailed": "上傳失敗，請稍後再試",
     "confirmFailed": "匯入失敗，請稍後再試"
   },
-  "noTemplateForSite": "未設定格式模板"
+  "noTemplateForSite": "未設定格式模板",
+  "uploadSite": "上傳到廠區",
+  "uploadSitePick": "請選擇廠區",
+  "uploadSiteRequired": "管理員帳號沒有所屬廠區，未選擇將無法上傳"
 }

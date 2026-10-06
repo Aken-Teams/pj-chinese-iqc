@@ -177,7 +177,8 @@
     "exportFailed": "导出失败：{{error}}",
     "productSiteNone": "未分厂区 ⚠",
     "productSiteHint": "此产品属于哪个厂区。未分厂区的产品不是「共用」——厂区用户完全看不到它，请指定厂区。",
-    "deleteAllRulesBody": "将删除 {{count}} 条规则。若该产品没有其他数据，产品本身也会一并删除。"
+    "deleteAllRulesBody": "将删除 {{count}} 条规则。若该产品没有其他数据，产品本身也会一并删除。",
+    "revisionSite": "厂区"
   },
   "specs": {
     "title": "封装测规管理",

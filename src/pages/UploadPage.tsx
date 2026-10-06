@@ -1,15 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CloudUpload, FileSpreadsheet, Loader2, CheckCircle, XCircle } from 'lucide-react'
+import { AlertTriangle, CloudUpload, FileSpreadsheet, Loader2, CheckCircle, XCircle } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import SearchSelect from '@/components/ui/SearchSelect'
+import Select from '@/components/ui/Select'
+import { siteOptions } from '@/config/sites'
 import { useAuthStore } from '@/store/authStore'
 import { uploadCpData, confirmUpload, batchUploadOne, type UploadPreview, type BatchUploadResult } from '@/services/upload'
 import { getVendors, cannotUpload } from '@/services/vendors'
 
 type Mode = 'single' | 'batch'
 
-function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string> }) {
+function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
   const { t, i18n } = useTranslation('upload')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
@@ -63,7 +65,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
     if (!preview) return
     setConfirming(true); setError('')
     try {
-      const result = await confirmUpload(preview.fileName, preview.format)
+      const result = await confirmUpload(preview.fileName, preview.format, site)
       setSuccess(t('preview.success', { lot: result.lotCode, wafers: result.waferCount, rows: result.totalRows }))
       setPreview(null)
       setCachedFile(null)
@@ -193,7 +195,7 @@ interface BatchRow {
   result?: BatchUploadResult
 }
 
-function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string> }) {
+function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
   const { t, i18n } = useTranslation('upload')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
@@ -222,7 +224,7 @@ function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableV
     for (let i = 0; i < files.length; i++) {
       patch(i, { status: 'running' })
       try {
-        const r = await batchUploadOne(files[i], selectedVendor, i18n.language)
+        const r = await batchUploadOne(files[i], selectedVendor, i18n.language, site)
         patch(i, { status: r.success ? 'ok' : 'fail', result: r })
       } catch (err: unknown) {
         // A transport failure kills this file, not the run: the remaining
@@ -379,6 +381,11 @@ export default function UploadPage() {
   // unpickable: selecting one only fails later at upload time.
   const [unusableVendors, setUnusableVendors] = useState<Record<string, string>>({})
   const user = useAuthStore((s) => s.user)
+  const isAdmin = user?.role === 'admin'
+  // An administrator has no 廠區 of their own, and a lot written without one is
+  // invisible to every site user — not shared. So they pick one, and the server
+  // refuses the upload until they do. A site user's own site is implicit.
+  const [site, setSite] = useState(isAdmin ? '' : (user?.domain ?? ''))
 
   useEffect(() => {
     getVendors().then((list) => {
@@ -415,10 +422,31 @@ export default function UploadPage() {
         ))}
       </div>
 
+      {isAdmin && (
+        <div className="mt-5 flex flex-wrap items-center gap-3 border border-border-light
+                        bg-bg-card px-4 py-3">
+          <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+            {t('uploadSite')}
+          </span>
+          <Select
+            className="w-40"
+            placeholder={t('uploadSitePick')}
+            value={site}
+            onChange={setSite}
+            options={siteOptions('').slice(1)}
+          />
+          {!site && (
+            <span className="flex items-center gap-1.5 text-[12px] text-warning">
+              <AlertTriangle size={13} /> {t('uploadSiteRequired')}
+            </span>
+          )}
+        </div>
+      )}
+
       {mode === 'single'
-        ? <SingleUpload selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
+        ? <SingleUpload site={site} selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
                         vendorCodes={vendorCodes} unusableVendors={unusableVendors} />
-        : <BatchUpload selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
+        : <BatchUpload site={site} selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
                        vendorCodes={vendorCodes} unusableVendors={unusableVendors} />}
     </div>
   )

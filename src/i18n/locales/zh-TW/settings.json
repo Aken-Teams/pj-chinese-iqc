@@ -177,7 +177,8 @@
     "exportFailed": "匯出失敗：{{error}}",
     "productSiteNone": "未分廠區 ⚠",
     "productSiteHint": "此產品屬於哪個廠區。未分廠區的產品不是「共用」——廠區使用者完全看不到它，請指定廠區。",
-    "deleteAllRulesBody": "將刪除 {{count}} 條規則。若該產品沒有其他資料，產品本身也會一併刪除。"
+    "deleteAllRulesBody": "將刪除 {{count}} 條規則。若該產品沒有其他資料，產品本身也會一併刪除。",
+    "revisionSite": "廠區"
   },
   "specs": {
     "title": "封裝測規管理",

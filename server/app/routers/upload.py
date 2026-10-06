@@ -8,7 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import get_db, get_current_user, get_optional_user, scope_formats_by_domain
+from app.dependencies import (
+    get_db, get_current_user, get_optional_user, can_see_all_domains,
+    scope_formats_by_domain,
+)
 from app.models.user import User
 from app.models.vendor import Vendor, VendorFormat
 from app.models.product import Product
@@ -25,6 +28,7 @@ router = APIRouter(prefix="/api/upload", tags=["upload"])
 _ERR = {
     "zh-TW": {
         "cannot_detect": "無法識別檔案格式，請先選擇廠商再上傳",
+        "no_site": "請先選擇要上傳到哪一個廠區。未指定廠區的批次，各廠區使用者都看不到。",
         "xls_not_supported": "此 .xls 檔案無法讀取，可能已損毀或受密碼保護；請用 Excel 另存後再上傳",
         "parse_failed": "檔案解析失敗：{detail}",
         "no_format_config": "廠商 {vendor} 尚未設定格式模板，請先至「廠商管理」設定後再上傳",
@@ -35,6 +39,7 @@ _ERR = {
     },
     "zh-CN": {
         "cannot_detect": "无法识别文件格式，请先选择厂商再上传",
+        "no_site": "请先选择要上传到哪一个厂区。未指定厂区的批次，各厂区用户都看不到。",
         "xls_not_supported": "此 .xls 文件无法读取，可能已损坏或受密码保护；请用 Excel 另存后再上传",
         "parse_failed": "文件解析失败：{detail}",
         "no_format_config": "厂商 {vendor} 尚未设定格式模板，请先至「厂商管理」设定后再上传",
@@ -45,6 +50,7 @@ _ERR = {
     },
     "en": {
         "cannot_detect": "Cannot detect file format. Please select a vendor and try again.",
+        "no_site": "Choose a site to upload into. Lots with no site are invisible to every site user.",
         "xls_not_supported": "This .xls file could not be read; it may be corrupt or password-protected.",
         "parse_failed": "Failed to parse file: {detail}",
         "no_format_config": "Vendor {vendor} has no format configured. Please set it up in Vendor Management first.",
@@ -306,6 +312,23 @@ def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, 
     return parser, actual_path
 
 
+def _upload_domain(user: User, site: str, err: dict) -> str | None:
+    """Which 廠區 this upload belongs to.
+
+    A site user's own, always. An admin has none of their own, and letting that
+    through wrote lots and products with a null 廠區 — which is not "shared":
+    scope_lots_by_domain and scope_products_by_domain both match on equality,
+    so those rows are invisible to every site user and only an admin can see
+    them. 無錫 and 徐州 were given admin accounts before sites existed, so this
+    is where their early data went.
+    """
+    if not can_see_all_domains(user):
+        return user.domain
+    if not site:
+        raise HTTPException(400, err["no_site"])
+    return site
+
+
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None) -> dict:
     """Persist parsed CP data to DB, return import summary.
 
@@ -555,6 +578,7 @@ def confirm_upload(
 ):
     """Parse file fully and persist to database."""
     err = _ERR.get(getattr(req, "lang", None) or "zh-TW", _ERR["zh-TW"])
+    domain = _upload_domain(user, getattr(req, "site", "") or "", err)
     file_path = req.file_path
     if not os.path.exists(file_path):
         file_path = os.path.join(settings.UPLOAD_DIR, req.file_path)
@@ -582,7 +606,7 @@ def confirm_upload(
     parser = _best_format_parser(vendor_code, fmts, file_path)
 
     result = parser.parse(file_path)
-    return _persist_result(result, db, err, domain=user.domain)
+    return _persist_result(result, db, err, domain=domain)
 
 
 @router.post("/batch")
@@ -590,11 +614,13 @@ async def batch_upload(
     files: List[UploadFile] = File(...),
     vendor: str = Form(""),
     lang: str = Form("zh-TW"),
+    site: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Upload and auto-import multiple CP Excel files without a preview step."""
     err = _ERR.get(lang, _ERR["zh-TW"])
+    domain = _upload_domain(user, site, err)
     results = []
 
     for file in files:
@@ -608,7 +634,7 @@ async def batch_upload(
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
             parsed = parser.parse(actual_path)
-            summary = _persist_result(parsed, db, err, domain=user.domain)
+            summary = _persist_result(parsed, db, err, domain=domain)
             entry.update(summary)
         except HTTPException as exc:
             entry["error"] = exc.detail

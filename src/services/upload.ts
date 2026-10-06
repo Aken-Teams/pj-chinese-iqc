@@ -44,10 +44,14 @@ export async function uploadCpData(file: File, vendor: string, lang: string = 'z
   return res.json()
 }
 
-export async function confirmUpload(filePath: string, vendorCode: string): Promise<UploadConfirmResult> {
+/** `site` is required of an administrator, who has no 廠區 of their own — a lot
+ *  written without one is invisible to every site user. Ignored otherwise. */
+export async function confirmUpload(
+  filePath: string, vendorCode: string, site = '',
+): Promise<UploadConfirmResult> {
   return apiFetch<UploadConfirmResult>('/upload/confirm', {
     method: 'POST',
-    body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode }),
+    body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode, site }),
   })
 }
 
@@ -71,19 +75,22 @@ export interface BatchUploadResult {
  * returns nothing until the last file lands, which reads as a hung page.
  */
 export async function batchUploadOne(
-  file: File, vendor: string, lang: string = 'zh-TW',
+  file: File, vendor: string, lang: string = 'zh-TW', site = '',
 ): Promise<BatchUploadResult> {
-  const [result] = await batchUpload([file], vendor, lang)
+  const [result] = await batchUpload([file], vendor, lang, site)
   return result ?? { fileName: file.name, success: false, error: 'No response' }
 }
 
-export async function batchUpload(files: File[], vendor: string, lang: string = 'zh-TW'): Promise<BatchUploadResult[]> {
+export async function batchUpload(
+  files: File[], vendor: string, lang: string = 'zh-TW', site = '',
+): Promise<BatchUploadResult[]> {
   const formData = new FormData()
   for (const file of files) {
     formData.append('files', file)
   }
   formData.append('vendor', vendor)
   formData.append('lang', lang)
+  formData.append('site', site)
 
   const token = localStorage.getItem('iqc-auth-token')
   const headers: Record<string, string> = {}

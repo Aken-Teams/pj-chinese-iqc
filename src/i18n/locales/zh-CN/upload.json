@@ -63,5 +63,8 @@
     "uploadFailed": "上传失败，请稍后再试",
     "confirmFailed": "导入失败，请稍后再试"
   },
-  "noTemplateForSite": "未设定格式模板"
+  "noTemplateForSite": "未设定格式模板",
+  "uploadSite": "上传到厂区",
+  "uploadSitePick": "请选择厂区",
+  "uploadSiteRequired": "管理员账号没有所属厂区，未选择将无法上传"
 }

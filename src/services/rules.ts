@@ -149,6 +149,8 @@ export async function confirmRulesImport(
 /** One change to a site's ruleset. */
 export interface RuleRevision {
   id: number
+  /** The 廠區 this import belonged to; null for one that lost its site. */
+  domain?: string | null
   version: number
   action: string
   fileName: string | null

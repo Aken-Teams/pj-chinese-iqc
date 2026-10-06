@@ -19,3 +19,6 @@ class UploadPreview(BaseModel):
 class UploadConfirmRequest(BaseModel):
     file_path: str
     vendor_code: str
+    # Which 廠區 the lot belongs to. Ignored for a site user, who gets their
+    # own; required of an admin, who has none — see _upload_domain.
+    site: str = ""

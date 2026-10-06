@@ -177,7 +177,8 @@
     "exportFailed": "Export failed: {{error}}",
     "productSiteNone": "No site ⚠",
     "productSiteHint": "Which site owns this product. A product with no site is not shared — site users cannot see it at all.",
-    "deleteAllRulesBody": "{{count}} rules will be removed. If the product has no other data, it is deleted too."
+    "deleteAllRulesBody": "{{count}} rules will be removed. If the product has no other data, it is deleted too.",
+    "revisionSite": "Site"
   },
   "specs": {
     "title": "Packaging Specs",

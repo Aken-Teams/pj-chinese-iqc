@@ -469,14 +469,23 @@ def list_rule_revisions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Import history for a site, newest first."""
-    domain = site if (site and can_see_all_domains(user)) else user.domain
-    rows = (db.query(RuleRevision)
-            .filter(RuleRevision.domain == domain)
-            .order_by(RuleRevision.version.desc())
-            .limit(limit).all())
+    """Import history, newest first.
+
+    An admin with no site chosen sees every site's — previously that fell back
+    to `user.domain`, which an admin does not have, so "全集團" quietly meant
+    "only the imports that lost their 廠區". Each row carries its own domain so
+    the list can say which site it belongs to.
+    """
+    admin = can_see_all_domains(user)
+    q = db.query(RuleRevision)
+    if site and admin:
+        q = q.filter(RuleRevision.domain == site)
+    elif not admin:
+        q = q.filter(RuleRevision.domain == user.domain)
+    rows = (q.order_by(RuleRevision.version.desc()).limit(limit).all())
     return [{
         "id": r.id,
+        "domain": r.domain,
         "version": r.version,
         "action": r.action,
         "fileName": r.file_name,
