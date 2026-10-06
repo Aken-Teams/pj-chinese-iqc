@@ -100,7 +100,13 @@
     "healthSampleMissing": "The sample file is gone, cannot verify",
     "healthDetail": "Re-read of {{file}}: {{params}} parameters, {{wafers}} wafers, {{rows}} rows",
     "healthHint": "The template is re-run against the sample it was built from. Broken means the template itself is misconfigured — rebuild it with Open template.",
-    "deleteFormat": "Delete template"
+    "deleteFormat": "Delete template",
+    "siteHasTemplate": "{{site}} has a usable template",
+    "sharedTemplate": "All sites",
+    "noTemplateHint": "Your site has no usable template, so an upload for this vendor will fail. Add one, or ask an administrator to copy one from another site.",
+    "pageOf": "{{from}}–{{to}} of {{total}}",
+    "prevPage": "Previous",
+    "nextPage": "Next"
   },
   "rules": {
     "title": "Review Rules",
@@ -385,13 +391,11 @@
   "copySite": {
     "title": "Copy to another site",
     "hint": "Copy to another site (administrators only)",
-    "what": "What is copied",
-    "target": "Copy to",
     "pick": "Choose a site",
     "cancel": "Cancel",
     "unassigned": "All sites",
     "confirmTo": "Copy to {{to}}",
     "confirmPlain": "Copy",
-    "note": "Creates an independent copy. The original is left alone, and the two diverge freely from here."
+    "note": "Creates an independent copy. The original is untouched; the two diverge from here."
   }
 }

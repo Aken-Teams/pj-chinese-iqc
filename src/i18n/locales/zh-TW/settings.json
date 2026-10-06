@@ -100,7 +100,13 @@
     "healthSampleMissing": "樣本檔已不存在，無法驗證",
     "healthDetail": "以樣本 {{file}} 重讀：{{params}} 個參數、{{wafers}} 片晶圓、{{rows}} 筆資料",
     "healthHint": "系統定期以此模板重讀當初建立時留下的樣本檔。異常代表模板設定有問題，請用「開啟模板」重建。",
-    "deleteFormat": "刪除模板"
+    "deleteFormat": "刪除模板",
+    "siteHasTemplate": "{{site}} 有可用的格式模板",
+    "sharedTemplate": "不分廠區",
+    "noTemplateHint": "你的廠區沒有可用的格式模板，選了這家廠商上傳會失敗。請新增模板，或請管理員從其他廠區複製一份。",
+    "pageOf": "第 {{from}}–{{to}} 筆，共 {{total}} 家",
+    "prevPage": "上一頁",
+    "nextPage": "下一頁"
   },
   "rules": {
     "title": "審核規則",
@@ -385,13 +391,11 @@
   "copySite": {
     "title": "複製到其他廠區",
     "hint": "複製一份給其他廠區（僅管理員）",
-    "what": "要複製的項目",
-    "target": "複製到",
     "pick": "請選擇廠區",
     "cancel": "取消",
     "unassigned": "不分廠區",
     "confirmTo": "複製到 {{to}}",
     "confirmPlain": "複製",
-    "note": "會建立一份獨立的複本，原本那筆不會更動。兩邊之後各自調整，互不影響。"
+    "note": "會建立獨立的複本，原件不會更動，兩邊之後各自調整。"
   }
 }

@@ -4,41 +4,33 @@ export interface Vendor {
   id: number
   name: string
   code: string
-  /** AD sites (廠區) this vendor serves; empty = unassigned (all sites). */
+  /** AD sites (廠區) this vendor is visible to; empty = visible to all.
+   *  Recorded from whoever created the vendor, so it describes history rather
+   *  than contents — not shown in the UI. */
   domains?: string[]
   /** How many format templates exist. Zero means uploads for this vendor fail. */
   formatCount?: number
-  /** Sites that have a template; '' is an unassigned template usable by all. */
+  /** Every site that has a template; '' is an unassigned one usable by all. */
   formatDomains?: string[]
+  /** Sites with a template THIS caller can use; '' = unassigned. What the list
+   *  badges show, so they describe what is inside the vendor rather than who
+   *  created it. A site user only ever sees their own here. */
+  templateSites?: string[]
 }
 
 /**
- * Sites the vendor is visible to but has no template for.
+ * True when the signed-in user has no template they can use for this vendor,
+ * so picking it would fail at upload time.
  *
- * Three vendors were sitting in this state unnoticed — a site could see them,
- * pick them, and only discover the gap when the upload failed.
+ * The check used to compare the vendor's declared sites against the sites that
+ * have templates. Declared sites come from whoever created the vendor, so it
+ * warned about a site that may not even buy from this supplier, and stayed
+ * silent for a vendor that declares nothing while the viewer still could not
+ * upload — which is how WMP sat visible to 徐州 with no usable template and no
+ * warning. Asking about the viewer is simpler and is the question they have.
  */
-/**
- * Can this site actually upload for this vendor?
- *
- * A vendor may be visible to a site (a `vendor_domains` link) yet have no
- * template for it — JJW serves both sites but only 徐州 has a template. Picking
- * it then fails at upload time with nothing beforehand to warn you.
- */
-export function canUploadFor(
-  vendor: Vendor, userDomain: string | null | undefined, isAdmin: boolean,
-): boolean {
-  const covered = vendor.formatDomains ?? []
-  if ((vendor.formatCount ?? 0) === 0) return false
-  if (isAdmin) return true                 // admins are not bound to one site
-  if (covered.includes('')) return true    // an unassigned template serves all
-  return !!userDomain && covered.includes(userDomain)
-}
-
-export function sitesMissingTemplate(vendor: Vendor): string[] {
-  const covered = vendor.formatDomains ?? []
-  if (covered.includes('')) return []   // an unassigned template covers every site
-  return (vendor.domains ?? []).filter((d) => !covered.includes(d))
+export function cannotUpload(vendor: Vendor): boolean {
+  return (vendor.templateSites ?? []).length === 0
 }
 
 /** Where a file's wafer id comes from. Only two of the six real vendor formats

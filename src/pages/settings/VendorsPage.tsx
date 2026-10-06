@@ -1,6 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, MoreHorizontal } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, MoreHorizontal, ChevronLeft } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import {
   getVendors,
@@ -11,13 +11,13 @@ import {
   copyVendorFormat,
   deleteVendorFormat,
   deleteVendor,
-  sitesMissingTemplate,
+  cannotUpload,
   type Vendor,
   type VendorFormat,
 } from '@/services/vendors'
 import { useAuthStore } from '@/store/authStore'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
-import { siteLabel, siteOptions } from '@/config/sites'
+import { siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
 import { downloadSample } from '@/services/formatWizard'
@@ -395,20 +395,18 @@ function FormatRow({
         )}
         {fmt && <HealthBadge fmt={fmt} />}
         {fmt && (
-          <select
-            value={fmt.domain ?? ''}
+          <Select
+            size="sm"
+            align="right"
+            className="w-[92px]"
             disabled={saving}
-            onChange={(e) => moveSite(e.target.value || null)}
-            title={t('vendors.formatSiteHint')}
-            className="border border-border-light bg-bg-card px-1.5 py-0.5 text-[10px]
-                       font-semibold text-text-secondary outline-none
-                       focus:border-accent/60 disabled:opacity-50 cursor-pointer"
-          >
-            <option value="">{t('vendors.formatSiteAll')}</option>
-            {siteOptions('').slice(1).map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
+            value={fmt.domain ?? ''}
+            onChange={(v) => moveSite(v || null)}
+            options={[
+              { value: '', label: t('vendors.formatSiteAll') },
+              ...siteOptions('').slice(1),
+            ]}
+          />
         )}
         <button onClick={() => setWizardOpen(true)} title={t('wizard.openSaved')}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-accent text-white
@@ -678,8 +676,10 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
   const [formats, setFormats] = useState<VendorFormat[]>([])
   const [loaded, setLoaded] = useState(false)
   const [addingNew, setAddingNew] = useState(false)
-  const missingSites = sitesMissingTemplate(vendor)
-  const noTemplates = (vendor.formatCount ?? 0) === 0
+  // The badges now list the sites whose templates this viewer can actually
+  // use — the vendor's contents — rather than whoever created it.
+  const templateSites = vendor.templateSites ?? []
+  const blocked = cannotUpload(vendor)
 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -742,30 +742,25 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
         {expanded ? <ChevronDown size={17} className="text-text-muted" /> : <ChevronRight size={17} className="text-text-muted" />}
         <span className="font-heading text-sm font-bold uppercase tracking-[1px] text-accent">{vendor.code}</span>
         <span className="text-base text-text-primary">{vendor.name}</span>
-        {vendor.domains && vendor.domains.length > 0 && (
+        {templateSites.length > 0 && (
           <span className="flex items-center gap-1">
-            {vendor.domains.map((d) => {
-              // A site that can see this vendor but has no template for it can
-              // select it and then fail at upload time — flag it here instead.
-              const gap = missingSites.includes(d)
-              return (
-                <span
-                  key={d}
-                  title={gap ? t('vendors.siteNoTemplate', { site: siteLabel(d) }) : undefined}
-                  className={`px-1.5 py-0.5 text-[10px] font-semibold rounded flex items-center gap-0.5 ${
-                    gap ? 'bg-amber-500/15 text-amber-700' : 'bg-bg-page text-text-secondary'
-                  }`}
-                >
-                  {siteLabel(d)}
-                  {gap && <AlertTriangle size={9} />}
-                </span>
-              )
-            })}
+            {templateSites.map((d) => (
+              <span
+                key={d || 'shared'}
+                title={t('vendors.siteHasTemplate', {
+                  site: d ? siteLabel(d) : t('vendors.sharedTemplate'),
+                })}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(d)}`}
+              >
+                {d ? siteLabel(d) : t('vendors.sharedTemplate')}
+              </span>
+            ))}
           </span>
         )}
-        {noTemplates && (
-          <span className="flex items-center gap-1 px-2 py-0.5 bg-error/10 text-error
-                           text-[10px] font-semibold rounded">
+        {blocked && (
+          <span className="flex items-center gap-1 rounded bg-error/10 px-2 py-0.5
+                           text-[10px] font-semibold text-error"
+                title={t('vendors.noTemplateHint')}>
             <AlertTriangle size={10} />
             {t('vendors.noTemplateWarning')}
           </span>
@@ -864,10 +859,21 @@ export default function VendorsPage() {
   const [newName, setNewName] = useState('')
   const [saving, setSaving] = useState(false)
   const [justCreated, setJustCreated] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
 
   useEffect(() => {
+    // Page 1 for a new filter, set here rather than in an effect on
+    // `filterSite` — a second effect writing state after this one lands is the
+    // cascading-render pattern the linter flags elsewhere in this file.
+    setPage(1)
     getVendors(filterSite).then(setVendors)
   }, [filterSite])
+
+  const PER_PAGE = 10
+  const pageCount = Math.max(1, Math.ceil(vendors.length / PER_PAGE))
+  // A deletion can empty the last page; clamp on read rather than in an effect.
+  const current = Math.min(page, pageCount)
+  const shown = vendors.slice((current - 1) * PER_PAGE, current * PER_PAGE)
 
   async function addVendor() {
     if (!newCode.trim() || !newName.trim()) return
@@ -961,7 +967,7 @@ export default function VendorsPage() {
             </button>
           </div>
         )}
-        {vendors.map((v) => (
+        {shown.map((v) => (
           <VendorCard
             key={v.id}
             vendor={v}
@@ -970,6 +976,41 @@ export default function VendorsPage() {
             onDeleted={() => setVendors((prev) => prev.filter((x) => x.id !== v.id))}
           />
         ))}
+
+        {pageCount > 1 && (
+          <div className="flex items-center justify-between border-t border-border-light pt-3">
+            <span className="text-[12px] text-text-muted">
+              {t('vendors.pageOf', {
+                from: (current - 1) * PER_PAGE + 1,
+                to: Math.min(current * PER_PAGE, vendors.length),
+                total: vendors.length,
+              })}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setPage(current - 1)}
+                disabled={current <= 1}
+                className="flex items-center gap-1 px-2 py-1 text-[12px] text-text-secondary
+                           hover:text-accent disabled:opacity-35 disabled:hover:text-text-secondary
+                           disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft size={14} /> {t('vendors.prevPage')}
+              </button>
+              <span className="px-2 text-[12px] font-semibold tabular-nums text-text-primary">
+                {current} / {pageCount}
+              </span>
+              <button
+                onClick={() => setPage(current + 1)}
+                disabled={current >= pageCount}
+                className="flex items-center gap-1 px-2 py-1 text-[12px] text-text-secondary
+                           hover:text-accent disabled:opacity-35 disabled:hover:text-text-secondary
+                           disabled:cursor-not-allowed cursor-pointer"
+              >
+                {t('vendors.nextPage')} <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

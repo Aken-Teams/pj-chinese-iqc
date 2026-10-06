@@ -60,10 +60,17 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
         elif admin and site:  # admin narrowing to one site
             if site not in vdomains:
                 continue
+        # What this caller can actually use. Visibility of the vendor itself is
+        # unchanged above — only the badges now describe the contents.
+        all_sites = sorted(fmap.get(v.id, []))
+        usable = all_sites if admin else [
+            d for d in all_sites if d == "" or d == (user.domain if user else None)
+        ]
         out.append(VendorResponse(
             id=v.id, name=v.name, code=v.code, domains=vdomains,
             formatCount=fcount.get(v.id, 0),
-            formatDomains=sorted(fmap.get(v.id, [])),
+            formatDomains=all_sites,
+            templateSites=usable,
         ))
     return out
 

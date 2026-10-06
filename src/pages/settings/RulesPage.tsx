@@ -478,22 +478,22 @@ function RuleGroupCard({
         {/* A product with no 廠區 is not shared — it is invisible to every
             site user, admins included only because they bypass the filter. So
             this is a control, not a badge, and it says so when unset. */}
-        <select
-          value={group.domain ?? ''}
+        <span
+          className="shrink-0"
           onClick={(e) => e.stopPropagation()}
-          onChange={(e) => { e.stopPropagation(); onSiteChange(e.target.value || null) }}
           title={t('rules.productSiteHint')}
-          className={`shrink-0 border px-1.5 py-0.5 text-[11px] font-semibold outline-none
-                      cursor-pointer focus:border-accent/60
-                      ${group.domain
-                        ? 'border-border-light bg-bg-page text-text-secondary'
-                        : 'border-warning/40 bg-badge-warn text-warning'}`}
         >
-          <option value="">{t('rules.productSiteNone')}</option>
-          {siteOptions('').slice(1).map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+          <Select
+            size="sm"
+            className={`w-[106px] ${group.domain ? '' : '[&>button]:border-warning/50 [&>button]:bg-badge-warn'}`}
+            value={group.domain ?? ''}
+            onChange={(v) => onSiteChange(v || null)}
+            options={[
+              { value: '', label: t('rules.productSiteNone') },
+              ...siteOptions('').slice(1),
+            ]}
+          />
+        </span>
         <span className="font-mono text-sm font-semibold text-text-primary">{group.productCode}</span>
         <span className="text-xs text-text-muted">
           {t('rules.rulesCount', { count: group.rules.length })}

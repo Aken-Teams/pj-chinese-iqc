@@ -14,6 +14,9 @@ interface SelectProps {
   disabled?: boolean
   className?: string
   align?: 'left' | 'right'
+  /** 'sm' sits inline in a dense row (a template's 廠區, say) without turning
+   *  the row into a form; 'md' is the standalone field. */
+  size?: 'sm' | 'md'
 }
 
 /**
@@ -29,6 +32,7 @@ export default function Select({
   disabled = false,
   className = '',
   align = 'left',
+  size = 'md',
 }: SelectProps) {
   const [open, setOpen] = useState(false)
   // Placement is computed on open so the menu never spills past the viewport:
@@ -38,6 +42,7 @@ export default function Select({
   const btnRef = useRef<HTMLButtonElement>(null)
 
   const selected = options.find((o) => o.value === value)
+  const dense = size === 'sm'
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -76,16 +81,16 @@ export default function Select({
         onClick={toggle}
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         disabled={disabled}
-        className={`w-full flex items-center justify-between border bg-white px-3 py-2 text-[13px] text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-          open ? 'border-accent' : 'border-border-light hover:border-accent/60'
-        }`}
+        className={`w-full flex items-center justify-between border bg-white text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+          dense ? 'px-1.5 py-0.5 text-[11px] font-semibold' : 'px-3 py-2 text-[13px]'
+        } ${open ? 'border-accent' : 'border-border-light hover:border-accent/60'}`}
       >
         <span className={`truncate ${selected ? 'text-text-primary' : 'text-text-muted'}`}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
-          size={14}
-          className={`text-text-muted flex-shrink-0 ml-2 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          size={dense ? 11 : 14}
+          className={`text-text-muted flex-shrink-0 ${dense ? 'ml-1' : 'ml-2'} transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -100,7 +105,9 @@ export default function Select({
               <li
                 key={o.value}
                 onClick={() => handleSelect(o.value)}
-                className={`flex items-center justify-between gap-2 px-3 py-2 text-[13px] cursor-pointer ${
+                className={`flex items-center justify-between gap-2 cursor-pointer ${
+                  dense ? 'px-2.5 py-1.5 text-[12px]' : 'px-3 py-2 text-[13px]'
+                } ${
                   active ? 'bg-bg-page font-semibold text-text-primary' : 'text-text-secondary hover:bg-bg-page'
                 }`}
               >

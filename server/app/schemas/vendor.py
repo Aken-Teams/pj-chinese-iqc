@@ -21,6 +21,14 @@ class VendorResponse(BaseModel):
     # Sites that have at least one template. "" stands for an unassigned
     # template, which every site may use.
     formatDomains: list[str] = []
+    # Sites with a template THIS caller can actually use — formatDomains
+    # filtered the same way the upload path filters templates. This is what the
+    # list badges show: the old badges came from `domains`, which records who
+    # created the vendor rather than what is inside it, so a vendor could be
+    # badged 台灣 while holding nothing, and badged nothing while holding
+    # templates for two sites. A site user sees only their own sites here, so
+    # the badges reveal no more than the templates already do.
+    templateSites: list[str] = []
 
     class Config:
         from_attributes = True

@@ -5,7 +5,7 @@ import PageHeader from '@/components/layout/PageHeader'
 import SearchSelect from '@/components/ui/SearchSelect'
 import { useAuthStore } from '@/store/authStore'
 import { uploadCpData, confirmUpload, batchUploadOne, type UploadPreview, type BatchUploadResult } from '@/services/upload'
-import { getVendors, canUploadFor } from '@/services/vendors'
+import { getVendors, cannotUpload } from '@/services/vendors'
 
 type Mode = 'single' | 'batch'
 
@@ -385,7 +385,9 @@ export default function UploadPage() {
       setVendorCodes(list.map((v) => v.code))
       const blocked: Record<string, string> = {}
       for (const v of list) {
-        if (!canUploadFor(v, user?.domain, user?.role === 'admin')) {
+        // The server already scoped templateSites to this caller, so the
+        // site/admin reasoning no longer has to be repeated here.
+        if (cannotUpload(v)) {
           blocked[v.code] = t('noTemplateForSite')
         }
       }

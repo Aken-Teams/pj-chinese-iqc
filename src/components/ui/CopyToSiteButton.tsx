@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Loader2, X, ArrowRight } from 'lucide-react'
-import { siteLabel, siteOptions } from '@/config/sites'
+import Select from '@/components/ui/Select'
+import { siteLabel, siteOptions, siteTone } from '@/config/sites'
 import { useAuthStore } from '@/store/authStore'
 
 /**
@@ -85,48 +86,41 @@ export default function CopyToSiteButton({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
           onClick={close}
         >
-          <div
-            className="w-[460px] bg-bg-card shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-border-light px-5 py-3.5">
-              <h3 className="font-heading font-bold">{t('copySite.title')}</h3>
-              <button onClick={close} className="text-text-muted hover:text-text-primary">
-                <X size={18} />
+          <div className="w-[400px] bg-bg-card shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 px-5 pt-4">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+                  {t('copySite.title')}
+                </div>
+                {/* The subject is the heading. A separate "what is copied"
+                    label above it only repeated the dialog's own title. */}
+                <div className="mt-0.5 truncate font-mono text-[15px] font-semibold text-text-primary">
+                  {label}
+                </div>
+              </div>
+              <button onClick={close} className="shrink-0 text-text-muted hover:text-text-primary">
+                <X size={17} />
               </button>
             </div>
 
-            <div className="flex flex-col gap-4 px-5 py-4">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
-                  {t('copySite.what')}
-                </div>
-                <div className="mt-1 font-mono text-sm font-semibold text-text-primary">{label}</div>
+            <div className="flex flex-col gap-2 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className={`px-2.5 py-1 text-[13px] font-semibold ${siteTone(currentDomain)}`}>
+                  {from}
+                </span>
+                <ArrowRight size={15} className="shrink-0 text-text-muted" />
+                <Select
+                  className="flex-1"
+                  placeholder={t('copySite.pick')}
+                  value={target === undefined ? '' : (target ?? '__none')}
+                  onChange={(v) => setTarget(v === '__none' ? null : v)}
+                  options={targets.map((o) => ({
+                    value: o.value || '__none', label: o.label,
+                  }))}
+                />
               </div>
 
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
-                  {t('copySite.target')}
-                </div>
-                <div className="mt-1.5 flex items-center gap-2.5">
-                  <span className="bg-bg-page px-2.5 py-1 text-sm text-text-secondary">{from}</span>
-                  <ArrowRight size={15} className="text-text-muted" />
-                  <select
-                    autoFocus
-                    value={target === undefined ? '__' : (target ?? '')}
-                    onChange={(e) => setTarget(e.target.value === '__' ? undefined : (e.target.value || null))}
-                    className="border border-border-light bg-bg-page px-2 py-1 text-sm
-                               outline-none focus:border-accent/60"
-                  >
-                    <option value="__">{t('copySite.pick')}</option>
-                    {targets.map((o) => (
-                      <option key={o.value || 'none'} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <p className="text-[12.5px] leading-relaxed text-text-secondary">
+              <p className="text-[12px] leading-relaxed text-text-muted">
                 {t('copySite.note')}
               </p>
 
@@ -137,20 +131,26 @@ export default function CopyToSiteButton({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-border-light px-5 py-3">
+            <div className="flex items-center justify-end gap-1 border-t border-border-light px-5 py-2.5">
               <button
                 onClick={close}
                 disabled={busy}
-                className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
+                className="px-3 py-1.5 text-[13px] text-text-secondary hover:text-text-primary
+                           disabled:opacity-50"
               >
                 {t('copySite.cancel')}
               </button>
               <button
                 onClick={run}
                 disabled={busy || target === undefined}
-                className="flex items-center gap-1.5 bg-accent px-4 py-1.5 font-heading text-[12px]
-                           font-bold uppercase tracking-[1px] text-white hover:bg-accent/90
-                           disabled:opacity-40 disabled:cursor-not-allowed"
+                className={`flex items-center gap-1.5 px-4 py-1.5 font-heading text-[12px]
+                            font-bold uppercase tracking-[1px] ${
+                              target === undefined
+                                // Legible but plainly inert, rather than a faded
+                                // accent button that reads as a rendering fault.
+                                ? 'cursor-not-allowed bg-bg-page text-text-muted'
+                                : 'bg-accent text-white hover:bg-accent/90'
+                            } disabled:cursor-not-allowed`}
               >
                 {busy && <Loader2 size={13} className="animate-spin" />}
                 {to ? t('copySite.confirmTo', { to }) : t('copySite.confirmPlain')}

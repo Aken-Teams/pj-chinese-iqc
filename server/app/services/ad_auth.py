@@ -16,7 +16,7 @@ from app.config import settings
 # Selectable companies -> LDAP domain code. PANJIT is the gateway default.
 AD_DOMAINS: list[dict[str, str]] = [
     {"code": "PANJIT", "name": "台灣 PANJIT"},
-    {"code": "PYNMAX", "name": "環茂"},
+    {"code": "PYNMAX", "name": "璟茂"},
     {"code": "WXPJ", "name": "無錫強茂"},
     {"code": "PJWS", "name": "強茂深圳"},
     {"code": "GDPJ", "name": "蘇州群鑫"},

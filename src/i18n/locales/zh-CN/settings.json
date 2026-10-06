@@ -100,7 +100,13 @@
     "healthSampleMissing": "样本文件已不存在，无法验证",
     "healthDetail": "以样本 {{file}} 重读：{{params}} 个参数、{{wafers}} 片晶圆、{{rows}} 笔数据",
     "healthHint": "系统定期以此模板重读当初建立时留下的样本文件。异常代表模板设定有问题，请用「打开模板」重建。",
-    "deleteFormat": "删除模板"
+    "deleteFormat": "删除模板",
+    "siteHasTemplate": "{{site}} 有可用的格式模板",
+    "sharedTemplate": "不分厂区",
+    "noTemplateHint": "你的厂区没有可用的格式模板，选了这家厂商上传会失败。请新增模板，或请管理员从其他厂区复制一份。",
+    "pageOf": "第 {{from}}–{{to}} 笔，共 {{total}} 家",
+    "prevPage": "上一页",
+    "nextPage": "下一页"
   },
   "rules": {
     "title": "审核规则",
@@ -385,13 +391,11 @@
   "copySite": {
     "title": "复制到其他厂区",
     "hint": "复制一份给其他厂区（仅管理员）",
-    "what": "要复制的项目",
-    "target": "复制到",
     "pick": "请选择厂区",
     "cancel": "取消",
     "unassigned": "不分厂区",
     "confirmTo": "复制到 {{to}}",
     "confirmPlain": "复制",
-    "note": "会建立一份独立的副本，原本那笔不会更动。两边之后各自调整，互不影响。"
+    "note": "会建立独立的副本，原件不会更动，两边之后各自调整。"
   }
 }
