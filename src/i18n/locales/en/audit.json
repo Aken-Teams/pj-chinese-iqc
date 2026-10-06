@@ -1,0 +1,57 @@
+{
+  "title": "Audit log",
+  "subtitle": "Every write in the system: uploads, reviews, confirmations, rule and threshold changes. Read-only.",
+  "empty": "Nothing recorded in this range.",
+  "filter": {
+    "entity": "Object",
+    "allEntities": "All objects",
+    "action": "Action",
+    "allActions": "All actions",
+    "site": "Site",
+    "allSites": "All sites",
+    "search": "Search summary, person, id",
+    "from": "From",
+    "to": "To",
+    "clear": "Clear filters"
+  },
+  "col": {
+    "at": "Time",
+    "user": "Person",
+    "site": "Site",
+    "action": "Action",
+    "target": "Object",
+    "summary": "What happened"
+  },
+  "detail": "Detail",
+  "entity": {
+    "upload": "Upload",
+    "review": "Review",
+    "rule": "Review rule",
+    "spec": "Packaging spec",
+    "threshold": "Threshold",
+    "format": "Format template",
+    "product": "Product",
+    "vendor": "Vendor",
+    "account": "Account"
+  },
+  "action": {
+    "create_upload": "Lot uploaded",
+    "merge_upload": "Merged into existing lot",
+    "execute_review": "Review run",
+    "confirm_judgement": "Judgement confirmed",
+    "create_rule": "Rule added",
+    "update_rule": "Rule changed",
+    "delete_rule": "Rule deleted",
+    "clear_product_rules": "Product's rules cleared",
+    "import_rules": "Rules imported",
+    "copy_product_to_site": "Product copied to site",
+    "create_spec": "Spec added",
+    "update_spec": "Spec changed",
+    "delete_spec": "Spec deleted",
+    "update_threshold": "Threshold changed",
+    "delete_threshold": "Threshold removed",
+    "create_format": "Template added",
+    "update_format": "Template changed",
+    "delete_format": "Template deleted"
+  }
+}

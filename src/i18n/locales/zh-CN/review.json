@@ -107,5 +107,28 @@
   },
   "map": {
     "sampled": "此文件仅含 {{count}} 个测量点（非逐颗 die 的完整晶圆图），因此以点位方式呈现。"
+  },
+  "history": {
+    "title": "判定历程",
+    "count": "共 {{n}} 次",
+    "expandAll": "全部展开",
+    "collapse": "收合",
+    "rulesChanged": "这批次在不同版本的规格下判过，下方的「规格版本」栏可看出每次判定依据的是哪一版。",
+    "at": "时间",
+    "verdict": "判定",
+    "yield": "良率",
+    "ruleVersion": "规格版本",
+    "bands": "PASS / WARN 门槛",
+    "by": "执行者",
+    "note": "备注",
+    "current": "目前"
+  },
+  "rejudge": {
+    "title": "重新审核已确认的批次",
+    "body": "此批次已由人员确认为「{{verdict}}」。重新审核会以目前的规格重新计算，并撤销这笔确认，需要重新确认一次。原本的判定会保留在判定历程中。",
+    "reasonLabel": "原因（会记录在判定历程与稽核纪录）",
+    "reasonPlaceholder": "例如：IDSS_Post_H 上限原本读错，已依厂商规格书更正",
+    "confirm": "重新审核",
+    "withdrew": "已重新审核，原本的确认（{{verdict}}）已撤销，请重新确认判定。"
   }
 }

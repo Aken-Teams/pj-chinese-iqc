@@ -8,6 +8,7 @@ from app.config import settings
 from app.database import Base, engine, SessionLocal
 from app.routers import (
     auth,
+    audit as audit_router,
     upload,
     vendors,
     review,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(wafer_map.router)
     app.include_router(rules.router)
     app.include_router(admin.router)
+    app.include_router(audit_router.router)
     app.include_router(format_wizard.router)
 
     @app.get("/api/health")

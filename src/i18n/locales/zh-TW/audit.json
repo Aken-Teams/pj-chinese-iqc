@@ -1,0 +1,57 @@
+{
+  "title": "稽核紀錄",
+  "subtitle": "系統內每一筆寫入：上傳、審核、確認、規格與門檻異動。只能讀，不能改。",
+  "empty": "這個範圍內沒有紀錄。",
+  "filter": {
+    "entity": "對象",
+    "allEntities": "全部對象",
+    "action": "動作",
+    "allActions": "全部動作",
+    "site": "廠區",
+    "allSites": "全部廠區",
+    "search": "搜尋摘要、人員、編號",
+    "from": "起",
+    "to": "迄",
+    "clear": "清除篩選"
+  },
+  "col": {
+    "at": "時間",
+    "user": "人員",
+    "site": "廠區",
+    "action": "動作",
+    "target": "對象",
+    "summary": "內容"
+  },
+  "detail": "明細",
+  "entity": {
+    "upload": "上傳",
+    "review": "審核",
+    "rule": "審核規則",
+    "spec": "測規",
+    "threshold": "判定門檻",
+    "format": "格式模板",
+    "product": "型號",
+    "vendor": "廠商",
+    "account": "帳號"
+  },
+  "action": {
+    "create_upload": "上傳批次",
+    "merge_upload": "併入既有批次",
+    "execute_review": "執行審核",
+    "confirm_judgement": "確認判定",
+    "create_rule": "新增規則",
+    "update_rule": "修改規則",
+    "delete_rule": "刪除規則",
+    "clear_product_rules": "清除型號規則",
+    "import_rules": "匯入規則",
+    "copy_product_to_site": "複製型號到廠區",
+    "create_spec": "新增測規",
+    "update_spec": "修改測規",
+    "delete_spec": "刪除測規",
+    "update_threshold": "調整門檻",
+    "delete_threshold": "移除門檻",
+    "create_format": "新增模板",
+    "update_format": "修改模板",
+    "delete_format": "刪除模板"
+  }
+}

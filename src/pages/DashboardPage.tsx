@@ -6,9 +6,14 @@ import { Sparkles, TrendingUp, TrendingDown, Loader2 } from 'lucide-react'
 import { getDashboard, type DashboardData, type TrendPeriod } from '@/services/dashboard'
 import { useAuthStore } from '@/store/authStore'
 import { siteLabel, siteOptions } from '@/config/sites'
+import { getThresholds } from '@/services/review'
 import Select from '@/components/ui/Select'
 
 const PERIODS: TrendPeriod[] = ['14d', '30d', '6m']
+
+// Only used in the moment before the site's own thresholds arrive. The seeded
+// default is 90 / 80, matching migration 017.
+const FALLBACK_BANDS = { pass: 90, warn: 80 }
 
 interface HoveredBar {
   vendorName: string
@@ -31,7 +36,32 @@ export default function DashboardPage() {
   const [site, setSite] = useState('')
   const [hiddenVendors, setHiddenVendors] = useState<Set<string>>(new Set())
   const [hovered, setHovered] = useState<HoveredBar | null>(null)
+  // The site's own PASS / WARN cut-offs, as percentages.
+  //
+  // The target line was the literal 99 in six places, which belonged to nobody:
+  // both plants judge at 90 / 80, so a lot at 98.4% printed red beneath a line
+  // it was nowhere near while the verdict beside it said 允收. A chart that
+  // contradicts the judgement teaches people to distrust the judgement.
+  const [bands, setBands] = useState(FALLBACK_BANDS)
   const plotRef = useRef<HTMLDivElement | null>(null)
+
+  // Follows the admin's site picker: scoping the dashboard to 徐州 should move
+  // the line to 徐州's bar, not leave it on whatever the viewer's own site uses.
+  useEffect(() => {
+    let stale = false
+    getThresholds()
+      .then((rows) => {
+        if (stale) return
+        const scope = site || user?.domain || null
+        // The site's own row, not a per-vendor gate — those apply to one
+        // vendor on one grade and cannot stand for the chart as a whole.
+        const own = rows.find((r) => !r.vendorCode && !r.level && r.domain === scope)
+          ?? rows.find((r) => !r.vendorCode && !r.level && r.domain === null)
+        if (own) setBands({ pass: own.passMin * 100, warn: own.warnMin * 100 })
+      })
+      .catch(() => { /* keep the fallback rather than blanking the chart */ })
+    return () => { stale = true }
+  }, [site, user?.domain])
 
   useEffect(() => {
     let cancelled = false
@@ -169,7 +199,10 @@ export default function DashboardPage() {
             const barHeightPct = (v: number) =>
               Math.max(0, ((v - yMin) / (yMax - yMin)) * 100)
 
-            const hasTarget = 99 >= yMin && 99 < yMax
+            const hasTarget = bands.pass >= yMin && bands.pass < yMax
+            // The WARN band is drawn too: without it the chart has one line
+            // and three verdicts, and amber has nothing to sit against.
+            const hasWarn = bands.warn >= yMin && bands.warn < yMax
 
             // X-axis label step: show ~6-7 labels max
             const labelStep = Math.max(1, Math.ceil(months.length / 7))
@@ -267,15 +300,26 @@ export default function DashboardPage() {
                       >
                         <line
                           x1="0"
-                          y1={yPct(99)}
+                          y1={yPct(bands.pass)}
                           x2="100"
-                          y2={yPct(99)}
-                          stroke="#C05A3C"
+                          y2={yPct(bands.pass)}
+                          stroke="#4A7C59"
                           strokeWidth="2"
                           strokeDasharray="8 4"
-                          strokeOpacity="1"
                           vectorEffect="non-scaling-stroke"
                         />
+                        {hasWarn && (
+                          <line
+                            x1="0"
+                            y1={yPct(bands.warn)}
+                            x2="100"
+                            y2={yPct(bands.warn)}
+                            stroke="#C08A3C"
+                            strokeWidth="1.5"
+                            strokeDasharray="3 4"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )}
                       </svg>
                     )}
                     {/* Tooltip */}
@@ -303,7 +347,7 @@ export default function DashboardPage() {
                         <div
                           className="font-heading text-[13px] font-bold tabular-nums leading-tight"
                           style={{
-                            color: hovered.value >= 99 ? '#4A7C59' : '#C05A3C',
+                            color: bandColor(hovered.value, bands),
                           }}
                         >
                           {hovered.value.toFixed(2)}%
@@ -315,13 +359,26 @@ export default function DashboardPage() {
                       <span
                         className="absolute z-10 text-[10px] font-bold text-white pointer-events-none px-1.5 py-0.5 leading-none tabular-nums"
                         style={{
-                          top: `${yPct(99)}%`,
+                          top: `${yPct(bands.pass)}%`,
                           right: 0,
                           transform: 'translateY(-50%)',
-                          background: '#C05A3C',
+                          background: '#4A7C59',
                         }}
                       >
-                        {t('target')} ≥99%
+                        {t('bandPass')} ≥{bands.pass.toFixed(0)}%
+                      </span>
+                    )}
+                    {hasWarn && (
+                      <span
+                        className="absolute z-10 text-[10px] font-bold text-white pointer-events-none px-1.5 py-0.5 leading-none tabular-nums"
+                        style={{
+                          top: `${yPct(bands.warn)}%`,
+                          right: 0,
+                          transform: 'translateY(-50%)',
+                          background: '#C08A3C',
+                        }}
+                      >
+                        {t('bandWarn')} ≥{bands.warn.toFixed(0)}%
                       </span>
                     )}
                   </div>
@@ -367,11 +424,7 @@ export default function DashboardPage() {
                       {latest !== null && (
                         <span
                           className={`font-heading text-[14px] font-bold leading-none tabular-nums ${
-                            isHidden
-                              ? 'text-text-muted'
-                              : latest >= 99
-                              ? 'text-success'
-                              : 'text-error'
+                            isHidden ? 'text-text-muted' : bandClass(latest, bands)
                           }`}
                         >
                           {latest.toFixed(1)}%
@@ -381,9 +434,9 @@ export default function DashboardPage() {
                   )
                 })}
                 <div className="ml-auto flex items-center gap-1.5">
-                  <span className="text-[10px] text-text-muted">{t('target')}</span>
+                  <span className="text-[10px] text-text-muted">{t('siteBands')}</span>
                   <span className="font-heading text-[14px] font-bold leading-none text-text-tertiary tabular-nums">
-                    ≥99.0%
+                    {bands.pass.toFixed(1)}% / {bands.warn.toFixed(1)}%
                   </span>
                 </div>
               </div>
@@ -417,7 +470,7 @@ export default function DashboardPage() {
                     className="h-full"
                     style={{
                       width: `${Math.max(Math.min(v.yield, 100), 0)}%`,
-                      background: v.yield >= 99 ? '#4A7C59' : '#C05A3C',
+                      background: bandColor(v.yield, bands),
                     }}
                   />
                 </div>
@@ -529,4 +582,20 @@ export default function DashboardPage() {
       </div>
     </div>
   )
+}
+
+/** Chart fill for a yield, read against the site's own bands rather than a
+ *  number the chart invented. Kept as hex: these go into inline `style`, where
+ *  a Tailwind class cannot reach. */
+function bandColor(value: number, bands: { pass: number; warn: number }): string {
+  if (value >= bands.pass) return '#4A7C59'
+  if (value >= bands.warn) return '#C08A3C'
+  return '#C05A3C'
+}
+
+/** The same reading as a text colour, for the legend. */
+function bandClass(value: number, bands: { pass: number; warn: number }): string {
+  if (value >= bands.pass) return 'text-success'
+  if (value >= bands.warn) return 'text-warning'
+  return 'text-error'
 }

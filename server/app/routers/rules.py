@@ -30,6 +30,7 @@ from app.schemas.rules import (
 )
 from app.services.rules_import_parser import build_import_preview, parse_review_rules_excel
 from app.services.rules_export import build_rules_workbook, current_version
+from app.services import audit
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 
@@ -102,46 +103,167 @@ def list_rules(
     return out
 
 
+# ---------------------------------------------------------------------------
+# Manual rule editing
+#
+# These four used to take no `user` at all — no login, no site check, no trail.
+# Anyone who could reach the port could widen 徐州's limits and nothing recorded
+# it, which is also why a lot's verdict could move without explanation.
+#
+# Every one of them now: identifies the caller, refuses a product outside their
+# site, bumps the site's ruleset version, and writes both a rule revision (so a
+# judgement can name the ruleset it used) and an audit row (so a person can see
+# who moved which number, and from what to what).
+# ---------------------------------------------------------------------------
+
+_LIMIT_FIELDS = ["param_name", "q1_lower", "q1_upper",
+                 "q2_lower", "q2_upper", "q3_lower", "q3_upper"]
+
+
+def _owned_product(db: Session, product_id: int, user: User) -> Product:
+    """The product, or 404 if it is not the caller's to touch.
+
+    404 rather than 403, matching `assert_lot_visible`: a site should not be
+    able to probe which product ids exist elsewhere.
+    """
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(404, "Product not found")
+    if not can_see_all_domains(user) and product.domain != user.domain:
+        raise HTTPException(404, "Product not found")
+    return product
+
+
+def _snapshot(rule: ReviewRule) -> dict:
+    return {f: getattr(rule, f) for f in _LIMIT_FIELDS}
+
+
+def _file_revision(db: Session, user: User, domain, action: str,
+                   before: int, after: int, note: str, changes) -> int:
+    """Record a manual edit as a new ruleset version, and return that version.
+
+    A hand edit changes the ruleset exactly as much as an import does, so it
+    earns a version of its own — otherwise two lots judged either side of the
+    edit would both claim to have used the same V.
+    """
+    version = current_version(db, domain) + 1
+    db.add(RuleRevision(
+        domain=domain, version=version, action=action,
+        file_name=None, note=note, changed_by=user.id,
+        rules_before=before, rules_after=after, changes=changes,
+    ))
+    return version
+
+
+def _rules_count(db: Session, domain) -> int:
+    q = db.query(ReviewRule).join(Product, ReviewRule.product_id == Product.id)
+    return q.filter(Product.domain == domain).count()
+
+
 @router.post("", response_model=ReviewRuleResponse)
-def create_rule(req: ReviewRuleCreate, db: Session = Depends(get_db)):
-    rule = ReviewRule(**req.model_dump())
+def create_rule(req: ReviewRuleCreate, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    product = _owned_product(db, req.product_id, user)
+    before = _rules_count(db, product.domain)
+
+    rule = ReviewRule(**req.model_dump(), created_by=user.id)
     db.add(rule)
+    db.flush()
+
+    limits = {f: getattr(rule, f) for f in _LIMIT_FIELDS if getattr(rule, f) is not None}
+    summary = "%s / %s 新增規則" % (product.product_code, rule.param_name)
+    version = _file_revision(
+        db, user, product.domain, "edit", before, before + 1, summary,
+        [{"product": product.product_code, "param": rule.param_name,
+          "action": "create", "limits": limits}],
+    )
+    audit.record(db, user, "create_rule", audit.RULE, rule.id,
+                 summary=summary, domain=product.domain,
+                 detail={"productId": product.id, "ruleVersion": version,
+                         "limits": limits})
     db.commit()
     db.refresh(rule)
     return rule
 
 
 @router.put("/{rule_id}", response_model=ReviewRuleResponse)
-def update_rule(rule_id: int, req: ReviewRuleUpdate, db: Session = Depends(get_db)):
+def update_rule(rule_id: int, req: ReviewRuleUpdate, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
     rule = db.query(ReviewRule).filter(ReviewRule.id == rule_id).first()
     if not rule:
         raise HTTPException(404, "Rule not found")
+    product = _owned_product(db, rule.product_id, user)
+
+    before = _snapshot(rule)
     for field, value in req.model_dump(exclude_unset=True).items():
         setattr(rule, field, value)
+    changed = audit.diff(before, _snapshot(rule), _LIMIT_FIELDS)
+    if not changed:
+        # Nothing moved, so nothing to version or log. Logging a no-op edit
+        # would pad the trail with rows that mean "someone opened the form".
+        db.commit()
+        db.refresh(rule)
+        return rule
+
+    count = _rules_count(db, product.domain)
+    summary = "%s / %s %s" % (product.product_code, rule.param_name,
+                              audit.describe(changed))
+    version = _file_revision(
+        db, user, product.domain, "edit", count, count, summary,
+        [{"product": product.product_code, "param": rule.param_name,
+          "action": "update", "changes": changed}],
+    )
+    audit.record(db, user, "update_rule", audit.RULE, rule.id,
+                 summary=summary, domain=product.domain,
+                 detail={"productId": product.id, "ruleVersion": version,
+                         "changes": changed})
     db.commit()
     db.refresh(rule)
     return rule
 
 
 @router.delete("/{rule_id}")
-def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+def delete_rule(rule_id: int, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
     rule = db.query(ReviewRule).filter(ReviewRule.id == rule_id).first()
     if not rule:
         raise HTTPException(404, "Rule not found")
+    product = _owned_product(db, rule.product_id, user)
+
+    # Captured before the delete: afterwards there is nothing left to describe.
+    limits = _snapshot(rule)
+    count = _rules_count(db, product.domain)
+    summary = "%s / %s 刪除規則" % (product.product_code, rule.param_name)
+    version = _file_revision(
+        db, user, product.domain, "edit", count, count - 1, summary,
+        [{"product": product.product_code, "param": rule.param_name,
+          "action": "delete", "limits": limits}],
+    )
+    audit.record(db, user, "delete_rule", audit.RULE, rule.id,
+                 summary=summary, domain=product.domain,
+                 detail={"productId": product.id, "ruleVersion": version,
+                         "limits": limits})
     db.delete(rule)
     db.commit()
     return {"success": True}
 
 
 @router.delete("/product/{product_id}")
-def delete_product_rules(product_id: int, db: Session = Depends(get_db)):
+def delete_product_rules(product_id: int, db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
     """Delete all review rules for a product. If the product has no other
     data (no lots, no packaging specs), the product itself is also removed.
     Useful for cleaning up wrongly imported / auto-created products.
     """
-    product = db.query(Product).filter(Product.id == product_id).first()
-    if not product:
-        raise HTTPException(404, "Product not found")
+    product = _owned_product(db, product_id, user)
+
+    doomed = db.query(ReviewRule).filter(ReviewRule.product_id == product_id).all()
+    # The limits themselves go into the revision, not just a count: this is the
+    # one action with no undo, and a trail that says "12 rules deleted" cannot
+    # rebuild them.
+    wiped = [{"param": r.param_name, **{f: getattr(r, f) for f in _LIMIT_FIELDS[1:]}}
+             for r in doomed]
+    count = _rules_count(db, product.domain)
 
     deleted_rules = (
         db.query(ReviewRule)
@@ -163,6 +285,17 @@ def delete_product_rules(product_id: int, db: Session = Depends(get_db)):
         db.delete(product)
         deleted_product = True
 
+    summary = "%s 清除 %d 筆規則%s" % (product.product_code, deleted_rules,
+                                      "，並刪除此型號" if deleted_product else "")
+    version = _file_revision(
+        db, user, product.domain, "clear", count, count - deleted_rules,
+        summary, [{"product": product.product_code, "action": "clear",
+                   "rules": wiped[:500]}],
+    )
+    audit.record(db, user, "clear_product_rules", audit.PRODUCT, product_id,
+                 summary=summary, domain=product.domain,
+                 detail={"ruleVersion": version, "deletedRules": deleted_rules,
+                         "deletedProduct": deleted_product, "rules": wiped[:200]})
     db.commit()
     return {
         "success": True,
@@ -201,6 +334,13 @@ def copy_product(product_id: int, req: ProductCopyRequest,
     except CopyError as e:
         db.rollback()
         raise HTTPException(400, str(e))
+    audit.record(db, user, "copy_product_to_site", audit.PRODUCT, result.new_id,
+                 domain=result.to_domain,
+                 summary="%s 自 %s 複製到 %s，含 %d 筆規則"
+                         % (result.product_code, result.from_domain or "未分廠區",
+                            result.to_domain, result.rules_copied),
+                 detail={"sourceProductId": product_id, "rulesCopied": result.rules_copied,
+                         "fromDomain": result.from_domain, "toDomain": result.to_domain})
     db.commit()
     return {"productId": result.new_id, "productCode": result.product_code,
             "domain": result.to_domain, "rulesCopied": result.rules_copied}
@@ -397,6 +537,13 @@ def import_confirm(
         } for r in req.rules[:500]],
     )
     db.add(revision)
+    db.flush()
+    audit.record(db, user, "import_rules", audit.RULE, revision.id, domain=domain,
+                 summary="匯入「%s」v%d：%d 筆規則（%d → %d）"
+                         % (req.file_name or "未命名", revision.version, created,
+                            rules_before, rules_before + created),
+                 detail={"fileName": req.file_name, "ruleVersion": revision.version,
+                         "created": created, "note": req.note})
     db.commit()
 
     # Cleanup uploaded file

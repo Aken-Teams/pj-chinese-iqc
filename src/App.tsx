@@ -10,6 +10,7 @@ import ComparePage from '@/pages/ComparePage'
 import HistoryPage from '@/pages/HistoryPage'
 import AnalyticsPage from '@/pages/AnalyticsPage'
 import ManualPage from '@/pages/ManualPage'
+import AuditPage from '@/pages/AuditPage'
 import AdminAiUsagePage from '@/pages/AdminAiUsagePage'
 import CrossLotPage from '@/pages/CrossLotPage'
 import SettingsPage from '@/pages/SettingsPage'
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/cross-lot" element={<CrossLotPage />} />
           <Route path="/manual" element={<ManualPage />} />
+          <Route path="/audit" element={<AuditPage />} />
           <Route path="/admin/ai-usage" element={<AdminAiUsagePage />} />
           <Route path="/settings" element={<SettingsLayout />}>
             <Route index element={<SettingsPage />} />

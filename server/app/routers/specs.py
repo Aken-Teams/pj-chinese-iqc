@@ -7,6 +7,7 @@ from app.models.lot import Lot
 from app.models.product import Product
 from app.models.spec import CpSpec, PackagingSpec, SpecComparison
 from app.models.vendor import Vendor
+from app.services import audit
 from app.schemas.spec import (
     SpecCompareRequest, SpecCompareResponse, CompareRow,
     PackagingSpecCreate, PackagingSpecUpdate, PackagingSpecResponse,
@@ -123,32 +124,81 @@ def list_packaging_specs(
     return out
 
 
+# ---------------------------------------------------------------------------
+# 測規 editing
+#
+# Same three holes the rule endpoints had — no caller, no site check, no trail —
+# and the same fix. 測規 feed the 特規 grade, so a limit moved here moves a
+# verdict just as surely as a 審核規則 does.
+# ---------------------------------------------------------------------------
+
+_SPEC_FIELDS = ["param_name", "lower_limit", "upper_limit", "unit", "test_condition"]
+
+
+def _owned_product(db: Session, product_id: int, user: User) -> Product:
+    """404, not 403, so a site cannot probe which product ids exist elsewhere."""
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(404, "Product not found")
+    if not can_see_all_domains(user) and product.domain != user.domain:
+        raise HTTPException(404, "Product not found")
+    return product
+
+
+def _snapshot(spec: PackagingSpec) -> dict:
+    return {f: getattr(spec, f) for f in _SPEC_FIELDS}
+
+
 @router.post("/packaging", response_model=PackagingSpecResponse)
-def create_packaging_spec(req: PackagingSpecCreate, db: Session = Depends(get_db)):
+def create_packaging_spec(req: PackagingSpecCreate, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    product = _owned_product(db, req.product_id, user)
     spec = PackagingSpec(**req.model_dump())
     db.add(spec)
+    db.flush()
+    audit.record(db, user, "create_spec", audit.SPEC, spec.id,
+                 summary="%s / %s 新增測規" % (product.product_code, spec.param_name),
+                 domain=product.domain,
+                 detail={"productId": product.id, "limits": _snapshot(spec)})
     db.commit()
     db.refresh(spec)
     return spec
 
 
 @router.put("/packaging/{spec_id}", response_model=PackagingSpecResponse)
-def update_packaging_spec(spec_id: int, req: PackagingSpecUpdate, db: Session = Depends(get_db)):
+def update_packaging_spec(spec_id: int, req: PackagingSpecUpdate, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
     spec = db.query(PackagingSpec).filter(PackagingSpec.id == spec_id).first()
     if not spec:
         raise HTTPException(404, "Spec not found")
+    product = _owned_product(db, spec.product_id, user)
+
+    before = _snapshot(spec)
     for field, value in req.model_dump(exclude_unset=True).items():
         setattr(spec, field, value)
+    changed = audit.diff(before, _snapshot(spec), _SPEC_FIELDS)
+    if changed:
+        audit.record(db, user, "update_spec", audit.SPEC, spec.id,
+                     summary="%s / %s %s" % (product.product_code, spec.param_name,
+                                             audit.describe(changed)),
+                     domain=product.domain,
+                     detail={"productId": product.id, "changes": changed})
     db.commit()
     db.refresh(spec)
     return spec
 
 
 @router.delete("/packaging/{spec_id}")
-def delete_packaging_spec(spec_id: int, db: Session = Depends(get_db)):
+def delete_packaging_spec(spec_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
     spec = db.query(PackagingSpec).filter(PackagingSpec.id == spec_id).first()
     if not spec:
         raise HTTPException(404, "Spec not found")
+    product = _owned_product(db, spec.product_id, user)
+    audit.record(db, user, "delete_spec", audit.SPEC, spec.id,
+                 summary="%s / %s 刪除測規" % (product.product_code, spec.param_name),
+                 domain=product.domain,
+                 detail={"productId": product.id, "limits": _snapshot(spec)})
     db.delete(spec)
     db.commit()
     return {"success": True}

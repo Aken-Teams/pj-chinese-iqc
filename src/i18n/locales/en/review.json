@@ -107,5 +107,28 @@
   },
   "map": {
     "sampled": "This file carries {{count}} probed sites rather than every die, so the map is drawn as points."
+  },
+  "history": {
+    "title": "Judgement history",
+    "count": "{{n}} in total",
+    "expandAll": "Show all",
+    "collapse": "Collapse",
+    "rulesChanged": "This lot has been judged under more than one ruleset version. The \"Rule version\" column says which one produced each verdict.",
+    "at": "Time",
+    "verdict": "Verdict",
+    "yield": "Yield",
+    "ruleVersion": "Rule version",
+    "bands": "PASS / WARN bands",
+    "by": "Run by",
+    "note": "Note",
+    "current": "Current"
+  },
+  "rejudge": {
+    "title": "Re-review a confirmed lot",
+    "body": "Someone has confirmed this lot as \"{{verdict}}\". Re-reviewing recalculates it against the rules as they stand now and withdraws that confirmation, so it will need confirming again. The earlier verdict stays in the judgement history.",
+    "reasonLabel": "Reason (recorded in the judgement history and the audit log)",
+    "reasonPlaceholder": "e.g. the IDSS_Post_H upper limit was read wrong; corrected against the vendor datasheet",
+    "confirm": "Re-review",
+    "withdrew": "Re-reviewed. The earlier confirmation ({{verdict}}) was withdrawn — please confirm the judgement again."
   }
 }

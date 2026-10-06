@@ -29,5 +29,8 @@
   "noVendorData": "No vendor data yet",
   "noInsights": "No AI insights yet",
   "noActivity": "No recent activity",
-  "noCpkData": "No Cpk data yet"
+  "noCpkData": "No Cpk data yet",
+  "bandPass": "PASS",
+  "bandWarn": "WARN",
+  "siteBands": "Site bands"
 }

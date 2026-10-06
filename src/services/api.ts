@@ -5,6 +5,39 @@ function getToken(): string | null {
   return auth
 }
 
+/**
+ * A failed response, with the server's `detail` kept intact.
+ *
+ * FastAPI returns a plain string for most errors but an object when the caller
+ * needs to act on the refusal rather than just show it — re-judging a confirmed
+ * lot comes back as 409 with what would be undone. Flattening that to a message
+ * string lost the only part the dialog needed.
+ */
+export class ApiError extends Error {
+  readonly status: number
+  readonly detail: unknown
+
+  constructor(status: number, detail: unknown) {
+    super(
+      typeof detail === 'string' ? detail
+        : (detail && typeof detail === 'object' && 'message' in detail
+            ? String((detail as { message: unknown }).message)
+            : `API Error ${status}`),
+    )
+    this.name = 'ApiError'
+    this.status = status
+    this.detail = detail
+  }
+
+  /** The structured body of a refusal the caller is expected to handle. */
+  code(): string | null {
+    const d = this.detail
+    return d && typeof d === 'object' && 'code' in d
+      ? String((d as { code: unknown }).code)
+      : null
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -27,7 +60,7 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail || `API Error ${res.status}`)
+    throw new ApiError(res.status, err.detail)
   }
 
   // A 204 carries no body, and parsing one as JSON throws — a DELETE that

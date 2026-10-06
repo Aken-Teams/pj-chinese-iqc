@@ -20,6 +20,7 @@ from app.models.wafer import Wafer
 from app.models.die_data import DieData, ElectricalValue
 from app.models.spec import CpSpec
 from app.schemas.upload import UploadPreview, UploadConfirmRequest
+from app.services import audit
 from app.services.parser.dynamic_parser import DynamicParser
 from app.services.parser.grid import is_supported
 
@@ -329,11 +330,16 @@ def _upload_domain(user: User, site: str, err: dict) -> str | None:
     return site
 
 
-def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None) -> dict:
+def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
+                    user=None, file_name: str | None = None) -> dict:
     """Persist parsed CP data to DB, return import summary.
 
     `domain` tags the lot with the uploader's AD site (廠區) so later reads can
     scope data per site. None = unassigned (legacy/admin), admin-only visibility.
+
+    `user` is recorded in the audit log. 無錫's misread template went unnoticed
+    partly because nothing said which plant had uploaded a given lot or which
+    template read it — both are on the audit row now.
     """
     err = err or _ERR["en"]
     vendor = db.query(Vendor).filter(Vendor.code == result.vendor_code).first()
@@ -493,6 +499,19 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
 
     db.flush()
     lot_wafers = db.query(Wafer).filter(Wafer.lot_id == lot.id).count()
+    audit.record(
+        db, user, "merge_upload" if merged_into_existing else "create_upload",
+        audit.UPLOAD, lot.id, domain=domain,
+        summary="%s / %s %s %d 片（共 %d 片）" % (
+            result.vendor_code, product_code, lot.lot_id,
+            added_wafers if merged_into_existing else lot_wafers, lot_wafers),
+        detail={"fileName": file_name or getattr(result, "file_name", None),
+                "vendor": result.vendor_code, "product": product_code,
+                "lotCode": lot.lot_id, "wafersAdded": added_wafers,
+                "wafersTotal": lot_wafers, "merged": merged_into_existing,
+                "parsedProductId": getattr(result, "product_id", None),
+                "parsedLotId": getattr(result, "lot_id", None)},
+    )
     db.commit()
     return {
         "success": True,
@@ -606,7 +625,8 @@ def confirm_upload(
     parser = _best_format_parser(vendor_code, fmts, file_path)
 
     result = parser.parse(file_path)
-    return _persist_result(result, db, err, domain=domain)
+    return _persist_result(result, db, err, domain=domain, user=user,
+                           file_name=os.path.basename(file_path))
 
 
 @router.post("/batch")
@@ -634,7 +654,8 @@ async def batch_upload(
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
             parsed = parser.parse(actual_path)
-            summary = _persist_result(parsed, db, err, domain=domain)
+            summary = _persist_result(parsed, db, err, domain=domain, user=user,
+                                      file_name=file.filename)
             entry.update(summary)
         except HTTPException as exc:
             entry["error"] = exc.detail

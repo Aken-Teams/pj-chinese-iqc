@@ -10,6 +10,10 @@ without touching the other.
 
 The result is advisory. A person confirms it, and their decision is stored
 separately so re-running a review never overwrites it.
+
+Every run also appends a `lot_judgements` row naming the ruleset version and
+the cut-offs it used. Limits legitimately change — a lot re-judged after one
+does should say so, rather than quietly replacing the verdict it had before.
 """
 
 from __future__ import annotations
@@ -18,10 +22,12 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.models.audit import LotJudgement
 from app.models.lot import Lot
 from app.models.product import Product
 from app.models.review import ReviewThreshold
 from app.models.wafer import Wafer
+from app.services.rules_export import current_version
 
 PASS = "PASS"
 WARN = "WARN"
@@ -131,11 +137,17 @@ def level_gates(db: Session, lot: Lot) -> list[tuple[str, float, float]]:
     return [(lvl, float(r.pass_min), float(r.warn_min)) for lvl, r in by_level.items()]
 
 
-def judge_lot(db: Session, lot: Lot) -> tuple[Optional[str], Optional[float]]:
-    """Work out and store the system's judgement for a lot.
+def judge_lot(db: Session, lot: Lot, user=None,
+              note: Optional[str] = None) -> tuple[Optional[str], Optional[float]]:
+    """Work out and store the system's judgement for a lot, and file the result.
 
-    Only `judgement` / `judged_yield` are touched. `confirmed_judgement` is a
-    person's decision and is never written here.
+    Only `judgement` / `judged_yield` are touched on the lot itself;
+    `confirmed_judgement` is a person's decision and is never written here.
+
+    The `lot_judgements` row is the durable part: it keeps this verdict, the
+    ruleset version behind it and the bands it was measured against, so a later
+    re-judge adds to the record instead of erasing it. `note` is how a re-judge
+    says what it undid.
     """
     pass_min, warn_min, basis = get_thresholds(db, lot.domain)
     value = lot_yield(db, lot, basis)
@@ -151,4 +163,17 @@ def judge_lot(db: Session, lot: Lot) -> tuple[Optional[str], Optional[float]]:
     # The yield on record stays the one the site judges on, so the number next
     # to the verdict is still the number the site asked to be judged by.
     lot.judged_yield = value
+
+    db.add(LotJudgement(
+        lot_id=lot.id,
+        judged_by=user.id if user else None,
+        judged_by_name=(user.name or user.employee_id) if user else None,
+        judgement=verdict,
+        judged_yield=value,
+        rule_version=current_version(db, lot.domain),
+        pass_min=pass_min,
+        warn_min=warn_min,
+        basis=basis,
+        note=note,
+    ))
     return verdict, value

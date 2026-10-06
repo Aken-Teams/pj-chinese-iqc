@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.dependencies import get_db, get_current_user, assert_lot_visible, can_see_all_domains
+from app.models.audit import LotJudgement
 from app.models.review import ReviewThreshold
 from app.models.user import User
 from app.services.judgement import classify, get_thresholds, judge_lot, lot_yield
@@ -27,26 +28,106 @@ from app.schemas.review import (
     BatchReviewResponse,
     BatchReviewItem,
     ConfirmJudgementRequest,
+    JudgementHistoryRow,
     ThresholdDelete,
     ThresholdResponse,
     ThresholdUpdate,
 )
 from app.services.review_engine import execute_review
+from app.services import audit
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
 
 @router.post("/execute")
 def run_review(req: ReviewExecuteRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Judge a lot against the rules as they stand now.
+
+    Re-running is allowed — widening a limit that was wrong and re-judging is
+    ordinary IQC work. What is not allowed is doing it invisibly. So:
+
+      · a lot someone already confirmed needs `force`, and the confirmation is
+        withdrawn rather than left sitting on top of a recomputed verdict;
+      · every run appends to the lot's judgement history with the ruleset
+        version behind it, so V1's verdict survives V2's.
+    """
     lot = db.query(Lot).filter(Lot.id == req.lot_id).first()
     if not lot:
         raise HTTPException(404, "Lot not found")
     assert_lot_visible(lot, user)
+
+    confirmed = lot.confirmed_judgement
+    if confirmed and not req.force:
+        # 409, not 403: the caller may do this, but not without saying so. The
+        # body carries what would be undone so the dialog can state it.
+        raise HTTPException(409, {
+            "code": "confirmed_lot_rejudge",
+            "confirmedJudgement": confirmed,
+            "confirmedAt": lot.confirmed_at.isoformat() if lot.confirmed_at else None,
+            "message": "此批次已有人確認判定，重新審核會撤銷該確認。",
+        })
+
+    note = None
+    if confirmed:
+        who = db.query(User).filter(User.id == lot.confirmed_by).first()
+        note = "重新審核，撤銷 %s 的確認（%s）" % (
+            who.name if who else "原確認人", _VERDICT_ZH.get(confirmed, confirmed))
+        lot.confirmed_judgement = None
+        lot.confirmed_by = None
+        lot.confirmed_at = None
+        lot.confirm_note = None
+    if req.reason:
+        note = ("%s；%s" % (note, req.reason)) if note else req.reason
+
+    before = lot.judgement
     results = execute_review(db, req.lot_id, req.params)
-    verdict, value = judge_lot(db, lot)
+    verdict, value = judge_lot(db, lot, user=user, note=note)
+
+    moved = "" if before == verdict else "（原 %s）" % _VERDICT_ZH.get(before, before or "未判定")
+    audit.record(
+        db, user, "execute_review", audit.REVIEW, lot.id, domain=lot.domain,
+        summary="%s 判定 %s%s" % (lot.lot_id, _VERDICT_ZH.get(verdict, verdict or "—"), moved),
+        detail={"previous": before, "judgement": verdict, "judgedYield": value,
+                "withdrewConfirmation": confirmed, "reason": req.reason},
+    )
     db.commit()
     return {"success": True, "resultCount": len(results),
-            "judgement": verdict, "judgedYield": value}
+            "judgement": verdict, "judgedYield": value,
+            "withdrewConfirmation": confirmed}
+
+
+_VERDICT_ZH = {"PASS": "允收", "WARN": "警告", "HOLD": "異常"}
+
+
+@router.get("/history/{lot_id}", response_model=list[JudgementHistoryRow])
+def judgement_history(lot_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """Every verdict this lot has carried, newest first.
+
+    This is what makes a changed limit visible: two rows, two ruleset versions,
+    two verdicts. Without it a re-judge looks like the only judgement there
+    ever was.
+    """
+    lot = db.query(Lot).filter(Lot.id == lot_id).first()
+    if not lot:
+        raise HTTPException(404, "Lot not found")
+    assert_lot_visible(lot, user)
+
+    rows = (db.query(LotJudgement)
+            .filter(LotJudgement.lot_id == lot_id)
+            .order_by(LotJudgement.at.desc(), LotJudgement.id.desc())
+            .all())
+    return [JudgementHistoryRow(
+        at=r.at.isoformat() if r.at else "",
+        judgement=r.judgement,
+        judgedYield=float(r.judged_yield) if r.judged_yield is not None else None,
+        ruleVersion=r.rule_version,
+        passMin=float(r.pass_min) if r.pass_min is not None else None,
+        warnMin=float(r.warn_min) if r.warn_min is not None else None,
+        basis=r.basis,
+        by=r.judged_by_name,
+        note=r.note,
+    ) for r in rows]
 
 
 @router.post("/execute-batch", response_model=BatchReviewResponse)
@@ -61,9 +142,23 @@ def run_batch_review(req: BatchReviewRequest, db: Session = Depends(get_db), use
             items.append(BatchReviewItem(lotId=lot_id, success=False, error="not_found"))
             failed += 1
             continue
+        if lot.confirmed_judgement:
+            # A batch run is a bulk convenience; withdrawing someone's sign-off
+            # is not something it should do to a lot nobody looked at. Those are
+            # re-judged one at a time, with the dialog that explains it.
+            items.append(BatchReviewItem(lotId=lot_id, success=False, error="confirmed"))
+            failed += 1
+            continue
         try:
             results = execute_review(db, lot_id)
-            judge_lot(db, lot)
+            before = lot.judgement
+            verdict, value = judge_lot(db, lot, user=user, note="批量審核")
+            audit.record(
+                db, user, "execute_review", audit.REVIEW, lot.id, domain=lot.domain,
+                summary="%s 批量判定 %s" % (lot.lot_id, _VERDICT_ZH.get(verdict, verdict or "—")),
+                detail={"previous": before, "judgement": verdict,
+                        "judgedYield": value, "batch": True},
+            )
             db.commit()
             items.append(BatchReviewItem(lotId=lot_id, success=True, resultCount=len(results)))
             reviewed += 1
@@ -321,6 +416,7 @@ def confirm_judgement(
     if req.judgement is not None and req.judgement not in ("PASS", "WARN", "HOLD"):
         raise HTTPException(400, "judgement must be PASS, WARN, HOLD or null")
 
+    was = lot.confirmed_judgement
     lot.confirmed_judgement = req.judgement
     lot.confirm_note = req.note
     if req.judgement is None:
@@ -329,6 +425,18 @@ def confirm_judgement(
     else:
         lot.confirmed_by = user.id
         lot.confirmed_at = datetime.utcnow()
+
+    if req.judgement is None:
+        summary = "%s 撤銷確認（原 %s）" % (lot.lot_id, _VERDICT_ZH.get(was, was or "—"))
+    else:
+        agrees = "" if req.judgement == lot.judgement else \
+            "，與系統判定 %s 不同" % _VERDICT_ZH.get(lot.judgement, lot.judgement or "—")
+        summary = "%s 確認判定 %s%s" % (
+            lot.lot_id, _VERDICT_ZH.get(req.judgement, req.judgement), agrees)
+    audit.record(db, user, "confirm_judgement", audit.REVIEW, lot.id,
+                 summary=summary, domain=lot.domain,
+                 detail={"from": was, "to": req.judgement,
+                         "systemJudgement": lot.judgement, "note": req.note})
     db.commit()
     return {
         "success": True,
@@ -380,14 +488,29 @@ def update_threshold(
             400, "A per-vendor bar must say which grade it applies to (level)")
 
     row = _find_threshold(db, domain, vendor_id, req.level)
+    created = row is None
     if row is None:
         row = ReviewThreshold(domain=domain, vendor_id=vendor_id, level=req.level)
         db.add(row)
+    before = {"passMin": None if created else float(row.pass_min),
+              "warnMin": None if created else float(row.warn_min),
+              "basis": None if created else row.basis}
     row.pass_min = req.passMin
     row.warn_min = req.warnMin
     row.basis = req.basis
     row.updated_by = user.id
     row.updated_at = datetime.utcnow()
+
+    # Moving a cut-off re-judges nothing by itself, but it changes what every
+    # later judgement means — so it belongs in the same trail as a limit edit.
+    scope = req.vendorCode + " " + (req.level or "") if req.vendorCode else "廠區門檻"
+    after = {"passMin": req.passMin, "warnMin": req.warnMin, "basis": req.basis}
+    changed = audit.diff(before, after, ["passMin", "warnMin", "basis"])
+    audit.record(db, user, "update_threshold", audit.THRESHOLD,
+                 "%s/%s/%s" % (domain, req.vendorCode or "-", req.level or "-"),
+                 summary="%s %s" % (scope, "新增" if created else audit.describe(changed)),
+                 domain=domain, detail={"created": created, "changes": changed,
+                                        "vendorCode": req.vendorCode, "level": req.level})
     db.commit()
     codes = {v.id: v.code for v in db.query(Vendor).all()}
     return ThresholdResponse(domain=row.domain, passMin=float(row.pass_min),
@@ -409,6 +532,14 @@ def delete_threshold(
         raise HTTPException(400, "A site's own thresholds cannot be removed")
     row = _find_threshold(db, req.domain, _vendor_id_for(db, req.vendorCode), req.level)
     if row is not None:
+        audit.record(db, user, "delete_threshold", audit.THRESHOLD,
+                     "%s/%s/%s" % (req.domain, req.vendorCode or "-", req.level or "-"),
+                     summary="移除 %s %s 的門檻（原 %.4g / %.4g）"
+                             % (req.vendorCode or "-", req.level,
+                                float(row.pass_min), float(row.warn_min)),
+                     domain=req.domain,
+                     detail={"passMin": float(row.pass_min),
+                             "warnMin": float(row.warn_min), "basis": row.basis})
         db.delete(row)
         db.commit()
 

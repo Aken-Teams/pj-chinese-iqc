@@ -4,6 +4,13 @@ from pydantic import BaseModel
 class ReviewExecuteRequest(BaseModel):
     lot_id: int
     params: list[str] | None = None
+    # Re-judging a lot someone already signed off withdraws that signature, so
+    # it is not something to do by mis-clicking a button. Without this the
+    # endpoint refuses with 409 and says what would be undone.
+    force: bool = False
+    # Why the limits changed. Carried into the judgement history, which is the
+    # only place the reason survives.
+    reason: str | None = None
 
 
 class BatchReviewRequest(BaseModel):
@@ -70,6 +77,18 @@ class LotReviewSummary(BaseModel):
     confirmedBy: str | None = None
     confirmedAt: str | None = None
     confirmNote: str | None = None
+
+
+class JudgementHistoryRow(BaseModel):
+    at: str
+    judgement: str | None = None
+    judgedYield: float | None = None
+    ruleVersion: int | None = None
+    passMin: float | None = None
+    warnMin: float | None = None
+    basis: str | None = None
+    by: str | None = None
+    note: str | None = None
 
 
 class ConfirmJudgementRequest(BaseModel):

@@ -14,6 +14,7 @@ import zhCNAnalytics from './locales/zh-CN/analytics.json'
 import zhCNSettings from './locales/zh-CN/settings.json'
 import zhCNManual from './locales/zh-CN/manual.json'
 import zhCNAdmin from './locales/zh-CN/admin.json'
+import zhCNAudit from './locales/zh-CN/audit.json'
 
 import zhTWCommon from './locales/zh-TW/common.json'
 import zhTWLogin from './locales/zh-TW/login.json'
@@ -27,6 +28,7 @@ import zhTWAnalytics from './locales/zh-TW/analytics.json'
 import zhTWSettings from './locales/zh-TW/settings.json'
 import zhTWManual from './locales/zh-TW/manual.json'
 import zhTWAdmin from './locales/zh-TW/admin.json'
+import zhTWAudit from './locales/zh-TW/audit.json'
 
 import enCommon from './locales/en/common.json'
 import enLogin from './locales/en/login.json'
@@ -40,6 +42,7 @@ import enAnalytics from './locales/en/analytics.json'
 import enSettings from './locales/en/settings.json'
 import enManual from './locales/en/manual.json'
 import enAdmin from './locales/en/admin.json'
+import enAudit from './locales/en/audit.json'
 
 i18n
   .use(LanguageDetector)
@@ -50,19 +53,19 @@ i18n
         common: zhCNCommon, login: zhCNLogin, dashboard: zhCNDashboard,
         upload: zhCNUpload, review: zhCNReview, compare: zhCNCompare,
         history: zhCNHistory, analysis: zhCNAnalysis, analytics: zhCNAnalytics, settings: zhCNSettings,
-        manual: zhCNManual, admin: zhCNAdmin,
+        manual: zhCNManual, admin: zhCNAdmin, audit: zhCNAudit,
       },
       'zh-TW': {
         common: zhTWCommon, login: zhTWLogin, dashboard: zhTWDashboard,
         upload: zhTWUpload, review: zhTWReview, compare: zhTWCompare,
         history: zhTWHistory, analysis: zhTWAnalysis, analytics: zhTWAnalytics, settings: zhTWSettings,
-        manual: zhTWManual, admin: zhTWAdmin,
+        manual: zhTWManual, admin: zhTWAdmin, audit: zhTWAudit,
       },
       en: {
         common: enCommon, login: enLogin, dashboard: enDashboard,
         upload: enUpload, review: enReview, compare: enCompare,
         history: enHistory, analysis: enAnalysis, analytics: enAnalytics, settings: enSettings,
-        manual: enManual, admin: enAdmin,
+        manual: enManual, admin: enAdmin, audit: enAudit,
       },
     },
     fallbackLng: 'zh-CN',

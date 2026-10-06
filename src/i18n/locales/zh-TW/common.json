@@ -9,7 +9,8 @@
     "manual": "操作手冊",
     "aiUsage": "AI 用量",
     "settings": "設定",
-    "crossLot": "跨批次分析"
+    "crossLot": "跨批次分析",
+    "audit": "稽核紀錄"
   },
   "navGroup": {
     "operations": "作業",

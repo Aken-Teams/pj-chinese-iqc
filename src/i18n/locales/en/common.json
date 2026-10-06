@@ -9,7 +9,8 @@
     "manual": "User Manual",
     "aiUsage": "AI Usage",
     "settings": "Settings",
-    "crossLot": "Cross-lot analysis"
+    "crossLot": "Cross-lot analysis",
+    "audit": "Audit log"
   },
   "navGroup": {
     "operations": "Operations",

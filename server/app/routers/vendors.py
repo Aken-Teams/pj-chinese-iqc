@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services import audit
 from app.dependencies import get_db, get_current_user, can_see_all_domains, scope_products_by_domain, scope_formats_by_domain
 from app.models.user import User
 from app.models.vendor import (
@@ -309,6 +310,10 @@ def create_format(vendor_id: int, req: VendorFormatCreate, site: str = "",
     else:
         raise HTTPException(403, "Cannot create a template for another site")
     db.add(fmt)
+    db.flush()
+    audit.record(db, user, "create_format", audit.FORMAT, fmt.id, domain=fmt.domain,
+                 summary="%s 新增格式模板「%s」" % (vendor.code, fmt.format_name or fmt.id),
+                 detail={"vendor": vendor.code, "formatName": fmt.format_name})
     db.commit()
     db.refresh(fmt)
     return fmt
@@ -341,20 +346,52 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
         if fields["domain"] not in (None, user.domain):
             raise HTTPException(403, "Cannot assign a template to another site")
 
+    tracked = list(fields.keys())
+    before = {f: getattr(fmt, f, None) for f in tracked}
     for field, value in fields.items():
         setattr(fmt, field, value)
+    changed = audit.diff(before, {f: getattr(fmt, f, None) for f in tracked}, tracked)
+    if changed:
+        # 無錫 ran for weeks on a template built from 徐州's layout and nobody
+        # could say when it had been changed or by whom. This row is that answer.
+        vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+        audit.record(db, user, "update_format", audit.FORMAT, fmt.id, domain=fmt.domain,
+                     summary="%s 模板「%s」%s" % (vendor.code if vendor else vendor_id,
+                                                 fmt.format_name or fmt.id,
+                                                 audit.describe(changed)),
+                     detail={"changes": changed})
     db.commit()
     db.refresh(fmt)
     return fmt
 
 
 @router.delete("/{vendor_id}/formats/{fmt_id}")
-def delete_format(vendor_id: int, fmt_id: int, db: Session = Depends(get_db)):
-    fmt = db.query(VendorFormat).filter(
-        VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id
+def delete_format(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """Delete a template, its kept samples and its revisions.
+
+    Scoped like update_format — this took no user at all, so one site could
+    delete another's template and leave their uploads with nothing to parse
+    against, with no record of what had happened.
+    """
+    fmt = scope_formats_by_domain(
+        db.query(VendorFormat).filter(
+            VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id
+        ),
+        user,
     ).first()
     if not fmt:
         raise HTTPException(404, "Format not found")
+    if fmt.domain is None and not can_see_all_domains(user):
+        # A shared template belongs to every site, so no single site may remove it.
+        raise HTTPException(403, "不分廠區的模板只有系統管理者可以刪除")
+
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    audit.record(db, user, "delete_format", audit.FORMAT, fmt_id, domain=fmt.domain,
+                 summary="%s 刪除格式模板「%s」" % (vendor.code if vendor else vendor_id,
+                                                 fmt.format_name or fmt_id),
+                 detail={"vendor": vendor.code if vendor else None,
+                         "formatName": fmt.format_name})
 
     # Kept samples and revisions both reference the template, so they have to go
     # first or the foreign keys reject the delete.

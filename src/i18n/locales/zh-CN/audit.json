@@ -1,0 +1,57 @@
+{
+  "title": "稽核纪录",
+  "subtitle": "系统内每一笔写入：上传、审核、确认、规格与门槛异动。只能读，不能改。",
+  "empty": "这个范围内没有纪录。",
+  "filter": {
+    "entity": "对象",
+    "allEntities": "全部对象",
+    "action": "动作",
+    "allActions": "全部动作",
+    "site": "厂区",
+    "allSites": "全部厂区",
+    "search": "搜寻摘要、人员、编号",
+    "from": "起",
+    "to": "迄",
+    "clear": "清除筛选"
+  },
+  "col": {
+    "at": "时间",
+    "user": "人员",
+    "site": "厂区",
+    "action": "动作",
+    "target": "对象",
+    "summary": "内容"
+  },
+  "detail": "明细",
+  "entity": {
+    "upload": "上传",
+    "review": "审核",
+    "rule": "审核规则",
+    "spec": "测规",
+    "threshold": "判定门槛",
+    "format": "格式模板",
+    "product": "型号",
+    "vendor": "厂商",
+    "account": "帐号"
+  },
+  "action": {
+    "create_upload": "上传批次",
+    "merge_upload": "并入既有批次",
+    "execute_review": "执行审核",
+    "confirm_judgement": "确认判定",
+    "create_rule": "新增规则",
+    "update_rule": "修改规则",
+    "delete_rule": "删除规则",
+    "clear_product_rules": "清除型号规则",
+    "import_rules": "汇入规则",
+    "copy_product_to_site": "复制型号到厂区",
+    "create_spec": "新增测规",
+    "update_spec": "修改测规",
+    "delete_spec": "删除测规",
+    "update_threshold": "调整门槛",
+    "delete_threshold": "移除门槛",
+    "create_format": "新增模板",
+    "update_format": "修改模板",
+    "delete_format": "删除模板"
+  }
+}

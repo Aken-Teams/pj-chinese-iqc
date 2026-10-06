@@ -29,5 +29,8 @@
   "noVendorData": "暫無廠商資料",
   "noInsights": "暫無 AI 洞察",
   "noActivity": "暫無近期活動",
-  "noCpkData": "暫無 Cpk 資料"
+  "noCpkData": "暫無 Cpk 資料",
+  "bandPass": "允收",
+  "bandWarn": "警告",
+  "siteBands": "廠區門檻"
 }

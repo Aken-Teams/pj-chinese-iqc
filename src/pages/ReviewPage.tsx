@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, Fragment, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -6,6 +7,7 @@ import { ChevronRight, Loader2, FileText, AlertTriangle, Layers, X, Check } from
 import PageHeader from '@/components/layout/PageHeader'
 import InfoHint from '@/components/ui/InfoHint'
 import { getLotResults, getReviewMatrix, executeReview, executeBatchReview, type LotReviewSummary, type ReviewMatrix } from '@/services/review'
+import { ApiError } from '@/services/api'
 import { getHistory, type HistoryRow, type LotFilter } from '@/services/history'
 
 const EMPTY_FILTER: LotFilter = { vendor: '', product: '', lot: '', judgement: '' }
@@ -14,6 +16,7 @@ import { printToPdf } from '@/utils/exportPdf'
 import LotSearchSelect from '@/components/ui/LotSearchSelect'
 import LotFilterBar, { FilterField } from '@/components/ui/LotFilterBar'
 import JudgementBar from '@/components/review/JudgementBar'
+import JudgementHistory from '@/components/review/JudgementHistory'
 import { useAuthStore } from '@/store/authStore'
 
 type WaferStatus = 'PASS' | 'WARN' | 'FAIL'
@@ -117,6 +120,13 @@ export default function ReviewPage() {
   const [loading, setLoading] = useState(true)
   const [reviewing, setReviewing] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  // Set when the server refuses to re-judge a confirmed lot without `force`.
+  // Holds what would be undone, so the dialog can name it.
+  const [rejudge, setRejudge] = useState<{ verdict: string; reason: string } | null>(null)
+  // Bumped after every run so the history panel refetches rather than showing
+  // the list as it was before this review added to it.
+  const [historyKey, setHistoryKey] = useState(0)
   // Batch review (批量審核)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchLots, setBatchLots] = useState<HistoryRow[]>([])
@@ -197,17 +207,36 @@ export default function ReviewPage() {
     }
   }
 
-  const handleRunReview = async () => {
+  /**
+   * Run the review, and handle the one refusal the page is expected to resolve.
+   *
+   * A lot nobody has signed off re-judges freely — that is ordinary work. A lot
+   * someone confirmed comes back 409 with their verdict in the body, and the
+   * dialog states what would be undone before anything is. Either way the run
+   * lands in the lot's judgement history with the ruleset version behind it.
+   */
+  const handleRunReview = async (opts: { force?: boolean; reason?: string } = {}) => {
     if (selectedLotId === null) return
     setReviewing(true)
     setError('')
+    setNotice('')
     try {
-      await executeReview(selectedLotId)
+      const res = await executeReview(selectedLotId, opts)
       setLots(prev => prev.map(l => l.id === selectedLotId ? { ...l, reviewed: true } : l))
       setSelectedLot(prev => prev && prev.id === selectedLotId ? { ...prev, reviewed: true } : prev)
+      setRejudge(null)
+      if (res.withdrewConfirmation) {
+        setNotice(t('rejudge.withdrew', { verdict: t(`judge.${res.withdrewConfirmation}`) }))
+      }
+      setHistoryKey(k => k + 1)
       await loadResults(selectedLotId)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Review failed')
+      if (err instanceof ApiError && err.code() === 'confirmed_lot_rejudge') {
+        const d = err.detail as { confirmedJudgement: string }
+        setRejudge({ verdict: d.confirmedJudgement, reason: '' })
+      } else {
+        setError(err instanceof Error ? err.message : 'Review failed')
+      }
     } finally {
       setReviewing(false)
     }
@@ -345,7 +374,7 @@ export default function ReviewPage() {
             </button>
             <button
               type="button"
-              onClick={handleRunReview}
+              onClick={() => handleRunReview()}
               disabled={reviewing || selectedLotId === null}
               className="bg-accent px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
             >
@@ -405,6 +434,24 @@ export default function ReviewPage() {
 
       {error && (
         <div className="mt-4 bg-badge-fail text-error text-sm px-4 py-2.5 font-medium">{error}</div>
+      )}
+      {notice && (
+        <div className="mt-4 flex items-start gap-2.5 border border-warning/40 bg-badge-warn px-4 py-3 text-[13px] text-warning">
+          <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Re-judging a lot someone signed off is allowed, but not by accident:
+          the dialog names whose verdict goes and asks why, and the reason is
+          what the judgement history and the audit log will carry. */}
+      {rejudge && (
+        <RejudgeDialog
+          verdict={rejudge.verdict}
+          busy={reviewing}
+          onCancel={() => setRejudge(null)}
+          onConfirm={(reason) => handleRunReview({ force: true, reason })}
+        />
       )}
 
       {/* Filter down to a lot, then pick it — all on one line */}
@@ -556,6 +603,11 @@ export default function ReviewPage() {
               </div>
             </div>
           )}
+
+          {/* What this lot has been judged as before, and under which ruleset. */}
+          {selectedLotId !== null && (
+            <JudgementHistory key={historyKey} lotId={selectedLotId} />
+          )}
         </>
       ) : (
         <div className="mt-10 text-center text-text-muted">
@@ -563,5 +615,87 @@ export default function ReviewPage() {
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * The confirmation shown before re-judging a lot someone has already signed off.
+ *
+ * Not the shared ConfirmDialog: this one needs a reason field. A re-judge that
+ * flips HOLD to PASS is legitimate often enough that refusing it would be
+ * wrong, and suspicious often enough that "why" has to be asked at the moment
+ * it happens — afterwards nobody remembers.
+ */
+function RejudgeDialog({
+  verdict,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  verdict: string
+  busy: boolean
+  onCancel: () => void
+  onConfirm: (reason: string) => void
+}) {
+  const { t } = useTranslation('review')
+  const [reason, setReason] = useState('')
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40"
+      onClick={() => !busy && onCancel()}
+    >
+      <div className="w-[460px] bg-bg-card shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 px-5 pt-4">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle size={17} className="mt-0.5 shrink-0 text-warning" />
+            <div className="font-heading text-[15px] font-bold text-text-primary">
+              {t('rejudge.title')}
+            </div>
+          </div>
+          <button onClick={() => !busy && onCancel()} className="shrink-0 text-text-muted hover:text-text-primary">
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className="px-5 py-3 text-[12.5px] leading-relaxed text-text-secondary">
+          {t('rejudge.body', { verdict: t(`judge.${verdict}`) })}
+        </div>
+
+        <div className="px-5 pb-3">
+          <label className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+            {t('rejudge.reasonLabel')}
+          </label>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            placeholder={t('rejudge.reasonPlaceholder')}
+            className="mt-1.5 w-full resize-none border border-border-light bg-bg-page px-3 py-2 text-[13px]
+                       text-text-primary outline-none placeholder:text-text-muted focus:border-accent/60"
+          />
+        </div>
+
+        <div className="flex items-center justify-end gap-1 border-t border-border-light px-5 py-2.5">
+          <button
+            onClick={onCancel}
+            disabled={busy}
+            className="px-3 py-1.5 text-[13px] text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            {t('judge.cancel')}
+          </button>
+          <button
+            onClick={() => onConfirm(reason)}
+            disabled={busy}
+            className="flex items-center gap-1.5 bg-accent px-4 py-1.5 font-heading text-[12px] font-bold
+                       uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
+          >
+            {busy && <Loader2 size={13} className="animate-spin" />}
+            {t('rejudge.confirm')}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }

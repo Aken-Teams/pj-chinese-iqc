@@ -124,11 +124,59 @@ export interface ReviewMatrix {
   wafers: MatrixWaferRow[]
 }
 
-export async function executeReview(lotId: number, params?: string[]): Promise<{ success: boolean; resultCount: number }> {
+export interface ExecuteReviewResult {
+  success: boolean
+  resultCount: number
+  judgement?: string | null
+  judgedYield?: number | null
+  /** The verdict this run withdrew, when it re-judged a confirmed lot. */
+  withdrewConfirmation?: string | null
+}
+
+/** The 409 body when a confirmed lot would be re-judged without `force`. */
+export interface ConfirmedRejudge {
+  code: 'confirmed_lot_rejudge'
+  confirmedJudgement: string
+  confirmedAt: string | null
+  message: string
+}
+
+/**
+ * Run the review. `force` is required for a lot someone has already confirmed —
+ * without it the server refuses with 409 and says whose sign-off would go, so
+ * the page can ask before undoing it rather than after.
+ */
+export async function executeReview(
+  lotId: number,
+  opts: { params?: string[]; force?: boolean; reason?: string } = {},
+): Promise<ExecuteReviewResult> {
   return apiFetch('/review/execute', {
     method: 'POST',
-    body: JSON.stringify({ lot_id: lotId, params: params || null }),
+    body: JSON.stringify({
+      lot_id: lotId,
+      params: opts.params || null,
+      force: opts.force ?? false,
+      reason: opts.reason || null,
+    }),
   })
+}
+
+/** One entry in a lot's judgement history, newest first. */
+export interface JudgementHistoryRow {
+  at: string
+  judgement: string | null
+  judgedYield: number | null
+  /** The site's ruleset version this verdict was measured against. */
+  ruleVersion: number | null
+  passMin: number | null
+  warnMin: number | null
+  basis: string | null
+  by: string | null
+  note: string | null
+}
+
+export async function getJudgementHistory(lotId: number): Promise<JudgementHistoryRow[]> {
+  return apiFetch(`/review/history/${lotId}`)
 }
 
 export interface BatchReviewResult {
