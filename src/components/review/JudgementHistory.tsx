@@ -1,123 +1,188 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { History, ChevronDown, ChevronUp } from 'lucide-react'
+import { History, Check, ChevronDown } from 'lucide-react'
 import { getJudgementHistory, type JudgementHistoryRow } from '@/services/review'
 
 /**
- * Every verdict this lot has carried, and what each was measured against.
+ * A version picker for the verdicts this lot has carried.
  *
- * Limits legitimately change — a limit read wrong from a vendor sheet has to be
+ * Limits legitimately change — one read wrong from a vendor sheet has to be
  * correctable, and the lot re-judged afterwards. What was missing is that the
- * re-judge used to erase the verdict before it, so from the outside a lot that
- * had failed under V1 and passed under V2 looked like a lot that had always
- * passed. Two rows, two ruleset versions, two verdicts: the change is now a
- * thing you can see rather than a thing you have to already suspect.
+ * re-judge erased the verdict before it, so a lot that failed under v1 and
+ * passed under v2 looked, afterwards, like a lot that had always passed.
  *
- * Collapsed to the latest two by default. A lot judged once has nothing to
- * compare and should not be made to look like it does.
+ * It sits in the header rather than as a table at the foot of the page because
+ * of what it is: the current verdict is the answer, and the older ones are
+ * there to be checked when someone wonders. Collapsed it states which ruleset
+ * version is in force; opened it lists every judgement with the version that
+ * produced it. Picking an older one shows that record — it does not re-run
+ * anything, and the cards below always read the latest.
  */
 export default function JudgementHistory({ lotId }: { lotId: number }) {
   const { t } = useTranslation('review')
   const [rows, setRows] = useState<JudgementHistoryRow[]>([])
-  const [expanded, setExpanded] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState(0)
+  const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let stale = false
     getJudgementHistory(lotId)
-      .then((r) => { if (!stale) setRows(r) })
+      .then((r) => { if (!stale) { setRows(r); setPicked(0) } })
       .catch(() => { if (!stale) setRows([]) })
     return () => { stale = true }
   }, [lotId])
 
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
   if (rows.length === 0) return null
 
-  const shown = expanded ? rows : rows.slice(0, 2)
-  // Only worth pointing out when the ruleset actually moved underneath.
-  const versions = new Set(rows.map((r) => r.ruleVersion))
-  const ruleChanged = versions.size > 1
+  const current = rows[0]
+  const selected = rows[picked] ?? current
+  const viewingOld = picked > 0
 
   return (
-    <div className="mt-6 bg-bg-card">
-      <div className="flex items-center justify-between border-b border-border-light px-5 py-3">
-        <div className="flex items-center gap-2">
-          <History size={15} className="text-text-muted" />
-          <h3 className="font-heading text-[13px] font-bold uppercase tracking-[0.5px] text-text-primary">
-            {t('history.title')}
-          </h3>
-          <span className="text-[12px] text-text-muted">{t('history.count', { n: rows.length })}</span>
-        </div>
-        {rows.length > 2 && (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="flex items-center gap-1 text-[12px] text-text-muted hover:text-accent"
-          >
-            {expanded ? t('history.collapse') : t('history.expandAll')}
-            {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          </button>
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        // Same frame as the other header controls so it does not read as an
+        // afterthought, but the label stays sentence-case while they are
+        // uppercase — this reports a state, the others do things.
+        className={`flex items-center gap-2 border px-3 py-2.5 text-[12px] hover:bg-bg-page ${
+          viewingOld
+            ? 'border-warning/50 bg-badge-warn text-warning'
+            : 'border-border-light bg-bg-card text-text-secondary'
+        }`}
+      >
+        <History size={14} className="opacity-70" />
+        <span className="font-semibold">{t('history.title')}</span>
+        {/* The version is the point of the control, so it carries the weight. */}
+        <span className="bg-bg-page px-1.5 py-0.5 font-mono text-[11.5px] font-bold tabular-nums text-text-primary">
+          {version(selected)}
+        </span>
+        {rows.length > 1 && (
+          <span className="tabular-nums text-text-muted">
+            {t('history.count', { n: rows.length })}
+          </span>
         )}
-      </div>
+        <ChevronDown size={13} className="opacity-50" />
+      </button>
 
-      {ruleChanged && (
-        <div className="border-b border-border-light bg-badge-warn px-5 py-2 text-[12.5px] text-warning">
-          {t('history.rulesChanged')}
-        </div>
-      )}
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-1 w-[420px] border border-border-light bg-bg-card shadow-lg">
+          <div className="border-b border-border-light px-4 py-2 text-[11px] uppercase tracking-[0.5px] text-text-tertiary">
+            {t('history.count', { n: rows.length })}
+          </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="border-b border-border-light text-left text-[11px] uppercase tracking-[0.5px] text-text-tertiary">
-              <th className="px-5 py-2 font-bold">{t('history.at')}</th>
-              <th className="px-3 py-2 font-bold">{t('history.verdict')}</th>
-              <th className="px-3 py-2 text-right font-bold tabular-nums">{t('history.yield')}</th>
-              <th className="px-3 py-2 font-bold">{t('history.ruleVersion')}</th>
-              <th className="px-3 py-2 font-bold">{t('history.bands')}</th>
-              <th className="px-3 py-2 font-bold">{t('history.by')}</th>
-              <th className="px-5 py-2 font-bold">{t('history.note')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r, i) => (
-              <tr
-                key={`${r.at}-${i}`}
-                className={`border-b border-border-light/60 last:border-0 ${
-                  i === 0 && !expanded ? '' : 'text-text-secondary'
-                }`}
-              >
-                <td className="whitespace-nowrap px-5 py-2.5 tabular-nums text-text-secondary">
-                  {r.at ? r.at.replace('T', ' ').slice(0, 16) : '—'}
+          <ul className="max-h-[300px] overflow-y-auto">
+            {rows.map((r, i) => (
+              <li key={`${r.at}-${i}`}>
+                <button
+                  type="button"
+                  onClick={() => { setPicked(i); setOpen(false) }}
+                  className={`flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-bg-page
+                              ${i === picked ? 'bg-bg-page' : ''}`}
+                >
+                  <span className="w-9 shrink-0 pt-0.5 font-mono text-[12px] font-bold tabular-nums text-text-secondary">
+                    {version(r)}
+                  </span>
+                  <span className={`shrink-0 px-1.5 py-0.5 text-[11px] font-bold ${verdictStyle(r.judgement)}`}>
+                    {r.judgement ? t(`judge.${r.judgement}`) : '—'}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[12px] text-text-secondary">
+                      {r.judgedYield === null ? '—' : `${(r.judgedYield * 100).toFixed(2)}%`}
+                      {' · '}
+                      {r.by ?? '—'}
+                      {' · '}
+                      <span className="tabular-nums">{when(r.at)}</span>
+                    </span>
+                    {r.note && (
+                      <span className="mt-0.5 block text-[11.5px] leading-snug text-text-muted">
+                        {r.note}
+                      </span>
+                    )}
+                  </span>
                   {i === 0 && (
-                    <span className="ml-2 bg-bg-page px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
+                    <span className="shrink-0 pt-0.5 text-[10px] font-bold text-text-muted">
                       {t('history.current')}
                     </span>
                   )}
-                </td>
-                <td className="px-3 py-2.5">
-                  <span className={`px-1.5 py-0.5 text-[11px] font-bold ${verdictStyle(r.judgement)}`}>
-                    {r.judgement ? t(`judge.${r.judgement}`) : '—'}
-                  </span>
-                </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">
-                  {r.judgedYield === null ? '—' : `${(r.judgedYield * 100).toFixed(2)}%`}
-                </td>
-                <td className="px-3 py-2.5 tabular-nums">
-                  {r.ruleVersion ? `v${r.ruleVersion}` : '—'}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-text-muted">
-                  {r.passMin === null || r.warnMin === null
-                    ? '—'
-                    : `${(r.passMin * 100).toFixed(0)} / ${(r.warnMin * 100).toFixed(0)}%`}
-                </td>
-                <td className="px-3 py-2.5">{r.by ?? '—'}</td>
-                <td className="px-5 py-2.5 text-text-muted">{r.note ?? ''}</td>
-              </tr>
+                  {i === picked && <Check size={13} className="mt-0.5 shrink-0 text-accent" />}
+                </button>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+
+          <div className="border-t border-border-light px-4 py-2.5 text-[11.5px] leading-relaxed text-text-muted">
+            {/* Said plainly, because the alternative reading — that picking v1
+                shows the whole page as it was under v1 — is one the data cannot
+                support: only the verdict and its bands were kept, not the
+                per-wafer matrix. */}
+            {t('history.readOnly')}
+          </div>
+        </div>
+      )}
+
+      {/* Shown only while an older record is selected, next to the trigger, so
+          the detail never competes with the current verdict for attention. */}
+      {viewingOld && !open && (
+        <div className="absolute right-0 top-full z-30 mt-1 w-[420px] border border-warning/40 bg-badge-warn px-4 py-3">
+          <div className="flex items-center justify-between">
+            <span className="font-heading text-[12px] font-bold uppercase tracking-[0.5px] text-warning">
+              {t('history.viewing', { v: version(selected) })}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPicked(0)}
+              className="text-[11.5px] text-warning underline-offset-2 hover:underline"
+            >
+              {t('history.backToCurrent')}
+            </button>
+          </div>
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-text-secondary">
+            <Pair label={t('history.verdict')}
+                  value={selected.judgement ? t(`judge.${selected.judgement}`) : '—'} />
+            <Pair label={t('history.yield')}
+                  value={selected.judgedYield === null
+                    ? '—' : `${(selected.judgedYield * 100).toFixed(2)}%`} />
+            <Pair label={t('history.bands')}
+                  value={selected.passMin === null || selected.warnMin === null
+                    ? '—'
+                    : `${(selected.passMin * 100).toFixed(0)} / ${(selected.warnMin * 100).toFixed(0)}%`} />
+            <Pair label={t('history.by')} value={selected.by ?? '—'} />
+          </dl>
+          {selected.note && (
+            <p className="mt-2 text-[11.5px] leading-snug text-text-muted">{selected.note}</p>
+          )}
+        </div>
+      )}
     </div>
   )
+}
+
+function Pair({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex gap-2">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="font-semibold tabular-nums">{value}</dd>
+    </div>
+  )
+}
+
+function version(r: JudgementHistoryRow): string {
+  return r.ruleVersion ? `v${r.ruleVersion}` : '—'
+}
+
+function when(at: string): string {
+  return at ? at.replace('T', ' ').slice(0, 16) : '—'
 }
 
 function verdictStyle(v: string | null): string {

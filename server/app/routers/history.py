@@ -12,6 +12,7 @@ from app.models.product import Product
 from app.models.vendor import Vendor
 from app.models.user import User
 from app.schemas.history import HistoryResponse, HistoryRow
+from app.models.audit import LotJudgement
 from app.services.judgement import classify, get_thresholds
 
 router = APIRouter(prefix="/api", tags=["history"])
@@ -161,6 +162,20 @@ def list_lots(
         ):
             wafer_stats[lid] = (cnt or 0, avg)
 
+    # The ruleset version behind each lot's current verdict, in one query
+    # rather than one per row. The batch dialog shows it so a bulk re-review
+    # says which rules it is about to judge against before it runs.
+    rule_versions: dict[int, int] = {}
+    if lot_ids:
+        newest = (db.query(LotJudgement.lot_id, func.max(LotJudgement.id))
+                  .filter(LotJudgement.lot_id.in_(lot_ids))
+                  .group_by(LotJudgement.lot_id).all())
+        ids = [row[1] for row in newest]
+        if ids:
+            for lid, ver in (db.query(LotJudgement.lot_id, LotJudgement.rule_version)
+                             .filter(LotJudgement.id.in_(ids)).all()):
+                rule_versions[lid] = ver
+
     # One lookup per site, not per lot: a 500-lot page would otherwise issue
     # 500 identical threshold queries.
     _threshold_cache: dict = {}
@@ -196,6 +211,8 @@ def list_lots(
             avgYield=f"{avg_yield_pct:.2f}%",
             status=lot_status,
             reviewed=(lot.status == "reviewed"),
+            ruleVersion=rule_versions.get(lot.id),
+            confirmed=lot.confirmed_judgement,
             domain=lot.domain,
         ))
 

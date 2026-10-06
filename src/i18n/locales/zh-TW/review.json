@@ -38,7 +38,14 @@
     "noLots": "無批次",
     "run": "執行審核（{{count}}）",
     "running": "審核中…",
-    "result": "完成：{{reviewed}} 成功、{{failed}} 失敗"
+    "result": "完成：{{reviewed}} 成功、{{failed}} 失敗",
+    "confirmedBadge": "已確認",
+    "unknownVersion": "未記錄版本",
+    "rejudgeTitle": "其中有審核過的批次",
+    "rejudgeBody": "{{count}} 批會以最新規格重判，取代現有結果：",
+    "fromVersion": "{{count}} 批目前是 {{v}}",
+    "confirmedSkipped": "另有 {{count}} 批已確認，批量審核不會動；要重判請逐批操作。",
+    "rejudgeConfirm": "重新審核"
   },
   "selectLot": "-- 選擇批次 --",
   "selectLotPrompt": "請選擇批次以查看審核結果，或先上傳資料。",
@@ -111,24 +118,25 @@
   "history": {
     "title": "判定歷程",
     "count": "共 {{n}} 次",
-    "expandAll": "全部展開",
-    "collapse": "收合",
-    "rulesChanged": "這批次在不同版本的規格下判過，下方的「規格版本」欄可看出每次判定依據的是哪一版。",
-    "at": "時間",
+    "current": "目前",
     "verdict": "判定",
     "yield": "良率",
-    "ruleVersion": "規格版本",
-    "bands": "PASS / WARN 門檻",
+    "bands": "門檻",
     "by": "執行者",
-    "note": "備註",
-    "current": "目前"
+    "viewing": "檢視 {{v}} 當時的判定",
+    "backToCurrent": "回到目前",
+    "readOnly": "每筆保留當時的規格版本與門檻。上方卡片與逐片結果一律顯示最新一次判定。"
   },
   "rejudge": {
-    "title": "重新審核已確認的批次",
-    "body": "此批次已由人員確認為「{{verdict}}」。重新審核會以目前的規格重新計算，並撤銷這筆確認，需要重新確認一次。原本的判定會保留在判定歷程中。",
-    "reasonLabel": "原因（會記錄在判定歷程與稽核紀錄）",
-    "reasonPlaceholder": "例如：IDSS_Post_H 上限原本讀錯，已依廠商規格書更正",
+    "title": "再次執行審核",
+    "titleConfirmed": "重新審核已確認的批次",
+    "body": "會以最新規格重判，取代目前結果。舊的判定保留在判定歷程。",
+    "bodyConfirmed": "會以最新規格重判，並撤銷「{{verdict}}」這筆確認，需重新確認。舊的判定保留在判定歷程。",
+    "versionNote": "目前依 {{from}} 規格判定",
+    "reasonLabel": "原因",
+    "reasonPlaceholder": "例如：IDSS_Post_H 上限讀錯，已依規格書更正",
     "confirm": "重新審核",
-    "withdrew": "已重新審核，原本的確認（{{verdict}}）已撤銷，請重新確認判定。"
-  }
+    "withdrew": "已重判，「{{verdict}}」的確認已撤銷，請重新確認。"
+  },
+  "more": "更多"
 }

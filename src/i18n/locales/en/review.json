@@ -38,7 +38,14 @@
     "noLots": "No lots",
     "run": "Run Review ({{count}})",
     "running": "Reviewing…",
-    "result": "Done: {{reviewed}} ok, {{failed}} failed"
+    "result": "Done: {{reviewed}} ok, {{failed}} failed",
+    "confirmedBadge": "Confirmed",
+    "unknownVersion": "no version recorded",
+    "rejudgeTitle": "Some of these were reviewed already",
+    "rejudgeBody": "{{count}} will be re-judged against the latest rules, replacing their result:",
+    "fromVersion": "{{count}} currently on {{v}}",
+    "confirmedSkipped": "A further {{count}} are confirmed and will be left alone; re-judge those one at a time.",
+    "rejudgeConfirm": "Re-review"
   },
   "selectLot": "-- Select a lot --",
   "selectLotPrompt": "Select a lot to view review results, or upload data first.",
@@ -110,25 +117,26 @@
   },
   "history": {
     "title": "Judgement history",
-    "count": "{{n}} in total",
-    "expandAll": "Show all",
-    "collapse": "Collapse",
-    "rulesChanged": "This lot has been judged under more than one ruleset version. The \"Rule version\" column says which one produced each verdict.",
-    "at": "Time",
+    "count": "{{n}} entries",
+    "current": "Current",
     "verdict": "Verdict",
     "yield": "Yield",
-    "ruleVersion": "Rule version",
-    "bands": "PASS / WARN bands",
+    "bands": "Bands",
     "by": "Run by",
-    "note": "Note",
-    "current": "Current"
+    "viewing": "Viewing the verdict as of {{v}}",
+    "backToCurrent": "Back to current",
+    "readOnly": "Each entry keeps the ruleset and bands in force at the time. The cards above always show the latest."
   },
   "rejudge": {
-    "title": "Re-review a confirmed lot",
-    "body": "Someone has confirmed this lot as \"{{verdict}}\". Re-reviewing recalculates it against the rules as they stand now and withdraws that confirmation, so it will need confirming again. The earlier verdict stays in the judgement history.",
-    "reasonLabel": "Reason (recorded in the judgement history and the audit log)",
-    "reasonPlaceholder": "e.g. the IDSS_Post_H upper limit was read wrong; corrected against the vendor datasheet",
+    "title": "Review again",
+    "titleConfirmed": "Re-review a confirmed lot",
+    "body": "Re-judges against the latest rules, replacing the current result. The old verdict stays in the history.",
+    "bodyConfirmed": "Re-judges against the latest rules and withdraws the \"{{verdict}}\" confirmation, which will need redoing. The old verdict stays in the history.",
+    "versionNote": "Currently judged under {{from}}",
+    "reasonLabel": "Reason",
+    "reasonPlaceholder": "e.g. IDSS_Post_H upper limit was read wrong; corrected against the datasheet",
     "confirm": "Re-review",
-    "withdrew": "Re-reviewed. The earlier confirmation ({{verdict}}) was withdrawn — please confirm the judgement again."
-  }
+    "withdrew": "Re-judged. The \"{{verdict}}\" confirmation was withdrawn — please confirm again."
+  },
+  "more": "More"
 }

@@ -12,6 +12,10 @@ export interface HistoryRow {
   status: string
   /** True once 執行審核 has been run for this lot. */
   reviewed: boolean
+  /** The ruleset version this lot's current verdict was measured against. */
+  ruleVersion?: number | null
+  /** The verdict a person signed off, if any. Batch review skips these. */
+  confirmed?: string | null
   /** AD site (廠區) the lot belongs to; null for legacy/unassigned lots. */
   domain?: string | null
 }

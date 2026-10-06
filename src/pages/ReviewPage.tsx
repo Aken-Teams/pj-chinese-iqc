@@ -17,6 +17,7 @@ import LotSearchSelect from '@/components/ui/LotSearchSelect'
 import LotFilterBar, { FilterField } from '@/components/ui/LotFilterBar'
 import JudgementBar from '@/components/review/JudgementBar'
 import JudgementHistory from '@/components/review/JudgementHistory'
+import OverflowMenu from '@/components/ui/OverflowMenu'
 import { useAuthStore } from '@/store/authStore'
 
 type WaferStatus = 'PASS' | 'WARN' | 'FAIL'
@@ -123,7 +124,10 @@ export default function ReviewPage() {
   const [notice, setNotice] = useState('')
   // Set when the server refuses to re-judge a confirmed lot without `force`.
   // Holds what would be undone, so the dialog can name it.
-  const [rejudge, setRejudge] = useState<{ verdict: string; reason: string } | null>(null)
+  // `verdict` is the confirmation that would be withdrawn, or null when the
+  // lot was judged but never signed off — both are re-reviews and both ask
+  // first, but only one of them undoes someone's decision.
+  const [rejudge, setRejudge] = useState<{ verdict: string | null } | null>(null)
   // Bumped after every run so the history panel refetches rather than showing
   // the list as it was before this review added to it.
   const [historyKey, setHistoryKey] = useState(0)
@@ -133,6 +137,9 @@ export default function ReviewPage() {
   const [batchSelected, setBatchSelected] = useState<Set<number>>(new Set())
   const [batchRunning, setBatchRunning] = useState(false)
   const [batchDone, setBatchDone] = useState<{ reviewed: number; failed: number } | null>(null)
+  // Set when 執行審核 is pressed on a selection that contains lots already
+  // judged. Holds the breakdown the warning needs to be specific.
+  const [batchWarn, setBatchWarn] = useState<{ rejudge: HistoryRow[]; confirmed: HistoryRow[] } | null>(null)
 
   const restoredRef = useRef(false)
   useEffect(() => {
@@ -232,14 +239,36 @@ export default function ReviewPage() {
       await loadResults(selectedLotId)
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code() === 'confirmed_lot_rejudge') {
+        // Reached when the lot was confirmed in another tab between the page
+        // loading and the button being pressed; the usual path is the check
+        // below, before anything is sent.
         const d = err.detail as { confirmedJudgement: string }
-        setRejudge({ verdict: d.confirmedJudgement, reason: '' })
+        setRejudge({ verdict: d.confirmedJudgement })
       } else {
         setError(err instanceof Error ? err.message : 'Review failed')
       }
     } finally {
       setReviewing(false)
     }
+  }
+
+  /**
+   * The gate in front of 執行審核.
+   *
+   * A first review has nothing to overwrite and runs straight away. A second
+   * one replaces the verdict on record, so it says so first — and if someone
+   * had signed the lot off, it says that their sign-off goes with it. Both
+   * cases want the same thing from the user: a reason, which is the only part
+   * of "why did this lot start passing" that the system cannot work out later.
+   */
+  const askThenRun = () => {
+    if (selectedLotId === null) return
+    const alreadyJudged = selectedLot?.reviewed || !!summary?.judgement
+    if (!alreadyJudged) {
+      handleRunReview()
+      return
+    }
+    setRejudge({ verdict: summary?.confirmedJudgement ?? null })
   }
 
   const handleRowClick = (waferId: string) => {
@@ -272,9 +301,30 @@ export default function ReviewPage() {
   const selectAllUnreviewed = () =>
     setBatchSelected(new Set(batchLots.filter(l => l.reviewed === false).map(l => l.id)))
 
+  /**
+   * The same gate as the single-lot button, applied to a selection.
+   *
+   * A bulk run is where a changed limit is most likely to move verdicts
+   * nobody is looking at, so the warning names how many are re-judges and
+   * which ruleset version they currently stand on. Confirmed lots are counted
+   * separately because the server skips them outright — withdrawing someone's
+   * sign-off is not something a bulk convenience should do.
+   */
+  const askThenRunBatch = () => {
+    const chosen = batchLots.filter(l => batchSelected.has(l.id))
+    const rejudge = chosen.filter(l => l.reviewed !== false && !l.confirmed)
+    const confirmed = chosen.filter(l => !!l.confirmed)
+    if (rejudge.length === 0 && confirmed.length === 0) {
+      runBatch()
+      return
+    }
+    setBatchWarn({ rejudge, confirmed })
+  }
+
   const runBatch = async () => {
     const ids = [...batchSelected]
     if (ids.length === 0) return
+    setBatchWarn(null)
     setBatchRunning(true)
     setBatchDone(null)
     try {
@@ -347,34 +397,31 @@ export default function ReviewPage() {
         title={t('title')}
         actions={
           <>
+            {/* Five same-weight buttons read as a list of equals, and only one
+                of them is what the page is for. Three now: what this lot was
+                judged against, the occasional actions, and the action.
+
+                批量審核 sits in the overflow with the exports rather than beside
+                執行審核 on purpose — it is the one control here that does not
+                act on the selected lot at all. */}
+            {selectedLotId !== null && (
+              <JudgementHistory key={historyKey} lotId={selectedLotId} />
+            )}
+            <OverflowMenu
+              size="trigger"
+              label={t('more')}
+              items={[
+                { icon: <FileText size={14} />, label: t('exportCsv'),
+                  onClick: handleExportCsv, disabled: !hasMatrix },
+                { icon: <FileText size={14} />, label: t('exportPdf'),
+                  onClick: handleExportPdf, disabled: !hasMatrix },
+                { icon: <Layers size={14} />, label: t('batch.button'),
+                  onClick: openBatch },
+              ]}
+            />
             <button
               type="button"
-              onClick={handleExportCsv}
-              disabled={!hasMatrix}
-              className="border border-border-light bg-bg-card px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-text-secondary hover:bg-bg-page disabled:opacity-40"
-            >
-              {t('exportCsv')}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={!hasMatrix}
-              className="flex items-center gap-1.5 border border-border-light bg-bg-card px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-text-secondary hover:bg-bg-page disabled:opacity-40"
-            >
-              <FileText size={14} />
-              {t('exportPdf')}
-            </button>
-            <button
-              type="button"
-              onClick={openBatch}
-              className="flex items-center gap-1.5 border border-border-light bg-bg-card px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-text-secondary hover:bg-bg-page"
-            >
-              <Layers size={14} />
-              {t('batch.button')}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRunReview()}
+              onClick={askThenRun}
               disabled={reviewing || selectedLotId === null}
               className="bg-accent px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
             >
@@ -409,6 +456,19 @@ export default function ReviewPage() {
                     {batchSelected.has(lot.id) && <Check size={12} />}
                   </span>
                   <span className="flex-1 truncate">{lot.vendor} / {lot.product} / {lot.lotId}</span>
+                  {/* Which ruleset this lot currently stands judged against.
+                      A bulk re-review should say what it is about to measure
+                      against before it runs, not afterwards. */}
+                  {lot.ruleVersion != null && (
+                    <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-text-muted">
+                      v{lot.ruleVersion}
+                    </span>
+                  )}
+                  {lot.confirmed && (
+                    <span className="flex-shrink-0 border border-border-light px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
+                      {t('batch.confirmedBadge')}
+                    </span>
+                  )}
                   {lot.reviewed === false
                     ? <span className="flex-shrink-0 bg-badge-warn px-1.5 py-0.5 text-[10px] font-bold text-warning">{t('notReviewedBadge')}</span>
                     : <StatusBadge status={lot.status} />}
@@ -420,7 +480,7 @@ export default function ReviewPage() {
                 {batchDone && t('batch.result', { reviewed: batchDone.reviewed, failed: batchDone.failed })}
               </span>
               <button
-                onClick={runBatch}
+                onClick={askThenRunBatch}
                 disabled={batchRunning || batchSelected.size === 0}
                 className="flex items-center gap-1.5 bg-accent px-5 py-2 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
               >
@@ -430,6 +490,17 @@ export default function ReviewPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Over the batch modal, not instead of it: cancelling goes back to the
+          selection the user built rather than throwing it away. */}
+      {batchWarn && (
+        <BatchRejudgeDialog
+          rejudge={batchWarn.rejudge}
+          confirmed={batchWarn.confirmed}
+          onCancel={() => setBatchWarn(null)}
+          onConfirm={runBatch}
+        />
       )}
 
       {error && (
@@ -448,6 +519,7 @@ export default function ReviewPage() {
       {rejudge && (
         <RejudgeDialog
           verdict={rejudge.verdict}
+          ruleVersion={selectedLot?.ruleVersion ?? null}
           busy={reviewing}
           onCancel={() => setRejudge(null)}
           onConfirm={(reason) => handleRunReview({ force: true, reason })}
@@ -577,9 +649,14 @@ export default function ReviewPage() {
                     <tr>
                       {matrix!.params.map((p) => (
                         <Fragment key={p}>
-                          <th className="border-b border-l border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.cp}</th>
-                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.tmtt}</th>
-                          <th className="border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.special}</th>
+                          {/* nowrap on all three: the group header above spans
+                              them, so the browser squeezes whichever sub-column
+                              is narrowest — 特規 is two characters and was being
+                              broken onto two lines, which read as a layout bug
+                              rather than as a column that happened to be tight. */}
+                          <th className="whitespace-nowrap border-b border-l border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.cp}</th>
+                          <th className="whitespace-nowrap border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.tmtt}</th>
+                          <th className="whitespace-nowrap border-b border-border-light px-2 py-1 text-right font-medium text-text-muted">{L.special}</th>
                         </Fragment>
                       ))}
                     </tr>
@@ -591,9 +668,9 @@ export default function ReviewPage() {
                         <td className={`px-3 py-1.5 text-right font-semibold ${yieldColor(w.bin1Yield, summary.passMin, summary.warnMin)}`}>{w.bin1Yield.toFixed(2)}%</td>
                         {w.cells.map((c, i) => (
                           <Fragment key={matrix!.params[i]}>
-                            <td className={`border-l border-border-light px-2 py-1.5 text-right ${matrixCellClass(c.q1, summary.passMin, summary.warnMin)}`}>{formatYield(c.q1)}</td>
-                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q2, summary.passMin, summary.warnMin)}`}>{formatYield(c.q2)}</td>
-                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q3, summary.passMin, summary.warnMin)}`}>{formatYield(c.q3)}</td>
+                            <td className={`whitespace-nowrap border-l border-border-light px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q1, summary.passMin, summary.warnMin)}`}>{formatYield(c.q1)}</td>
+                            <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q2, summary.passMin, summary.warnMin)}`}>{formatYield(c.q2)}</td>
+                            <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q3, summary.passMin, summary.warnMin)}`}>{formatYield(c.q3)}</td>
                           </Fragment>
                         ))}
                       </tr>
@@ -602,11 +679,6 @@ export default function ReviewPage() {
                 </table>
               </div>
             </div>
-          )}
-
-          {/* What this lot has been judged as before, and under which ruleset. */}
-          {selectedLotId !== null && (
-            <JudgementHistory key={historyKey} lotId={selectedLotId} />
           )}
         </>
       ) : (
@@ -628,11 +700,15 @@ export default function ReviewPage() {
  */
 function RejudgeDialog({
   verdict,
+  ruleVersion,
   busy,
   onCancel,
   onConfirm,
 }: {
-  verdict: string
+  /** The confirmation this run would withdraw, or null if nobody signed off. */
+  verdict: string | null
+  /** The ruleset the lot currently stands judged against. */
+  ruleVersion: number | null
   busy: boolean
   onCancel: () => void
   onConfirm: (reason: string) => void
@@ -650,7 +726,7 @@ function RejudgeDialog({
           <div className="flex min-w-0 items-start gap-2.5">
             <AlertTriangle size={17} className="mt-0.5 shrink-0 text-warning" />
             <div className="font-heading text-[15px] font-bold text-text-primary">
-              {t('rejudge.title')}
+              {verdict ? t('rejudge.titleConfirmed') : t('rejudge.title')}
             </div>
           </div>
           <button onClick={() => !busy && onCancel()} className="shrink-0 text-text-muted hover:text-text-primary">
@@ -659,7 +735,14 @@ function RejudgeDialog({
         </div>
 
         <div className="px-5 py-3 text-[12.5px] leading-relaxed text-text-secondary">
-          {t('rejudge.body', { verdict: t(`judge.${verdict}`) })}
+          {verdict
+            ? t('rejudge.bodyConfirmed', { verdict: t(`judge.${verdict}`) })
+            : t('rejudge.body')}
+          {ruleVersion !== null && (
+            <div className="mt-2 border-l-2 border-border-light pl-3 text-[12px] text-text-muted">
+              {t('rejudge.versionNote', { from: `v${ruleVersion}` })}
+            </div>
+          )}
         </div>
 
         <div className="px-5 pb-3">
@@ -692,6 +775,92 @@ function RejudgeDialog({
           >
             {busy && <Loader2 size={13} className="animate-spin" />}
             {t('rejudge.confirm')}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/**
+ * What a bulk re-review is about to do, stated before it does it.
+ *
+ * The list is grouped by ruleset version rather than shown lot by lot: with
+ * forty lots selected the useful sentence is "32 of these will be re-judged
+ * against v3, having been judged on v2", not forty rows nobody reads.
+ */
+function BatchRejudgeDialog({
+  rejudge,
+  confirmed,
+  onCancel,
+  onConfirm,
+}: {
+  /** Already judged, nobody signed off — these will be re-judged. */
+  rejudge: HistoryRow[]
+  /** Signed off — the server skips these, and the dialog says so. */
+  confirmed: HistoryRow[]
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const { t } = useTranslation('review')
+
+  const byVersion = new Map<string, number>()
+  for (const l of rejudge) {
+    const k = l.ruleVersion != null ? `v${l.ruleVersion}` : t('batch.unknownVersion')
+    byVersion.set(k, (byVersion.get(k) ?? 0) + 1)
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40"
+      onClick={onCancel}
+    >
+      <div className="w-[460px] bg-bg-card shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 px-5 pt-4">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle size={17} className="mt-0.5 shrink-0 text-warning" />
+            <div className="font-heading text-[15px] font-bold text-text-primary">
+              {t('batch.rejudgeTitle')}
+            </div>
+          </div>
+          <button onClick={onCancel} className="shrink-0 text-text-muted hover:text-text-primary">
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className="px-5 py-3 text-[12.5px] leading-relaxed text-text-secondary">
+          {rejudge.length > 0 && (
+            <>
+              <p>{t('batch.rejudgeBody', { count: rejudge.length })}</p>
+              <ul className="mt-2 border-l-2 border-border-light pl-3 text-[12px] text-text-muted">
+                {[...byVersion.entries()].map(([v, n]) => (
+                  <li key={v} className="tabular-nums">{t('batch.fromVersion', { v, count: n })}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {confirmed.length > 0 && (
+            <p className={rejudge.length > 0 ? 'mt-3' : ''}>
+              {t('batch.confirmedSkipped', { count: confirmed.length })}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-1 border-t border-border-light px-5 py-2.5">
+          <button
+            onClick={onCancel}
+            className="px-3 py-1.5 text-[13px] text-text-secondary hover:text-text-primary"
+          >
+            {t('judge.cancel')}
+          </button>
+          <button
+            onClick={onConfirm}
+            className="flex items-center gap-1.5 bg-accent px-4 py-1.5 font-heading text-[12px] font-bold
+                       uppercase tracking-[1px] text-white hover:bg-accent/90"
+          >
+            <Layers size={13} />
+            {t('batch.rejudgeConfirm')}
           </button>
         </div>
       </div>

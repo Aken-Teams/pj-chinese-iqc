@@ -14,6 +14,12 @@ class HistoryRow(BaseModel):
     # True once 執行審核 has been run for this lot (Lot.status == "reviewed").
     # Distinct from `status`, which is the yield-based PASS/WARN/FAIL display.
     reviewed: bool
+    # The ruleset version this lot was last judged against. None for a lot
+    # judged before the history table existed, or never judged at all.
+    ruleVersion: int | None = None
+    # Set when a person has signed this lot off. Batch review skips those, and
+    # the list has to say why rather than silently dropping them.
+    confirmed: str | None = None
     # AD site (廠區) the lot belongs to; null for legacy/unassigned lots. Surfaced
     # so admins (who see all sites) can tell which site a lot came from.
     domain: str | None = None
