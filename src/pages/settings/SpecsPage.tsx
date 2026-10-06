@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useConfirm } from '@/components/ui/useConfirm'
 import {
   Plus, Trash2, Check, X, ChevronDown, ChevronRight, Search,
 } from 'lucide-react'
@@ -34,6 +35,8 @@ function SpecRow({
   onDeleted?: () => void
 }) {
   const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
   const [editing, setEditing] = useState(spec === null)
   const [draft, setDraft] = useState<SpecDraft>(
     spec ?? {
@@ -76,15 +79,17 @@ function SpecRow({
     }
   }
 
-  async function remove() {
-    if (!spec || !window.confirm(t('specs.confirmDelete'))) return
-    await deletePackagingSpec(spec.id)
-    onDeleted?.()
+  function remove() {
+    if (!spec) return
+    ask({ title: t('specs.confirmDelete'), subject: spec.param_name,
+          confirmLabel: tc('actions.delete'), danger: true },
+        async () => { await deletePackagingSpec(spec.id); onDeleted?.() })
   }
 
   if (!editing) {
     return (
       <tr className="border-b border-border-light hover:bg-bg-page transition-colors">
+      {dialog}
         <td className="px-4 py-2.5 text-sm font-medium text-text-primary">{spec?.param_name}</td>
         <td className="px-3 py-2.5 text-sm text-text-secondary text-right">{spec?.lower_limit ?? '—'}</td>
         <td className="px-3 py-2.5 text-sm text-text-secondary text-right">{spec?.upper_limit ?? '—'}</td>

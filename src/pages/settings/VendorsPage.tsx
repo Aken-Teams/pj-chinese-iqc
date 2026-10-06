@@ -1,6 +1,6 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, MoreHorizontal, ChevronLeft } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import {
   getVendors,
@@ -16,8 +16,10 @@ import {
   type VendorFormat,
 } from '@/services/vendors'
 import { useAuthStore } from '@/store/authStore'
+import { useConfirm } from '@/components/ui/useConfirm'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
-import { siteLabel, siteOptions, siteTone } from '@/config/sites'
+import OverflowMenu from '@/components/ui/OverflowMenu'
+import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
 import { downloadSample } from '@/services/formatWizard'
@@ -222,45 +224,6 @@ function HealthBadge({ fmt }: { fmt: VendorFormat }) {
   )
 }
 
-/* The row had grown to seven controls — version, download, health, site,
-   open, copy, edit, delete — which reads as a toolbar rather than a list.
-   Only "open template" is used routinely; the rest move in here. */
-function RowMenu({ items }: {
-  items: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }[]
-}) {
-  const [open, setOpen] = useState(false)
-  if (items.length === 0) return null
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v) }}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        className="p-1 text-text-muted hover:text-text-primary cursor-pointer"
-      >
-        <MoreHorizontal size={16} />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] border
-                        border-border-light bg-bg-card py-1 shadow-lg">
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => { setOpen(false); it.onClick() }}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px]
-                          hover:bg-bg-page ${it.danger ? 'text-error' : 'text-text-secondary'}`}
-            >
-              {it.icon}{it.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function FormatRow({
   fmt,
   vendorId,
@@ -280,6 +243,10 @@ function FormatRow({
   onCopied?: () => void | Promise<void>
 }) {
   const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
+  const userDomain = useAuthStore((s) => s.user?.domain)
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [editing, setEditing] = useState(fmt === null)
   const [draft, setDraft] = useState<FormatDraft>(fmt ?? DEFAULT_FORMAT)
   const [saving, setSaving] = useState(false)
@@ -360,10 +327,11 @@ function FormatRow({
     }
   }
 
-  async function remove() {
-    if (!fmt || !window.confirm(t('vendors.confirmDelete'))) return
-    await deleteVendorFormat(vendorId, fmt.id)
-    onDeleted?.()
+  function remove() {
+    if (!fmt) return
+    ask({ title: t('vendors.confirmDelete'), subject: fmt.format_name || vendorCode,
+          confirmLabel: tc('actions.delete'), danger: true },
+        async () => { await deleteVendorFormat(vendorId, fmt.id); onDeleted?.() })
   }
 
   // Which 廠區 may use this template. It used to be fixed at creation with no
@@ -386,6 +354,7 @@ function FormatRow({
     return (
       <div className="flex items-center gap-3 flex-wrap px-4 py-3 bg-bg-page
                       border border-border-light">
+        {dialog}
         <span className="flex-1 text-sm text-text-primary font-medium">{fmt?.format_name || '—'}</span>
         {!!fmt?.version && (
           <span className="px-1.5 py-0.5 bg-accent/10 text-accent text-[11px] font-heading
@@ -402,10 +371,8 @@ function FormatRow({
             disabled={saving}
             value={fmt.domain ?? ''}
             onChange={(v) => moveSite(v || null)}
-            options={[
-              { value: '', label: t('vendors.formatSiteAll') },
-              ...siteOptions('').slice(1),
-            ]}
+            // Own site or unassigned only — see RulesPage for why.
+            options={assignableSiteOptions(t('vendors.formatSiteAll'), userDomain, isAdmin)}
           />
         )}
         <button onClick={() => setWizardOpen(true)} title={t('wizard.openSaved')}
@@ -423,7 +390,7 @@ function FormatRow({
             }}
           />
         )}
-        <RowMenu items={[
+        <OverflowMenu items={[
           ...(fmt?.sampleToken ? [{
             icon: <Download size={14} />,
             label: t('wizard.downloadSample'),

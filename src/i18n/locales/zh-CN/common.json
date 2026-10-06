@@ -27,7 +27,7 @@
   "actions": {
     "export": "导出",
     "search": "搜索",
-    "confirm": "确认",
+    "confirm": "确定",
     "cancel": "取消",
     "save": "保存",
     "delete": "删除",

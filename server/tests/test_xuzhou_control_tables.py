@@ -90,7 +90,7 @@ def test_the_control_standard_parses(db):
 
 
 def test_importing_the_standard_records_the_model_numbers(db):
-    rows = build_import_preview(db, parse_review_rules_excel(_standard())["rules"])
+    rows = build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN)
     _import(db, rows)
 
     mapped = {p.external_code: p.product_code
@@ -106,13 +106,13 @@ def test_a_sheet_keyed_on_model_numbers_resolves_once_the_mapping_exists(db):
     """The 電性管控表's shape, built here rather than read from the .pptx so the
     test does not depend on an embedded object: vendor in column A, model
     number in B, 強茂型號 in C, and no Product ID anywhere."""
-    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"]))
+    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN))
 
     rows = _mos_shaped_rules([
         ("JJW捷捷微", "JMT3401LJ", "PJA3401_R1_005A1"),
         (None, "JMT3404LJ", "PJA3404_R1_005A1"),
     ])
-    preview = build_import_preview(db, rows)
+    preview = build_import_preview(db, rows, DOMAIN)
 
     assert [r["product_code"] for r in preview] == ["J001A", "A033A"]
     assert all(r["status"] != "no_product_id" for r in preview)
@@ -123,11 +123,11 @@ def test_a_model_number_the_standard_never_mentioned_is_reported_not_invented(db
     """JMT3400LJ is in 徐州's 電性管控表 but not in the standard they sent.
     Creating a product keyed on a model number would never match a CP file, so
     the row is handed back for someone to resolve."""
-    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"]))
+    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN))
 
     preview = build_import_preview(db, _mos_shaped_rules([
         ("JJW捷捷微", "JMT3400LJ", "PJA3400_R1_005A1"),
-    ]))
+    ]), DOMAIN)
 
     assert [r["status"] for r in preview] == ["no_product_id"]
     assert preview[0]["product_code"] == "JMT3400LJ"
@@ -160,10 +160,10 @@ def test_the_real_control_table_imports_once_the_standard_has_been_read(db, tmp_
     This is what 徐州 asked for on MBU3.pptx p4 — 请将附件统计的电性管控表导入
     到系统 — and the table holds the 特規 limits the 特規 compliance tile needs.
     """
-    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"]))
+    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN))
 
     table = _embedded_control_table(tmp_path)
-    rows = build_import_preview(db, parse_review_rules_excel(table)["rules"])
+    rows = build_import_preview(db, parse_review_rules_excel(table)["rules"], DOMAIN)
 
     importable = [r for r in rows if r["status"] != "no_product_id"]
     with_special = [r for r in importable
@@ -181,10 +181,10 @@ def test_the_real_control_table_imports_once_the_standard_has_been_read(db, tmp_
 def test_the_one_model_the_standard_omits_is_the_only_casualty(db, tmp_path):
     """JMT3400LJ is in the 電性管控表 but not in the standard, so it has no
     Product ID to resolve to. It is reported, not invented."""
-    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"]))
+    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN))
 
     rows = build_import_preview(
-        db, parse_review_rules_excel(_embedded_control_table(tmp_path))["rules"])
+        db, parse_review_rules_excel(_embedded_control_table(tmp_path))["rules"], DOMAIN)
 
     unresolved = {r["product_code"] for r in rows if r["status"] == "no_product_id"}
     assert unresolved == {"JMT3400LJ"}
@@ -211,7 +211,7 @@ def test_an_export_carries_the_mapping_back_out(db):
     from app.models.spec import CpSpec
     from app.models.wafer import Wafer
 
-    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"]))
+    _import(db, build_import_preview(db, parse_review_rules_excel(_standard())["rules"], DOMAIN))
     product = db.query(Product).filter(Product.product_code == "J001A").first()
     lot = Lot(lot_id="J660101", product_id=product.id, domain=DOMAIN)
     db.add(lot)

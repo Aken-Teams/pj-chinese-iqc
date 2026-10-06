@@ -405,8 +405,19 @@ def get_product_param_names(db: Session, product_id: int) -> list[str]:
 def build_import_preview(
     db: Session,
     parsed_rules: list[dict],
+    domain: str | None = None,
 ) -> list[dict]:
     """Enrich parsed rules with DB product matching and param fuzzy matching.
+
+    `domain` is the 廠區 the sheet is being imported into. Products are keyed
+    per site, so without it the lookup matched a product code in *any* site —
+    and then import-confirm, seeing a product_id already resolved, wrote the
+    rules straight into that row and never created the importer's own.
+
+    That is how 無錫 imported PJ0074N600F1R3 under their own account and ended
+    up with 16 rules hanging off a product with no 廠區, invisible to them.
+    Worse, the lookup took `.first()` with no ordering, so when a code existed
+    in two sites which one won was not defined.
 
     Returns list of preview row dicts with status field.
     """
@@ -430,7 +441,10 @@ def build_import_preview(
         # rows 晶片型號) carries no Product ID. Resolve it through the mapping
         # the control standard already taught the system.
         if not product_code and external_code:
-            q = db.query(Product).filter(Product.external_code == external_code)
+            q = db.query(Product).filter(
+                Product.external_code == external_code,
+                Product.domain == domain,
+            )
             if vendor_id:
                 q = q.filter(Product.vendor_id == vendor_id)
             resolved = q.first()
@@ -449,10 +463,13 @@ def build_import_preview(
                 })
                 continue
 
-        # Lookup product
+        # Lookup product, within the site being imported into.
         cache_key = (vendor_id or 0, product_code)
         if cache_key not in product_cache:
-            q = db.query(Product).filter(Product.product_code == product_code)
+            q = db.query(Product).filter(
+                Product.product_code == product_code,
+                Product.domain == domain,
+            )
             if vendor_id:
                 q = q.filter(Product.vendor_id == vendor_id)
             product_cache[cache_key] = q.first()

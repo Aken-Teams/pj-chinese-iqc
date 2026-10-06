@@ -53,3 +53,27 @@ export function siteTone(domain?: string | null): string {
   if (!domain) return SITE_TONE_FALLBACK
   return SITE_TONE[domain] ?? SITE_TONE_FALLBACK
 }
+
+/**
+ * The 廠區 a given user may actually assign something to.
+ *
+ * A site user may keep a template or product, or share it with everyone — but
+ * handing one to a *different* site has no undo and is an administrator's
+ * call, so the server rejects it. Offering all seven sites in the dropdown
+ * therefore guaranteed a 403 for six of them: the control was showing choices
+ * that could not be made.
+ *
+ * `unassignedLabel` leads the list because that is the other thing a site may
+ * legitimately pick.
+ */
+export function assignableSiteOptions(
+  unassignedLabel: string,
+  userDomain?: string | null,
+  isAdmin = false,
+): { value: string; label: string }[] {
+  const all = Object.keys(SITE_LABELS).map((code) => ({ value: code, label: siteLabel(code) }))
+  const allowed = isAdmin
+    ? all
+    : all.filter((o) => o.value === userDomain)
+  return [{ value: '', label: unassignedLabel }, ...allowed]
+}

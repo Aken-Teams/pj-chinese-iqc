@@ -2,8 +2,7 @@ import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, Search, Table2, Trash2, Upload, X, XCircle,
-} from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -15,9 +14,10 @@ import {
   type RuleRevision,
 } from '@/services/rules'
 import { useAuthStore } from '@/store/authStore'
+import { useConfirm } from '@/components/ui/useConfirm'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
-import { siteOptions } from '@/config/sites'
+import { assignableSiteOptions, siteOptions } from '@/config/sites'
 import Select from '@/components/ui/Select'
 
 type LimitKey = 'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper'
@@ -52,6 +52,8 @@ function RuleRow({
   onDeleted?: () => void
 }) {
   const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
   const [editing, setEditing] = useState(rule === null)
   const [draft, setDraft] = useState<RuleDraft>(
     rule ?? {
@@ -87,15 +89,17 @@ function RuleRow({
     else { setDraft(rule); setEditing(false) }
   }
 
-  async function remove() {
-    if (!rule || !window.confirm(t('rules.confirmDelete'))) return
-    await deleteRule(rule.id)
-    onDeleted?.()
+  function remove() {
+    if (!rule) return
+    ask({ title: t('rules.confirmDelete'), subject: rule.param_name,
+          confirmLabel: tc('actions.delete'), danger: true },
+        async () => { await deleteRule(rule.id); onDeleted?.() })
   }
 
   if (!editing) {
     return (
       <tr className="border-b border-border-light hover:bg-bg-page transition-colors">
+      {dialog}
         <td className="px-4 py-2.5 text-sm font-medium text-text-primary">{rule?.param_name}</td>
         {LIMIT_KEYS.map(({ key }) => (
           <td key={key} className="px-3 py-2.5 text-sm text-text-secondary text-right">
@@ -460,6 +464,8 @@ function RuleGroupCard({
   onCopyToSite: (domain: string | null) => Promise<void>
 }) {
   const { t } = useTranslation('settings')
+  const userDomain = useAuthStore((s) => s.user?.domain)
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
 
   return (
     <div className="bg-bg-card border border-border-light">
@@ -488,10 +494,10 @@ function RuleGroupCard({
             className={`w-[106px] ${group.domain ? '' : '[&>button]:border-warning/50 [&>button]:bg-badge-warn'}`}
             value={group.domain ?? ''}
             onChange={(v) => onSiteChange(v || null)}
-            options={[
-              { value: '', label: t('rules.productSiteNone') },
-              ...siteOptions('').slice(1),
-            ]}
+            // Own site or unassigned only. Picking another site is rejected by
+            // the server, and a site user could not undo it anyway — the row
+            // would vanish from their view the moment it took effect.
+            options={assignableSiteOptions(t('rules.productSiteNone'), userDomain, isAdmin)}
           />
         </span>
         <span className="font-mono text-sm font-semibold text-text-primary">{group.productCode}</span>
@@ -848,6 +854,9 @@ const PAGE_SIZE = 10
 
 export default function RulesPage() {
   const { t, i18n } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
+  const [thresholdsOpen, setThresholdsOpen] = useState(false)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [rules, setRules] = useState<ReviewRule[]>([])
   const [, setProducts] = useState<Product[]>([])
@@ -994,8 +1003,15 @@ export default function RulesPage() {
     setRules((prev) => prev.filter((r) => r.id !== ruleId))
   }
 
-  async function handleDeleteGroup(group: RuleGroup) {
-    if (!window.confirm(t('rules.deleteAllRulesConfirm', { code: group.productCode }))) return
+  function handleDeleteGroup(group: RuleGroup) {
+    ask({ title: t('rules.deleteAllRulesTitle'),
+          subject: group.productCode,
+          body: t('rules.deleteAllRulesBody', { count: group.rules.length }),
+          confirmLabel: tc('actions.delete'), danger: true },
+        () => doDeleteGroup(group))
+  }
+
+  async function doDeleteGroup(group: RuleGroup) {
     await deleteProductRules(group.productId)
     const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
     setRules(freshRules)
@@ -1058,15 +1074,16 @@ export default function RulesPage() {
         title={t('rules.title')}
         subtitle={t('rules.desc')}
         actions={
+          // Export and import are the workflow — the sheet that goes out is the
+          // one that comes back — so they keep their buttons. The rest are
+          // occasional, and cost less in a menu than they do in width.
           <div className="flex items-center gap-2">
             <button
-              onClick={openHistory}
+              onClick={() => setThresholdsOpen(true)}
               className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap"
             >
-              <History size={16} /> {t('rules.history')}
+              <SlidersHorizontal size={16} /> {t('thresholds.title')}
             </button>
-            {/* Export before import: the sheet that goes out is the one that
-                comes back, already carrying the real parameter names and CP limits. */}
             <button
               onClick={handleExport}
               disabled={exporting}
@@ -1075,13 +1092,6 @@ export default function RulesPage() {
             >
               {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               {t('rules.exportExcel')}
-            </button>
-            <button
-              onClick={() => setMatrixMode(true)}
-              disabled={groups.length === 0}
-              className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Table2 size={16} /> {t('rules.matrixView')}
             </button>
             <button
               onClick={() => setImportMode(true)}
@@ -1099,7 +1109,8 @@ export default function RulesPage() {
         </div>
       )}
 
-      <ThresholdSettings />
+      {dialog}
+      <ThresholdSettings open={thresholdsOpen} onClose={() => setThresholdsOpen(false)} />
 
       {importMode && (
         <ImportPanel site={filterSite} onDone={handleImportDone} onImported={handleImported} />
@@ -1154,8 +1165,26 @@ export default function RulesPage() {
             className="bg-bg-card border border-border-light px-2 py-1 text-sm text-text-primary outline-none focus:border-accent w-44"
           />
         </div>
-        <div className="ml-auto text-xs text-text-muted">
-          {t('rules.summary', { products: groups.length, rules: totalRulesShown })}
+        {/* A view mode belongs with the list it switches, not in the page
+            header beside the import/export actions; the import log belongs
+            beside the count it explains. */}
+        <div className="ml-auto flex items-center gap-3 text-xs text-text-muted">
+          <button
+            onClick={() => setMatrixMode(true)}
+            disabled={groups.length === 0}
+            className="flex items-center gap-1.5 border border-border-light bg-bg-card
+                       px-2.5 py-1 text-text-secondary hover:bg-bg-page
+                       disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Table2 size={13} /> {t('rules.matrixView')}
+          </button>
+          <span>{t('rules.summary', { products: groups.length, rules: totalRulesShown })}</span>
+          <button
+            onClick={openHistory}
+            className="flex items-center gap-1 text-text-muted hover:text-accent cursor-pointer"
+          >
+            <History size={13} /> {t('rules.history')}
+          </button>
         </div>
       </div>
 

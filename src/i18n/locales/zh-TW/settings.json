@@ -176,7 +176,8 @@
     "exportHint": "匯出的檔案已帶入各產品實際參數名稱與 CP 層級限值（依 CP 檔案），只需填 TMTT。",
     "exportFailed": "匯出失敗：{{error}}",
     "productSiteNone": "未分廠區 ⚠",
-    "productSiteHint": "此產品屬於哪個廠區。未分廠區的產品不是「共用」——廠區使用者完全看不到它，請指定廠區。"
+    "productSiteHint": "此產品屬於哪個廠區。未分廠區的產品不是「共用」——廠區使用者完全看不到它，請指定廠區。",
+    "deleteAllRulesBody": "將刪除 {{count}} 條規則。若該產品沒有其他資料，產品本身也會一併刪除。"
   },
   "specs": {
     "title": "封裝測規管理",
@@ -386,7 +387,9 @@
     "gateLevel": "等級",
     "gateNone": "尚未設定廠商門檻",
     "gateDuplicate": "此廠商的該等級已有門檻",
-    "gateNoLimits": "此等級若未設限值，該門檻不會生效"
+    "gateNoLimits": "此等級若未設限值，該門檻不會生效",
+    "expand": "展開設定",
+    "collapse": "收合"
   },
   "copySite": {
     "title": "複製到其他廠區",

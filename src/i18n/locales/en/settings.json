@@ -154,7 +154,7 @@
     "summary": "{{products}} products / {{rules}} rules",
     "rulesCount": "{{count}} rules",
     "noRulesAtAll": "No review rules yet. Click \"Import Excel\" to get started.",
-    "deleteAllRulesTitle": "Delete all rules for this product",
+    "deleteAllRulesTitle": "Delete every rule for this product",
     "deleteAllRulesConfirm": "Delete all rules for product {{code}}? If the product has no other data, the product itself will also be removed.",
     "matrixView": "Matrix View",
     "matrixTitle": "Review Rules Matrix",
@@ -176,7 +176,8 @@
     "exportHint": "The exported sheet already carries each product's real parameter names and CP-level limits from its CP files — only TMTT needs filling in.",
     "exportFailed": "Export failed: {{error}}",
     "productSiteNone": "No site ⚠",
-    "productSiteHint": "Which site owns this product. A product with no site is not shared — site users cannot see it at all."
+    "productSiteHint": "Which site owns this product. A product with no site is not shared — site users cannot see it at all.",
+    "deleteAllRulesBody": "{{count}} rules will be removed. If the product has no other data, it is deleted too."
   },
   "specs": {
     "title": "Packaging Specs",
@@ -386,7 +387,9 @@
     "gateLevel": "Grade",
     "gateNone": "No vendor bars set",
     "gateDuplicate": "This vendor already has a bar at that grade",
-    "gateNoLimits": "A grade with no limits configured leaves this bar inactive"
+    "gateNoLimits": "A grade with no limits configured leaves this bar inactive",
+    "expand": "Edit",
+    "collapse": "Collapse"
   },
   "copySite": {
     "title": "Copy to another site",

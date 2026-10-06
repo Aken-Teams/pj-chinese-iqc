@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createPortal } from 'react-dom'
 import { Loader2, Check, Plus, X } from 'lucide-react'
 import {
   getThresholds, updateThreshold, deleteThreshold, type ReviewThreshold,
@@ -30,7 +31,10 @@ import InfoHint from '@/components/ui/InfoHint'
  * rather than in a section of their own, because that is the thing they
  * modify.
  */
-export default function ThresholdSettings() {
+export default function ThresholdSettings({ open, onClose }: {
+  open: boolean
+  onClose: () => void
+}) {
   const { t } = useTranslation('settings')
   const L = useLevelNames()
   const [rows, setRows] = useState<ReviewThreshold[] | null>(null)
@@ -38,6 +42,7 @@ export default function ThresholdSettings() {
   const [saving, setSaving] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [error, setError] = useState('')
+
   const original = useRef<Record<string, ReviewThreshold>>({})
 
   // A row is identified by all three parts of its key, so a site and its
@@ -137,8 +142,35 @@ export default function ThresholdSettings() {
   }
   if (rows.length === 0) return null
 
-  return (
-    <div className="mt-5 flex flex-col gap-px">
+  // A dialog rather than a panel on the page. Per-vendor bars turned a
+  // two-number strip into six blocks sitting above the rules they govern, and
+  // thresholds are set once and then left alone — they do not earn permanent
+  // space. Kept on this page rather than a tab of its own: "why was this lot
+  // held" should not need two pages to answer.
+  if (!open) return null
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 py-10"
+      onClick={onClose}
+    >
+      <div
+        className="w-[min(860px,92vw)] bg-bg-card shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border-light px-5 py-3.5">
+          <div>
+            <h3 className="font-heading font-bold">{t('thresholds.title')}</h3>
+            <p className="mt-0.5 text-[12px] text-text-muted">{t('thresholds.desc')}</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-text-muted hover:text-text-primary"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      <div className="flex flex-col gap-px p-4">
       {siteRows.map((r) => (
         <div key={key(r)} className="flex flex-col">
         <div
@@ -293,7 +325,10 @@ export default function ThresholdSettings() {
           {error}
         </div>
       )}
-    </div>
+      </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -27,7 +27,7 @@
   "actions": {
     "export": "匯出",
     "search": "搜尋",
-    "confirm": "確認",
+    "confirm": "確定",
     "cancel": "取消",
     "save": "儲存",
     "delete": "刪除",

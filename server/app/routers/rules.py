@@ -210,7 +210,12 @@ def copy_product(product_id: int, req: ProductCopyRequest,
 def import_preview(
     file: UploadFile = File(...),
     lang: str = Form("zh-TW"),
+    # Which 廠區 the sheet is for. A site user gets their own; an admin has
+    # none, so the page's 廠區 filter supplies it — and the preview has to
+    # agree with the confirm step about which site it is reading.
+    site: str = Form(""),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xls")):
         raise HTTPException(400, _err(lang, "no_file"))
@@ -232,7 +237,11 @@ def import_preview(
         raise HTTPException(400, _err(lang, "no_rules"))
 
     # Build preview with DB matching
-    preview_rows = build_import_preview(db, raw_rules)
+    # Products are per-site, so the preview must look in the site being
+    # imported into — otherwise it resolves to another site's product and the
+    # confirm step writes the rules there.
+    target_domain = site if (site and can_see_all_domains(user)) else user.domain
+    preview_rows = build_import_preview(db, raw_rules, target_domain)
 
     # Importable covers everything the confirm step can actually write. A row
     # with no parameter match still has a name (the Excel one) and limits, and

@@ -124,7 +124,7 @@ def test_a_sheet_from_before_the_rename_still_imports(seeded, tmp_path):
     wb.save(path)
 
     parsed = parse_review_rules_excel(str(path))
-    rows = build_import_preview(seeded, parsed["rules"])
+    rows = build_import_preview(seeded, parsed["rules"], DOMAIN)
 
     assert [r["param_name_excel"] for r in rows] == PARAMS
     assert {r["status"] for r in rows} == {"update_existing"}
@@ -138,7 +138,7 @@ def test_an_untouched_export_reimports_cleanly(seeded, tmp_path):
     wb.save(path)
 
     parsed = parse_review_rules_excel(str(path))
-    rows = build_import_preview(seeded, parsed["rules"])
+    rows = build_import_preview(seeded, parsed["rules"], DOMAIN)
 
     assert parsed["sheets_parsed"] == ["DBH"]
     assert rows, "the exporter's own output parsed to nothing"
@@ -155,7 +155,7 @@ def test_a_new_product_added_to_the_export_is_importable(seeded, tmp_path):
     wb.save(path)
 
     parsed = parse_review_rules_excel(str(path))
-    rows = build_import_preview(seeded, parsed["rules"])
+    rows = build_import_preview(seeded, parsed["rules"], DOMAIN)
 
     new_rows = [r for r in rows if r["product_code"] == "PJ0074N600F1R3"]
     assert new_rows, "the added 型號 did not survive the round trip"
@@ -178,7 +178,7 @@ def test_a_new_product_that_already_exists_lands_on_new_param(seeded, tmp_path):
     wb.save(path)
 
     parsed = parse_review_rules_excel(str(path))
-    rows = build_import_preview(seeded, parsed["rules"])
+    rows = build_import_preview(seeded, parsed["rules"], DOMAIN)
     new_rows = [r for r in rows if r["product_code"] == "PJ0074N600F1R3"]
 
     assert new_rows
@@ -196,7 +196,7 @@ def test_the_importable_count_is_no_longer_zero(seeded, tmp_path):
     path = tmp_path / "rules-edited.xlsx"
     wb.save(path)
 
-    rows = build_import_preview(seeded, parse_review_rules_excel(str(path))["rules"])
+    rows = build_import_preview(seeded, parse_review_rules_excel(str(path))["rules"], DOMAIN)
 
     # Mirrors the router's own tally.
     importable = [r for r in rows if r["status"] in (

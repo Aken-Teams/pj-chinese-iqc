@@ -23,6 +23,11 @@ from app.models.vendor import Vendor
 from app.models.wafer import Wafer
 from app.services.rules_import_parser import build_import_preview
 
+# Products are keyed per site, so the preview has to be told which one it
+# is importing into — without it, a code in another 廠區 could resolve and
+# the rules would be written there.
+DOMAIN = "WXPJ"
+
 
 @pytest.fixture
 def db():
@@ -92,7 +97,7 @@ def test_new_product_with_no_cp_data_is_importable(db):
         _rule("PJ0074N600F1R3", "OS"),
         _rule("PJ0074N600F1R3", "IGSSF1"),
         _rule("PJ0074N600F1R3", "VTH1"),
-    ])
+    ], DOMAIN)
 
     assert [r["status"] for r in rows] == ["new_param"] * 3
     # The Excel name is the only name there is, and it must survive to confirm.
@@ -109,7 +114,7 @@ def test_matching_params_still_rank_above_the_new_param_path(db):
     rows = build_import_preview(db, [
         _rule("PJ0120N600G1", "OS"),
         _rule("PJ0120N600G1", "IGSSF1"),
-    ])
+    ], DOMAIN)
 
     assert [r["status"] for r in rows] == ["ready", "ready"]
     assert [r["param_name_matched"] for r in rows] == ["OS", "IGSSF1"]
@@ -123,7 +128,7 @@ def test_unknown_param_on_a_populated_product_stays_flagged(db):
     product = _product(db, vendor, "PJ0120N600G1")
     _give_it_cp_data(db, product, ["OS", "IGSSF1"])
 
-    rows = build_import_preview(db, [_rule("PJ0120N600G1", "ZZTOTALLYUNRELATED")])
+    rows = build_import_preview(db, [_rule("PJ0120N600G1", "ZZTOTALLYUNRELATED")], DOMAIN)
 
     assert rows[0]["status"] == "no_param_match"
 
@@ -135,7 +140,7 @@ def test_existing_rule_is_an_update_not_a_create(db):
     db.add(ReviewRule(product_id=product.id, param_name="OS", q1_lower=0.1, q1_upper=9.0))
     db.flush()
 
-    rows = build_import_preview(db, [_rule("PJ0120N600G1", "OS")])
+    rows = build_import_preview(db, [_rule("PJ0120N600G1", "OS")], DOMAIN)
 
     assert rows[0]["status"] == "update_existing"
 
@@ -144,12 +149,63 @@ def test_product_that_does_not_exist_yet_is_still_auto_create(db):
     """Unchanged behaviour, pinned so the new branch cannot shadow it."""
     _vendor(db)
 
-    rows = build_import_preview(db, [_rule("PJ9999NEW", "OS")])
+    rows = build_import_preview(db, [_rule("PJ9999NEW", "OS")], DOMAIN)
 
     assert rows[0]["status"] == "auto_create"
 
 
 def test_unknown_vendor_remains_the_only_blocked_row(db):
-    rows = build_import_preview(db, [_rule("PJ0120N600G1", "OS", vendor_code="NOSUCH")])
+    rows = build_import_preview(db, [_rule("PJ0120N600G1", "OS", vendor_code="NOSUCH")], DOMAIN)
 
     assert rows[0]["status"] == "no_vendor"
+
+
+# ---------------------------------------------------------------------------
+# the import must stay inside the site it is importing into
+# ---------------------------------------------------------------------------
+
+def test_a_product_in_another_site_is_not_resolved(db):
+    """無錫 imported PJ0074N600F1R3 under their own account and the 16 rules
+    landed on a product with no 廠區, invisible to them.
+
+    The lookup matched a product code in *any* site. import-confirm then saw a
+    product_id already resolved, wrote the rules into that row, and never ran
+    the branch that would have created 無錫's own product.
+    """
+    vendor = _vendor(db)
+    stray = _product(db, vendor, "PJ0074N600F1R3", domain=None)
+
+    rows = build_import_preview(db, [_rule("PJ0074N600F1R3", "OS")], DOMAIN)
+
+    assert rows[0]["product_id"] != stray.id
+    # Nothing in 無錫 yet, so the right answer is "create it there".
+    assert rows[0]["status"] == "auto_create"
+
+
+def test_the_same_code_in_two_sites_resolves_to_the_right_one(db):
+    """`.first()` with no ordering meant whichever row came back won. 徐州's
+    rules could be written onto 無錫's product."""
+    vendor = _vendor(db)
+    theirs = _product(db, vendor, "A050A", domain="PJXZ")
+    ours = _product(db, vendor, "A050A", domain=DOMAIN)
+    _give_it_cp_data(db, ours, ["OS"])
+
+    rows = build_import_preview(db, [_rule("A050A", "OS")], DOMAIN)
+
+    assert rows[0]["product_id"] == ours.id
+    assert rows[0]["product_id"] != theirs.id
+
+
+def test_a_model_number_in_another_site_does_not_resolve_either(db):
+    """The external_code path had the same hole."""
+    vendor = _vendor(db)
+    other = _product(db, vendor, "J001A", domain="PJXZ")
+    other.external_code = "JMT3401LJ"
+    db.flush()
+
+    rows = build_import_preview(db, [{
+        **_rule("", "OS"), "product_code": "", "external_code": "JMT3401LJ",
+    }], DOMAIN)
+
+    assert rows[0]["status"] == "no_product_id"
+    assert rows[0]["product_id"] is None

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Loader2, X, ArrowRight } from 'lucide-react'
@@ -81,7 +82,7 @@ export default function CopyToSiteButton({
         <Copy size={15} />
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
           onClick={close}
@@ -157,7 +158,8 @@ export default function CopyToSiteButton({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )
