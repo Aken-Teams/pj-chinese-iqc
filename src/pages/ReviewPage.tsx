@@ -18,10 +18,28 @@ import { useAuthStore } from '@/store/authStore'
 
 type WaferStatus = 'PASS' | 'WARN' | 'FAIL'
 
-function yieldColor(value: number | null): string {
+/**
+ * Colour a yield by the site's own PASS / WARN cut-offs.
+ *
+ * These were the literals 99 and 97, while the verdict beside them came from
+ * the site's thresholds — 90 / 80 at both plants. A wafer at 96.85% therefore
+ * printed in red next to a PASS badge, which reads as a contradiction and
+ * invites someone to distrust the verdict rather than the colour.
+ *
+ * The fallback is only for a lot whose summary has not loaded yet.
+ */
+function yieldColor(
+  value: number | null,
+  passMin?: number | null,
+  warnMin?: number | null,
+): string {
   if (value === null) return 'text-text-muted'
-  if (value >= 99) return 'text-success'
-  if (value >= 97) return 'text-warning'
+  // The fallback matches the seeded default, for the moment before a lot's
+  // summary has loaded.
+  const pass = (passMin ?? 0.9) * 100
+  const warn = (warnMin ?? 0.8) * 100
+  if (value >= pass) return 'text-success'
+  if (value >= warn) return 'text-warning'
   return 'text-error'
 }
 
@@ -31,16 +49,26 @@ function formatYield(value: number | null): string {
 
 // Matrix cell styling: a cell WITH data is bold + colored so it stands out; an
 // N/A cell (no rule for that Q level) is dimmed so it clearly recedes.
-function matrixCellClass(value: number | null): string {
+function matrixCellClass(
+  value: number | null,
+  passMin?: number | null,
+  warnMin?: number | null,
+): string {
   if (value === null) return 'text-text-muted opacity-40'
-  return `font-semibold ${yieldColor(value)}`
+  return `font-semibold ${yieldColor(value, passMin, warnMin)}`
 }
 
 function StatusBadge({ status }: { status: string }) {
+  // HOLD is what the judgement engine actually returns for a failing lot;
+  // FAIL is what the per-level compliance cards say. Both are the same news
+  // and both must read as such — HOLD used to miss this map and fall through
+  // to the muted default, so the gravest verdict was the quietest thing on
+  // screen.
   const styles: Record<string, string> = {
     PASS: 'bg-badge-pass text-success',
     WARN: 'bg-badge-warn text-warning',
     FAIL: 'bg-badge-fail text-error',
+    HOLD: 'bg-badge-fail text-error',
     'N/A': 'bg-bg-page text-text-muted',
   }
   return (
@@ -106,9 +134,15 @@ export default function ReviewPage() {
           ? undefined
           : res.items.find(l => l.id === restoredLotId)
         restoredRef.current = true
-        if (restored) {
-          setSelectedLot(restored)
-          loadResults(restored.id)
+        // Narrowing to a single lot IS picking it. 批號 and 批次 name the same
+        // thing, so asking the user to choose again from a one-item list reads
+        // as the filter having found nothing — the dropdown opens on one row
+        // they already chose, and the page below still says "select a lot".
+        const only = res.items.length === 1 ? res.items[0] : undefined
+        const pick = restored ?? only
+        if (pick) {
+          setSelectedLot(pick)
+          loadResults(pick.id)
         } else {
           setLoading(false)
         }
@@ -116,6 +150,24 @@ export default function ReviewPage() {
       .catch(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter])
+
+  function clearSelection() {
+    setSelectedLotId(null)
+    setSelectedLot(null)
+    setSummary(null)
+    setMatrix(null)
+  }
+
+  function changeFilter(next: LotFilter) {
+    const cleared = !next.vendor && !next.product && !next.lot && !next.judgement
+    const excluded = selectedLot && (
+      (next.vendor && selectedLot.vendor !== next.vendor)
+      || (next.product && selectedLot.product !== next.product)
+      || (next.lot && selectedLot.lotId !== next.lot)
+    )
+    if (cleared || excluded) clearSelection()
+    setFilter(next)
+  }
 
   // Server-side lot search: fetch from the API as the user types so the picker
   // reaches every lot, not just the initial page. Debounced inside the select.
@@ -330,7 +382,7 @@ export default function ReviewPage() {
                   <span className="flex-1 truncate">{lot.vendor} / {lot.product} / {lot.lotId}</span>
                   {lot.reviewed === false
                     ? <span className="flex-shrink-0 bg-badge-warn px-1.5 py-0.5 text-[10px] font-bold text-warning">{t('notReviewedBadge')}</span>
-                    : <span className="flex-shrink-0 text-[11px] font-bold text-success">{lot.status}</span>}
+                    : <StatusBadge status={lot.status} />}
                 </li>
               ))}
             </ul>
@@ -356,7 +408,16 @@ export default function ReviewPage() {
       )}
 
       {/* Filter down to a lot, then pick it — all on one line */}
-      <LotFilterBar value={filter} onChange={setFilter} className="mt-7">
+      {/* The lot picker is what the page below actually reads, so a filter
+          change that excludes the chosen lot has to clear it — otherwise the
+          bar says 1ACX02 while the results say 1B4G01 and the page contradicts
+          itself. "Clear filters" clears the choice with them. */}
+      <LotFilterBar
+        value={filter}
+        onChange={changeFilter}
+        selectionSet={selectedLotId !== null}
+        className="mt-7"
+      >
         <FilterField label={t('lotLabel')}>
           <LotSearchSelect
             lots={lots}
@@ -440,7 +501,7 @@ export default function ReviewPage() {
                   >
                     <td className="py-2.5 text-[13px] font-semibold text-text-primary">{wafer.waferId}</td>
                     <td className="py-2.5 text-[13px] text-text-primary">{wafer.dieCount}</td>
-                    <td className={`py-2.5 text-[13px] font-semibold ${yieldColor(wafer.bin1Yield)}`}>{wafer.bin1Yield.toFixed(2)}%</td>
+                    <td className={`py-2.5 text-[13px] font-semibold ${yieldColor(wafer.bin1Yield, summary.passMin, summary.warnMin)}`}>{wafer.bin1Yield.toFixed(2)}%</td>
                     <td className="py-2.5"><StatusBadge status={wafer.status as WaferStatus} /></td>
                     <td className="py-2.5 text-text-muted"><ChevronRight size={16} /></td>
                   </tr>
@@ -480,12 +541,12 @@ export default function ReviewPage() {
                     {matrix!.wafers.map((w) => (
                       <tr key={w.waferId} className="border-t border-border-light hover:bg-bg-page">
                         <td className="sticky left-0 z-10 whitespace-nowrap bg-bg-card px-3 py-1.5 font-semibold text-text-primary">{w.waferId}</td>
-                        <td className={`px-3 py-1.5 text-right font-semibold ${yieldColor(w.bin1Yield)}`}>{w.bin1Yield.toFixed(2)}%</td>
+                        <td className={`px-3 py-1.5 text-right font-semibold ${yieldColor(w.bin1Yield, summary.passMin, summary.warnMin)}`}>{w.bin1Yield.toFixed(2)}%</td>
                         {w.cells.map((c, i) => (
                           <Fragment key={matrix!.params[i]}>
-                            <td className={`border-l border-border-light px-2 py-1.5 text-right ${matrixCellClass(c.q1)}`}>{formatYield(c.q1)}</td>
-                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q2)}`}>{formatYield(c.q2)}</td>
-                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q3)}`}>{formatYield(c.q3)}</td>
+                            <td className={`border-l border-border-light px-2 py-1.5 text-right ${matrixCellClass(c.q1, summary.passMin, summary.warnMin)}`}>{formatYield(c.q1)}</td>
+                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q2, summary.passMin, summary.warnMin)}`}>{formatYield(c.q2)}</td>
+                            <td className={`px-2 py-1.5 text-right ${matrixCellClass(c.q3, summary.passMin, summary.warnMin)}`}>{formatYield(c.q3)}</td>
                           </Fragment>
                         ))}
                       </tr>

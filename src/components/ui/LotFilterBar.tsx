@@ -11,6 +11,12 @@ interface LotFilterBarProps {
   children?: React.ReactNode
   /** Admin-only 廠區 narrowing, passed through to the options query. */
   site?: string
+  /**
+   * Something outside these selects — the page's own picker — is set too, so
+   * 清除篩選 stays reachable even when every filter already reads 全部.
+   * Without it a lot picked by hand could be narrowed away but never undone.
+   */
+  selectionSet?: boolean
   className?: string
 }
 
@@ -27,7 +33,9 @@ const EMPTY: LotFilter = { vendor: '', product: '', lot: '', judgement: '' }
  * the previous vendor would filter the list down to nothing and read as "no
  * data" rather than "that combination does not exist".
  */
-export default function LotFilterBar({ value, onChange, children, site, className = '' }: LotFilterBarProps) {
+export default function LotFilterBar(
+  { value, onChange, children, site, selectionSet = false, className = '' }: LotFilterBarProps,
+) {
   const { t } = useTranslation('history')
   const [vendors, setVendors] = useState<string[]>([])
   const [products, setProducts] = useState<string[]>([])
@@ -50,7 +58,7 @@ export default function LotFilterBar({ value, onChange, children, site, classNam
     return () => { stale = true }
   }, [value.vendor, value.product, site])
 
-  const active = !!(value.vendor || value.product || value.lot)
+  const active = !!(value.vendor || value.product || value.lot || value.judgement || selectionSet)
 
   return (
     <div className={`flex flex-wrap items-end gap-3 ${className}`}>
