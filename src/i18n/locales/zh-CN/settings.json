@@ -443,7 +443,7 @@
     "explain": "良率 ≥ {{pass}}% 判 PASS、≥ {{warn}}% 判 WARN、低于 {{warn}}% 判 HOLD",
     "save": "保存",
     "invalid": "门槛须符合 0 < WARN ≤ PASS ≤ 100",
-    "basisNote": "判定基准为 CP 层级良率。CP 层级上下限与供应商 CP data 管控一致，因此 CP 层级良率等同 Bin 良率，两厂共用同一套逻辑。",
+    "basisNote": "判定读的是「判定基准」选的那一层良率。无锡看 CP；徐州看特规。若某一批在该层级没有规格可量，会退回 CP 层级并在判定列标示。",
     "holdBelow": "低于 {{warn}}% 判 HOLD",
     "savedOk": "已保存",
     "gatesTitle": "厂商门槛",
@@ -456,7 +456,9 @@
     "gateDuplicate": "此厂商的该等级已有门槛",
     "gateNoLimits": "此等级若未设限值，该门槛不会生效",
     "expand": "展开设置",
-    "collapse": "收合"
+    "collapse": "收合",
+    "basis": "判定基准",
+    "basisFellBack": "此批在该层级没有规格，改以 CP 判定"
   },
   "copySite": {
     "title": "复制到其他厂区",

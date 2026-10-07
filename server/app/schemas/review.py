@@ -97,7 +97,16 @@ class LotReviewSummary(BaseModel):
     gates: list[GateOutcome] = []
     passMin: float | None = None
     warnMin: float | None = None
+    # The grade the verdict was read at. Not always the one the site
+    # configured: a lot with no limits at that grade falls back to CP, and the
+    # page has to say so rather than label a CP figure as 特規.
     basis: str | None = None
+    basisFellBack: bool = False
+    # The CP-level yield, always, whatever grade the verdict was read at. It is
+    # the figure everyone knows a lot by, so a lot judged on 特規 still has to
+    # show it — without it the page would answer "how did this lot do on CP?"
+    # only by making the reader average the per-wafer column themselves.
+    cpYield: float | None = None
     # The decision a person recorded, kept apart so a re-review never
     # overwrites it.
     confirmedJudgement: str | None = None

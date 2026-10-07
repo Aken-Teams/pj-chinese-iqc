@@ -73,13 +73,64 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
   // that is not there.
   const gates = (summary.gates ?? []).filter((g) => g.value !== null && g.value !== undefined)
 
+  /**
+   * Which reading produced the verdict, and so which number belongs beside it.
+   *
+   * The site band and every vendor bar are judged separately and the worst one
+   * stands, so on 徐州's lots the verdict regularly comes from a different
+   * measurement than the headline figure: 祥瑞微 reads 100% on the site basis
+   * and is held at 57% on 特規. Printing "異常 · 100.00%" states the verdict
+   * and then the one number that does not support it — exactly the figure a
+   * reader would quote back when asking why the lot was held.
+   *
+   * The site band wins a tie because it is the primary judgement; a bar only
+   * takes the headline when it alone is the reason.
+   */
+  const RANK: Record<string, number> = { PASS: 0, WARN: 1, HOLD: 2 }
+  const siteVerdict = system
+  const decided = gates.reduce(
+    (worst, g) =>
+      RANK[g.verdict ?? 'PASS'] > RANK[worst.verdict ?? 'PASS']
+        ? { label: levelName(g.level), level: g.level,
+            value: g.value ?? null, verdict: g.verdict, gate: true }
+        : worst,
+    {
+      label: levelName(summary.basis ?? 'q1'),
+      level: summary.basis ?? 'q1',
+      value: summary.judgedYield ?? null,
+      verdict: siteVerdict,
+      gate: false,
+    },
+  )
+
+  // The bar measured at the headline's grade, whether or not it is what
+  // produced the verdict: it shares the number, so it shares the hint rather
+  // than repeating the figure in a chip.
+  const decidingGate = gates.find((g) => g.level === decided.level) ?? null
+
   return (
     <div className={`mt-5 border ${tone.border} ${tone.bg}`}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
         <Icon verdict={shown} size={20} />
         <span className={`font-heading text-[18px] font-bold ${tone.text}`}>
-          {t(`judge.${shown}`)} · {pct(summary.judgedYield)}%
+          {t(`judge.${shown}`)}
+          {' · '}
+          {/* The grade is named whenever it is not CP — whether it got there
+              as the site's own basis or as a vendor bar. 無錫 judge on CP, so
+              their bar stays a bare percentage exactly as before; 徐州 judge
+              on 特規, and an unlabelled 56.92% would read as a CP figure. */}
+          {decided.level !== 'q1' && <span className="text-[14px]">{decided.label} </span>}
+          {pct(decided.value)}%
         </span>
+
+        {/* The site judges on 特規 but this lot has none, so the figure above
+            is a CP one. Said plainly: a 特規 label over a CP number would be
+            the wrong kind of wrong. */}
+        {summary.basisFellBack && !decided.gate && (
+          <span className="bg-bg-card px-2 py-0.5 text-[11px] font-semibold text-text-secondary">
+            {t('judge.basisFellBack')}
+          </span>
+        )}
 
         <span className="flex items-center gap-1.5 text-[12px] text-text-secondary">
           {t('judge.systemSays')} <b>{system ? t(`judge.${system}`) : '—'}</b>
@@ -87,16 +138,31 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
             title={t('judge.title')}
             lines={[
               t('judge.threshold', { pass: pct(summary.passMin), warn: pct(summary.warnMin) }),
+              // The bands the headline was measured against, when a vendor bar
+              // took it. Its own chip is gone from the row — it would be the
+              // same figure twice — so the bands move here with it.
+              ...(decidingGate ? [t('judge.gateBands', {
+                level: levelName(decidingGate.level),
+                pass: pct(decidingGate.passMin),
+                warn: pct(decidingGate.warnMin),
+              })] : []),
               `— ${summary.reviewed === false ? t('judge.notReviewed') : t('judge.advisory')}`,
             ]}
           />
         </span>
 
-        {/* Which bar held the lot. The figure beside the verdict is the
-            site's own basis, so on a lot held by a vendor bar the two do not
-            match — "異常 · 100.00%" with nothing to explain it. Each bar says
-            what it read and against what. */}
-        {gates.map((g) => (
+        {/* Readings at a grade other than the headline's. Same-grade ones are
+            left out: once 徐州 judge on 特規, their 特規 vendor bar reads the
+            very same number the headline already shows, and printing
+            "異常 · 特規 56.92%   XRW 特規 56.92%" says one thing twice while
+            the figure a reader actually wants next to it — CP — is missing. */}
+        {decided.level !== 'q1' && (
+          <span className="flex items-center gap-1.5 text-[12px] text-text-secondary">
+            {levelName('q1')} {pct(summary.cpYield ?? summary.judgedYield)}%
+          </span>
+        )}
+
+        {gates.filter((g) => g.level !== decided.level).map((g) => (
           <span
             key={`${g.vendorCode}-${g.level}`}
             className={`flex items-center gap-1.5 px-2 py-0.5 text-[12px] ${

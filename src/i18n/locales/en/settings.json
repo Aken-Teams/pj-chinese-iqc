@@ -443,7 +443,7 @@
     "explain": "PASS at {{pass}}% or above, WARN at {{warn}}% or above, HOLD below {{warn}}%",
     "save": "Save",
     "invalid": "Requires 0 < WARN <= PASS <= 100",
-    "basisNote": "Judged on CP-level yield. CP-level limits are the vendor's own CP limits, so CP-level yield reproduces the bin yield — one basis serves both sites.",
+    "basisNote": "The verdict reads the yield at the grade chosen here. 無錫 judge on CP; 徐州 on 特規. A lot with no limits at that grade falls back to CP, and the verdict bar says so.",
     "holdBelow": "HOLD below {{warn}}%",
     "savedOk": "Saved",
     "gatesTitle": "Vendor bars",
@@ -456,7 +456,9 @@
     "gateDuplicate": "This vendor already has a bar at that grade",
     "gateNoLimits": "A grade with no limits configured leaves this bar inactive",
     "expand": "Edit",
-    "collapse": "Collapse"
+    "collapse": "Collapse",
+    "basis": "Judged on",
+    "basisFellBack": "No limits at that grade for this lot, so it was judged on CP"
   },
   "copySite": {
     "title": "Copy to another site",

@@ -54,6 +54,35 @@ def resolve(rule_names, measured_names) -> dict[str, str]:
     return out
 
 
+def same_measurement(name: str, candidates) -> str | None:
+    """The one candidate that names the same test as `name`, or None.
+
+    Two of 徐州's documents name one measurement two ways — the control
+    standard writes a test name, `VTH1_250uA&Bin6`, and the handling note
+    writes a datasheet heading, `VTH  @250uA`. Importing the second after the
+    first matched on the stored name, found nothing, and filed a second rule:
+    seven products ended up holding both, the test-named one answering because
+    the CP files report that name, and the heading-named one — carrying the
+    newer limits — inert. The later document had, in effect, no effect.
+
+    Family and bias are what identify a test across the two spellings. They
+    also keep apart the ones that only look alike: RDSON @2.5V and RDSON @4.5V
+    are different tests at different gate voltages and must not be merged.
+
+    One candidate or none, the same rule the rest of this module follows: two
+    that could both be it is a question only the person who wrote the sheet can
+    answer, and guessing would silently move a limit.
+    """
+    names = [c for c in candidates if c]
+    if name in names:
+        return name
+    mine = family_and_bias(name)
+    if mine is None:
+        return None
+    hits = [c for c in names if family_and_bias(c) == mine]
+    return hits[0] if len(hits) == 1 else None
+
+
 def unresolved_rules(rule_names, measured_names) -> list[str]:
     """Rules that answer for nothing — the ones genuinely not in use.
 

@@ -114,7 +114,8 @@
     "gate": "{{vendor}} {{level}} {{value}}%",
     "gateTitle": "Vendor bar",
     "gateBands": "This vendor's {{level}} bar: PASS ≥ {{pass}}%, WARN ≥ {{warn}}%",
-    "gateWorst": "The site verdict and every vendor bar are judged separately and the worst one stands. The percentage on the left is the yield on the site basis, which is not the figure a bar reads."
+    "gateWorst": "The site verdict and every vendor bar are judged separately and the worst one stands. The percentage on the left is the yield on the site basis, which is not the figure a bar reads.",
+    "basisFellBack": "No limits at that grade for this product, so judged on CP"
   },
   "map": {
     "sampled": "This file carries {{count}} probed sites rather than every die, so the map is drawn as points.",

@@ -151,6 +151,15 @@ def judge_lot(db: Session, lot: Lot, user=None,
     """
     pass_min, warn_min, basis = get_thresholds(db, lot.domain)
     value = lot_yield(db, lot, basis)
+    # A site may judge on 特規 — 徐州 do — and a product with no 特規 limits
+    # then has nothing to read. Falling back to Q1 keeps the lot judged on
+    # something rather than leaving it with no verdict at all; Q1 itself falls
+    # back to the bin yield, so this always produces a number. The lot knows
+    # which grade it was actually judged on, so the page can say so.
+    basis_used = basis
+    if value is None and basis != "q1":
+        value = lot_yield(db, lot, "q1")
+        basis_used = "q1"
     verdict = classify(value, pass_min, warn_min)
 
     # Then every extra bar this lot's vendor is held to. A gate whose grade has
@@ -173,7 +182,7 @@ def judge_lot(db: Session, lot: Lot, user=None,
         rule_version=current_version(db, lot.domain),
         pass_min=pass_min,
         warn_min=warn_min,
-        basis=basis,
+        basis=basis_used,
         note=note,
     ))
     return verdict, value

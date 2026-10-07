@@ -34,7 +34,9 @@ from app.services.rules_import_parser import (
     build_import_preview, fuzzy_match_param, get_product_param_names,
     match_datasheet_heading,
     parse_review_rules_excel)
-from app.services.param_resolve import unresolved_rules, was_tested
+from app.services.param_resolve import (
+    same_measurement, unresolved_rules, was_tested,
+)
 from app.services.rules_export import build_rules_workbook, current_version
 from app.services import audit
 
@@ -662,6 +664,26 @@ def import_confirm(
             )
             if existing is not None:
                 existing.param_name = item.param_name
+
+        # The same test under the other document's spelling. Checked after the
+        # exact and heading lookups and before giving up, so a later sheet
+        # corrects the limits already on file instead of filing a second rule
+        # beside them. The stored name is left alone: it is the one the CP
+        # files report, and renaming it would move the match rather than the
+        # value.
+        if existing is None:
+            twin = same_measurement(
+                item.param_name,
+                [r[0] for r in db.query(ReviewRule.param_name)
+                 .filter(ReviewRule.product_id == product_id).all()],
+            )
+            if twin is not None and twin != item.param_name:
+                existing = (
+                    db.query(ReviewRule)
+                    .filter(ReviewRule.product_id == product_id,
+                            ReviewRule.param_name == twin)
+                    .first()
+                )
 
         if existing is None and item.rename_from:
             # The same limit under a name the CP files never report. Renaming

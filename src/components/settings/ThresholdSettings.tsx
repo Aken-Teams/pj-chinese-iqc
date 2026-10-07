@@ -105,6 +105,7 @@ export default function ThresholdSettings({ open, onClose }: {
     const was = original.current[key(r)]
     if (!was) return true   // a bar just added and not yet saved
     return was.passMin !== r.passMin || was.warnMin !== r.warnMin
+      || was.basis !== r.basis
   }
 
   const edit = (r: ReviewThreshold, field: 'passMin' | 'warnMin', pct: string) => {
@@ -112,6 +113,12 @@ export default function ThresholdSettings({ open, onClose }: {
     if (Number.isNaN(v)) return
     setRows((prev) => (prev ?? []).map((x) =>
       key(x) === key(r) ? { ...x, [field]: v / 100 } : x))
+  }
+
+  /** The grade this site judges on — stored as-is, not divided by 100. */
+  const setBasis = (r: ReviewThreshold, basis: string) => {
+    setRows((prev) => (prev ?? []).map((x) =>
+      key(x) === key(r) ? { ...x, basis } : x))
   }
 
   const save = async (r: ReviewThreshold) => {
@@ -190,6 +197,22 @@ export default function ThresholdSettings({ open, onClose }: {
           <span className="text-[13px] font-semibold text-text-primary">
             {r.domain ? siteLabel(r.domain) : t('thresholds.allSites')}
           </span>
+
+          {/* Which grade the verdict reads. The column was always there and
+              always "q1"; 徐州 accept on 特規, so leaving it fixed meant their
+              lots were judged on CP and 特規 could only ever be an extra bar
+              bolted on top. */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] text-text-secondary">{t('thresholds.basis')}</span>
+            <Select
+              size="field"
+              className="w-[84px]"
+              ariaLabel={t('thresholds.basis')}
+              options={LEVELS.map((lv) => ({ value: lv.value, label: lv.label }))}
+              value={r.basis ?? 'q1'}
+              onChange={(v) => setBasis(r, v)}
+            />
+          </div>
 
           <Field
             label={t('thresholds.passMin')}

@@ -265,10 +265,18 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
     # bar would be blank on a page that is already showing a verdict per wafer.
     # Work it out live from whatever yields exist — the same call the review
     # would make — without writing it, so nothing is claimed as reviewed.
+    # The grade actually readable for this lot. 徐州 judge on 特規, and a
+    # product with no 特規 limits has nothing there to read, so the verdict
+    # falls back to CP — the same fallback judge_lot makes. Worked out here too
+    # so the bar can name the grade its figure really came from.
+    basis_used = basis
+    if basis != "q1" and lot_yield(db, lot, basis) is None:
+        basis_used = "q1"
+
     judgement = lot.judgement
     judged_yield = float(lot.judged_yield) if lot.judged_yield is not None else None
     if judgement is None:
-        judged_yield = lot_yield(db, lot, basis)
+        judged_yield = lot_yield(db, lot, basis_used)
         judgement = classify(judged_yield, pass_min, warn_min)
 
     # Every extra bar this lot's vendor is held to, with the yield each one
@@ -310,7 +318,9 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         gates=gate_rows,
         passMin=pass_min,
         warnMin=warn_min,
-        basis=basis,
+        basis=basis_used,
+        basisFellBack=(basis_used != basis),
+        cpYield=lot_yield(db, lot, "q1"),
         confirmedJudgement=lot.confirmed_judgement,
         confirmedBy=confirmed_by,
         confirmedAt=lot.confirmed_at.isoformat() if lot.confirmed_at else None,
@@ -502,6 +512,10 @@ def update_threshold(
     vendor_id = _vendor_id_for(db, req.vendorCode)
     if req.level is not None and req.level not in ("q1", "q2", "q3"):
         raise HTTPException(400, "level must be one of q1, q2, q3")
+    # Which grade this site judges on. 無錫 read CP; 徐州 asked for 特規,
+    # which is the grade they actually accept on.
+    if req.basis not in ("q1", "q2", "q3", "bin1"):
+        raise HTTPException(400, "basis must be one of q1, q2, q3, bin1")
     if req.vendorCode and req.level is None:
         raise HTTPException(
             400, "A per-vendor bar must say which grade it applies to (level)")

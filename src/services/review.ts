@@ -53,7 +53,12 @@ export interface LotReviewSummary {
   gates?: GateOutcome[]
   passMin?: number | null
   warnMin?: number | null
+  /** The grade the figure beside the verdict was read at. */
   basis?: string | null
+  /** True when the site's chosen grade had nothing to read for this lot. */
+  basisFellBack?: boolean
+  /** The CP-level yield, whatever grade the verdict was read at. */
+  cpYield?: number | null
   /** What a person decided. Separate, so a re-review never overwrites it. */
   confirmedJudgement?: string | null
   confirmedBy?: string | null
