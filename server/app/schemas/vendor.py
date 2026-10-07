@@ -85,6 +85,9 @@ class VendorFormatCreate(_LayoutExtras):
     upper_limit_row: int
     electrical_start_col: int
     bin_col: int
+    pass_rule: str | None = None
+    pass_col: int | None = None
+    pass_value: str | None = None
     # Optional since the survey: only two of six real formats carry a per-row
     # wafer id column. Required when wafer_id_source is "column".
     wafer_id_col: int | None = None
@@ -111,6 +114,9 @@ class VendorFormatUpdate(_LayoutExtras):
     electrical_start_col: int | None = None
     wafer_id_col: int | None = None
     bin_col: int | None = None
+    pass_rule: str | None = None
+    pass_col: int | None = None
+    pass_value: str | None = None
     x_coord_col: int | None = None
     y_coord_col: int | None = None
     product_id_col: int | None = None
@@ -130,6 +136,9 @@ class VendorFormatResponse(_LayoutExtras):
     electrical_start_col: int
     wafer_id_col: int | None
     bin_col: int
+    pass_rule: str | None = None
+    pass_col: int | None = None
+    pass_value: str | None = None
     x_coord_col: int | None
     y_coord_col: int | None
     product_id_col: int | None

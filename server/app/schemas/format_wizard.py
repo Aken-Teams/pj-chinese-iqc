@@ -59,6 +59,14 @@ class TemplateDraft(_LayoutExtras):
     electrical_start_col: int | None = None
     wafer_id_col: int | None = None
     bin_col: int | None = None
+    # How a pass is recognised when bin 1 is not how. Absent from this schema
+    # until now, which meant the wizard could show the setting, the detector
+    # could propose it and the parser could honour it — while both the dry run
+    # and the save quietly dropped it on the way in, so 捷苯微's template kept
+    # coming back with a yield of 0%.
+    pass_rule: str | None = None
+    pass_col: int | None = None
+    pass_value: str | None = None
     x_coord_col: int | None = None
     y_coord_col: int | None = None
     product_id_col: int | None = None

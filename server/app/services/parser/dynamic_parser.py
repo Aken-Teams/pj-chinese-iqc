@@ -12,7 +12,7 @@ import os
 import re
 
 from .base import BaseParser, ParseResult, ParsedWafer, ParsedDie, ParsedCpSpec
-from .grid import Grid, open_grid, parse_cell_ref
+from .grid import Grid, open_grid, parse_cell_ref, split_sheet_ref
 from .measure import to_float
 from .testdate import parse_test_date
 
@@ -32,6 +32,9 @@ class DynamicParser(BaseParser):
                  upper_limit_row: int | None = None,
                  *,
                  electrical_start_col: int, wafer_id_col: int | None = None,
+                 pass_rule: str | None = None,
+                 pass_col: int | None = None,
+                 pass_value: str | None = None,
                  bin_col: int = 1,
                  x_coord_col: int | None = None, y_coord_col: int | None = None,
                  product_id_col: int | None = None, lot_id_col: int | None = None,
@@ -64,6 +67,11 @@ class DynamicParser(BaseParser):
         self.ELECTRICAL_START_COL = electrical_start_col
         self.WAFER_ID_COL = wafer_id_col
         self.BIN_COL = bin_col
+        # How this tester says a die passed. Null means bin 1, which is what
+        # every vendor but 徐州's three newest uses.
+        self.PASS_RULE = (pass_rule or "bin1").lower()
+        self.PASS_COL = pass_col
+        self.PASS_VALUE = (pass_value or "").strip()
         self.X_COORD_COL = x_coord_col
         self.Y_COORD_COL = y_coord_col
         self.PRODUCT_ID_COL = product_id_col
@@ -71,6 +79,9 @@ class DynamicParser(BaseParser):
         self.FIXED_DIE_COUNT = fixed_die_count
         self.PRODUCT_ID_CELL = parse_cell_ref(product_id_cell)
         self.LOT_ID_CELL = parse_cell_ref(lot_id_cell)
+        # A cell may name the sheet it lives on: "Summary information!A8".
+        self.PRODUCT_ID_SHEET = split_sheet_ref(product_id_cell)[0]
+        self.LOT_ID_SHEET = split_sheet_ref(lot_id_cell)[0]
 
         self.WAFER_ID_SOURCE = (wafer_id_source or "column").strip().lower()
         if self.WAFER_ID_SOURCE not in WAFER_ID_SOURCES:
@@ -110,6 +121,9 @@ class DynamicParser(BaseParser):
             upper_limit_row=fmt.upper_limit_row,
             electrical_start_col=fmt.electrical_start_col,
             wafer_id_col=fmt.wafer_id_col,
+            pass_rule=getattr(fmt, "pass_rule", None),
+            pass_col=getattr(fmt, "pass_col", None),
+            pass_value=getattr(fmt, "pass_value", None),
             bin_col=fmt.bin_col,
             x_coord_col=fmt.x_coord_col,
             y_coord_col=fmt.y_coord_col,
@@ -229,10 +243,25 @@ class DynamicParser(BaseParser):
             raw = os.path.splitext(os.path.basename(filepath))[0]
         return self._apply_pattern(raw)
 
+    def _other_sheet(self, filepath: str | None, sheet: str) -> "Grid | None":
+        """The same workbook, read on another sheet. Cached for one parse."""
+        if not filepath:
+            return None
+        cache = getattr(self, "_sheet_cache", None)
+        if cache is None:
+            cache = self._sheet_cache = {}
+        if sheet not in cache:
+            try:
+                cache[sheet] = open_grid(filepath, sheet_selector=sheet)
+            except Exception:
+                cache[sheet] = None
+        return cache[sheet]
+
     def _meta_value(self, grid: Grid, cell_ref, label, col,
                     pattern: str | None = None,
                     filename_pattern: str | None = None,
-                    filepath: str | None = None) -> str | None:
+                    filepath: str | None = None,
+                    cell_sheet: str | None = None) -> str | None:
         """Resolve one metadata field, most specific source first:
         fixed cell -> label anchor -> data column -> the FILE NAME.
 
@@ -259,7 +288,16 @@ class DynamicParser(BaseParser):
 
         raw = None
         if cell_ref:
-            raw = grid.cell(*cell_ref)
+            # A cell may name another sheet of the same workbook. 金氏芯 states
+            # its lot and wafer on a summary page and keeps 13,000 dies on a
+            # third; reading only the data sheet left both unknown and sent
+            # every upload into the vendor's `_default` bucket.
+            source = grid
+            if cell_sheet:
+                other = self._other_sheet(filepath, cell_sheet)
+                if other is not None:
+                    source = other
+            raw = source.cell(*cell_ref)
         if raw is None and label:
             raw = grid.label_value(label)
         if raw is None and col:
@@ -337,10 +375,11 @@ class DynamicParser(BaseParser):
         product_id = self._meta_value(
             grid, self.PRODUCT_ID_CELL, self.PRODUCT_ID_LABEL,
             self.PRODUCT_ID_COL, self.PRODUCT_ID_PATTERN,
-            self.PRODUCT_ID_FILENAME_PATTERN, filepath)
+            self.PRODUCT_ID_FILENAME_PATTERN, filepath, self.PRODUCT_ID_SHEET)
         lot_id = self._meta_value(
             grid, self.LOT_ID_CELL, self.LOT_ID_LABEL, self.LOT_ID_COL,
-            self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath)
+            self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath,
+            self.LOT_ID_SHEET)
 
         return {
             "wafersDetected": len(wafer_ids),
@@ -386,10 +425,11 @@ class DynamicParser(BaseParser):
         product_id = self._meta_value(
             grid, self.PRODUCT_ID_CELL, self.PRODUCT_ID_LABEL,
             self.PRODUCT_ID_COL, self.PRODUCT_ID_PATTERN,
-            self.PRODUCT_ID_FILENAME_PATTERN, filepath)
+            self.PRODUCT_ID_FILENAME_PATTERN, filepath, self.PRODUCT_ID_SHEET)
         lot_id = self._meta_value(
             grid, self.LOT_ID_CELL, self.LOT_ID_LABEL, self.LOT_ID_COL,
-            self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath)
+            self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath,
+            self.LOT_ID_SHEET)
 
         file_wafer = (self._file_wafer_id(grid, filepath)
                       if self.WAFER_ID_SOURCE != "column" else None)
@@ -428,6 +468,22 @@ class DynamicParser(BaseParser):
                 test_program = str(tv).strip() if tv is not None else None
 
             bin_val = grid.cell(r, self.BIN_COL) if self.BIN_COL else None
+            bin_num = to_float(bin_val)
+            bin_num = int(bin_num) if bin_num is not None else 0
+
+            # Normalised here, once, rather than taught to every place that
+            # reads a bin. The system means "this die is good" by bin 1, and
+            # review, yield, SPC and the wafer map all read it that way; a
+            # second notion of passing would have to reach all of them.
+            if self.PASS_RULE != "bin1" and self.PASS_COL:
+                raw = grid.cell(r, self.PASS_COL)
+                text = "" if raw is None else str(raw).strip()
+                want = self.PASS_VALUE.lower()
+                passed = (text.lower().startswith(want) if self.PASS_RULE == "prefix"
+                          else text.lower() == want)
+                # A failing die keeps the vendor's own code, so what it failed
+                # for is still on record; only "good" is made to agree.
+                bin_num = 1 if passed else (bin_num if bin_num != 1 else 0)
             x_val = grid.cell(r, self.X_COORD_COL) if self.X_COORD_COL else None
             y_val = grid.cell(r, self.Y_COORD_COL) if self.Y_COORD_COL else None
 
@@ -436,7 +492,7 @@ class DynamicParser(BaseParser):
 
             wafers_dict.setdefault(wid, []).append(ParsedDie(
                 site_no=None,
-                bin=int(to_float(bin_val)) if to_float(bin_val) is not None else 0,
+                bin=bin_num,
                 x_coord=int(to_float(x_val)) if to_float(x_val) is not None else None,
                 y_coord=int(to_float(y_val)) if to_float(y_val) is not None else None,
                 electrical=electrical,

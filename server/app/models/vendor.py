@@ -51,6 +51,14 @@ class VendorFormat(Base):
     # Nullable since the 2026-08 site survey: of six real vendor formats only two
     # carry a per-row wafer id column. See `wafer_id_source` below.
     wafer_id_col = Column(Integer, nullable=True)
+    # How this tester says a die passed, when it does not say "bin 1":
+    # null/"bin1" (the default everyone else uses), "prefix" (a column whose
+    # value starts with pass_value), or "equals" (a column equal to it). The
+    # parser normalises a passing die to bin 1 so nothing downstream needs to
+    # know. See migration 026.
+    pass_rule = Column(String(10))
+    pass_col = Column(Integer)
+    pass_value = Column(String(40))
     bin_col = Column(Integer, nullable=False)
     x_coord_col = Column(Integer)
     y_coord_col = Column(Integer)
@@ -59,8 +67,9 @@ class VendorFormat(Base):
     fixed_die_count = Column(Integer, nullable=True)
     # Read product/lot from a fixed metadata cell instead of data rows.
     # Format: "row,col" (1-indexed), e.g. "2,2" = row 2 col B.
-    product_id_cell = Column(String(20), nullable=True)
-    lot_id_cell = Column(String(20), nullable=True)
+    # 120, not 20: a reference may name its own sheet, "Summary information!A5".
+    product_id_cell = Column(String(120), nullable=True)
+    lot_id_cell = Column(String(120), nullable=True)
 
     # --- Where the wafer id comes from -------------------------------------
     # Real CP files disagree wildly, so the source is explicit rather than
@@ -74,7 +83,7 @@ class VendorFormat(Base):
     #               files whose contents carry no wafer id at all)
     #   single   -> whole file is one wafer, id supplied by the user
     wafer_id_source = Column(String(20), nullable=False, server_default="column")
-    wafer_id_cell = Column(String(20), nullable=True)      # "row,col"
+    wafer_id_cell = Column(String(120), nullable=True)     # "row,col" or "B4"
     wafer_id_label = Column(String(100), nullable=True)    # label text to anchor on
     wafer_id_pattern = Column(String(200), nullable=True)  # regex, group 1 = id
 
@@ -85,7 +94,7 @@ class VendorFormat(Base):
     # Where the file stamps its test date. Same three ways as the ids above,
     # because every fab puts it somewhere different.
     test_date_label = Column(String(100), nullable=True)
-    test_date_cell = Column(String(20), nullable=True)
+    test_date_cell = Column(String(120), nullable=True)
     test_date_col = Column(Integer, nullable=True)
     # Regexes refining the extracted metadata, same convention as
     # wafer_id_pattern (group 1 wins). 世界先进 writes its LOT ID as

@@ -418,7 +418,20 @@
     "site": "Site",
     "downloadSample": "Download sample",
     "versionTip": "Current version — see the history for per-version diffs",
-    "downloadFailed": "Download failed"
+    "downloadFailed": "Download failed",
+    "rolePassRule": "Pass rule (prefix / equals; blank = bin 1)",
+    "rolePassCol": "Pass column",
+    "rolePassValue": "Pass value",
+    "passTitle": "How a pass is recognised",
+    "passCol": "Column",
+    "passValue": "Passing value",
+    "willReadNothing": "nothing — check the cell or the extraction pattern",
+    "pass_bin1": "bin equals 1",
+    "pass_prefix": "a column starts with",
+    "pass_equals": "a column equals",
+    "passHint_bin1": "A die in bin 1 is a good one. Nearly every file works this way; leave it alone.",
+    "passHint_prefix": "A value in the named column starting with this counts as a pass — the P in P001, F002.",
+    "passHint_equals": "A value in the named column equal to this counts as a pass — True, PASS."
   },
   "thresholds": {
     "title": "Thresholds",

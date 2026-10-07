@@ -296,8 +296,12 @@ function FormatRow({
   const advancedNumFields: { key: keyof FormatDraft; labelKey: string }[] = [
     { key: 'id_header_row', labelKey: 'wizard.roleIdHeaderRow' },
     { key: 'unit_row', labelKey: 'wizard.roleUnitRow' },
+    // Only 捷芯微 needs these: its bins are tester codes with no 1 among them.
+    { key: 'pass_col', labelKey: 'wizard.rolePassCol' },
   ]
   const advancedTextFields: { key: keyof FormatDraft; labelKey: string }[] = [
+    { key: 'pass_rule', labelKey: 'wizard.rolePassRule' },
+    { key: 'pass_value', labelKey: 'wizard.rolePassValue' },
     { key: 'wafer_id_cell', labelKey: 'wizard.cellAddress' },
     { key: 'wafer_id_label', labelKey: 'wizard.labelText' },
     { key: 'wafer_id_pattern', labelKey: 'wizard.pattern' },

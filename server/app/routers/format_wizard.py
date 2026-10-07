@@ -107,6 +107,11 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "wafer_id_col": v("wafer_id_col"),
         "wafer_id_label": v("wafer_id_label"),
         "bin_col": v("bin_col"),
+        # Only set when the file carries no bin 1 at all; otherwise absent, and
+        # the parser keeps counting bin 1 as it always has.
+        "pass_rule": v("pass_rule"),
+        "pass_col": v("pass_col"),
+        "pass_value": v("pass_value"),
         "x_coord_col": v("x_coord_col"),
         "y_coord_col": v("y_coord_col"),
         "product_id_cell": v("product_id_cell"),
@@ -317,6 +322,8 @@ def dry_run(req: DryRunRequest, user: User = Depends(get_current_user)):
     kwargs["lower_limit_row"] = draft.get("lower_limit_row") or 1
     kwargs["upper_limit_row"] = draft.get("upper_limit_row") or 1
     kwargs["bin_col"] = draft.get("bin_col") or 1
+    for k in ("pass_rule", "pass_col", "pass_value"):
+        kwargs[k] = draft.get(k)
 
     try:
         parser = DynamicParser(vendor_code=req.vendor_code, **kwargs)
@@ -461,6 +468,18 @@ def save_template(req: SaveTemplateRequest,
     absent = [label for key, label in required.items() if not layout.get(key)]
     if absent:
         raise HTTPException(400, "尚未設定：%s" % "、".join(absent))
+
+    # The pass rule is not required — bin 1 is what almost every file means, and
+    # demanding these three would block every vendor but 捷苯微 from saving at
+    # all. They are only required together: a rule naming no column, or a column
+    # with no value to compare, would be stored as a rule that cannot be applied
+    # and would silently take the yield to zero.
+    if layout.get("pass_rule"):
+        pair = {"pass_col": "通過判定欄", "pass_value": "通過判定值"}
+        gap = [label for key, label in pair.items() if not layout.get(key)]
+        if gap:
+            raise HTTPException(
+                400, "選了通過判定方式就必須填：%s" % "、".join(gap))
     if layout.get("wafer_id_source") == "column" and not layout.get("wafer_id_col"):
         raise HTTPException(400, "片號來源為「欄位」時必須指定片號欄")
 

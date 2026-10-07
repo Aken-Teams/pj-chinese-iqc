@@ -251,3 +251,94 @@ class TestXuzhousThreeNewVendors:
         # JSX keeps its dies on a third sheet; the first one is a summary.
         jsx = self._detect('../data/徐州/JSX.xls', sheet='DUT_DATA')
         assert jsx['data_start_row'] == 6 and jsx['header_row'] == 1
+
+
+class TestPassIsNotAlwaysBinOne:
+    """捷芯微's bins are tester codes — 2049, 2305, 258 — with no 1 among them.
+
+    Counted the usual way the file yields 0% and every lot is held, while its
+    own header says 820 of 888. The pass/fail is the P / F prefix on the serial
+    column. The parser normalises a passing die to bin 1 rather than teaching a
+    second notion of "good" to review, yield, SPC and the wafer map in turn.
+    """
+
+    def _parse(self, **kw):
+        from app.services.parser.dynamic_parser import DynamicParser
+        base = dict(header_row=17, data_start_row=28, lower_limit_row=21,
+                    upper_limit_row=22, electrical_start_col=4, bin_col=2,
+                    wafer_id_source='single')
+        base.update(kw)
+        return DynamicParser(vendor_code='T', **base).parse('../data/徐州/JXW.xls')
+
+    def test_without_a_rule_the_file_reads_as_zero(self):
+        w = self._parse().wafers[0]
+        assert w.gross_die == 888 and w.bin1_count == 0
+
+    def test_the_prefix_rule_reproduces_the_file_s_own_yield(self):
+        w = self._parse(pass_rule='prefix', pass_col=1, pass_value='P').wafers[0]
+        # The header says Pass 820, Fail 68, Yield 92.342%.
+        assert w.gross_die == 888 and w.bin1_count == 820
+
+    def test_a_failing_die_keeps_the_vendor_s_own_code(self):
+        """What it failed for is still on record; only "good" is made to agree."""
+        dies = self._parse(pass_rule='prefix', pass_col=1, pass_value='P').wafers[0].dies
+        fails = {d.bin for d in dies if d.bin != 1}
+        assert fails and fails <= {258, 2049, 2305, 2561}
+
+
+class TestPassRuleIsOnlyProposedWhenNeeded:
+    def _detect(self, path, sheet=None):
+        from app.services.parser.ai_layout import detect_layout_full
+        from app.services.parser.grid import open_grid
+        det, _ = detect_layout_full(open_grid(path, sheet_selector=sheet),
+                                    use_ai=False, verify=False)
+        return {k: (c.value if c else None) for k, c in det.fields.items()}
+
+    def test_it_is_proposed_for_the_file_that_needs_it(self):
+        f = self._detect('../data/徐州/JXW.xls')
+        assert (f['pass_rule'], f['pass_col'], f['pass_value']) == ('prefix', 1, 'P')
+
+    def test_a_file_with_real_bin_ones_is_left_alone(self):
+        """Every existing vendor uses bin 1 and must keep using it; a Result
+        column elsewhere in the sheet is not a reason to start reading that."""
+        for path, sheet in (('../data/徐州/JJW.xlsx', None),
+                            ('../data/徐州/XRW.xlsx', None),
+                            ('../data/徐州/XSW.xls', None),
+                            ('../data/徐州/JSX.xls', 'DUT_DATA')):
+            assert self._detect(path, sheet)['pass_rule'] is None
+
+    def test_soft_bin_is_recognised_as_the_bin_column(self):
+        """金氏芯 keeps its bin in SOFT_BIN. Missing it, the detector took
+        SITE_NUM — which is 1 on every row, so the file would have read as a
+        flawless 100% on the strength of a column that is not a bin."""
+        assert self._detect('../data/徐州/JSX.xls', 'DUT_DATA')['bin_col'] == 5
+
+
+class TestIdentityOnAnotherSheet:
+    """金氏芯 states its lot on the summary page and keeps the dies on a third.
+
+    Reading only the data sheet left model and lot unknown, so every upload
+    landed in the vendor's `*_default` bucket — the same one 徐州's XRW already
+    shows the cost of, holding seventeen unrelated lots under one name.
+    """
+
+    def test_a_cell_may_name_its_sheet(self):
+        from app.services.parser.grid import parse_cell_ref, split_sheet_ref
+        assert split_sheet_ref('Summary information!A8') == ('Summary information', 'A8')
+        assert parse_cell_ref('Summary information!A8') == (8, 1)
+        # Unqualified refs keep working, in both spellings.
+        assert split_sheet_ref('4,2') == (None, '4,2')
+        assert parse_cell_ref('B4') == (4, 2)
+
+    def test_the_lot_is_read_across_sheets(self):
+        from app.services.parser.dynamic_parser import DynamicParser
+        r = DynamicParser(
+            vendor_code='JSX', header_row=1, data_start_row=6, lower_limit_row=3,
+            upper_limit_row=4, electrical_start_col=8, bin_col=5,
+            wafer_id_source='single', sheet_selector='DUT_DATA',
+            lot_id_cell='Summary information!A8',
+            lot_id_pattern=r'Lot Id:(.+)').parse('../data/徐州/JSX.xls')
+        assert r.lot_id == '26F2801'
+        w = r.wafers[0]
+        # SOFT_BIN is the bin column, and it does use 1 for a pass.
+        assert (w.gross_die, w.bin1_count) == (13217, 12589)

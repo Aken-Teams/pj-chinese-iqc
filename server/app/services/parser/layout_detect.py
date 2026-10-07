@@ -62,7 +62,13 @@ NOT_A_HEADER_HINTS = _rx(r"^bias", r"limitunit", r"^unit", r"^testnumber",
 PARAM_HEADER_HINTS = _rx(r"itemname", r"parametername", r"^parameter$", r"^item$",
                          r"測項", r"测项", r"參數名", r"参数名")
 WAFER_HINTS = _rx(r"wafer", r"wfr", r"^slice$", r"片號", r"片号", r"晶圓", r"晶圆")
-BIN_HINTS = _rx(r"^bin", r"bincode", r"^hbin$", r"^sbin$", r"分箱", r"分選", r"分选")
+# "soft bin" and "hard bin" are what a tester calls the two it keeps, and
+# neither starts with "bin": 金氏芯's SOFT_BIN was missed and the detector took
+# SITE_NUM instead, which happens to be 1 everywhere — a 100% yield on the
+# strength of a column that is not a bin at all.
+BIN_HINTS = _rx(r"^bin", r"bincode", r"^hbin$", r"^sbin$",
+                r"soft_?bin", r"hard_?bin", r"bin_?no", r"_bin$",
+                r"分箱", r"分選", r"分选")
 X_HINTS = _rx(r"^x$", r"^xcord$", r"^xcoord$", r"xaxis", r"^xpos$", r"x座標", r"x坐标")
 Y_HINTS = _rx(r"^y$", r"^ycord$", r"^ycoord$", r"yaxis", r"^ypos$", r"y座標", r"y坐标")
 LOT_HINTS = _rx(r"^lotid$", r"lotname", r"lotnumber", r"^lot$", r"批號", r"批号")
@@ -426,6 +432,59 @@ def _looks_placeholder(grid: Grid, col: int, data_start: int,
     return seen > 0
 
 
+PASS_HINTS = _rx(r"^pass", r"passfg", r"pass/?fail", r"^p/?f$", r"^result$",
+                 r"判定", r"結果", r"结果")
+
+# What a tester writes to mean "this one is good".
+_PASS_WORDS = ("true", "pass", "p", "ok", "good", "1")
+
+
+def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
+                     bin_col: Optional[int], max_col: int) -> Optional[dict]:
+    """How this file says a die passed, when bin 1 is not how.
+
+    Only proposed when bin 1 is genuinely absent: every vendor that does use it
+    should keep using it, and a file that happens to carry a Result column as
+    well is not a reason to start reading that instead.
+    """
+    sample_to = min(grid.n_rows, data_start + 400)
+    if bin_col:
+        for r in range(data_start, sample_to):
+            if parse_measure(grid.cell(r, bin_col)).value == 1:
+                return None   # bin 1 exists; nothing to explain
+
+    # A labelled pass/fail column, read by its own values.
+    for hrow in header_rows:
+        for c in range(1, max_col + 1):
+            v = grid.cell(hrow, c)
+            if not _is_text(v) or not PASS_HINTS.search(_norm(v)):
+                continue
+            vals = [str(grid.cell(r, c)).strip()
+                    for r in range(data_start, min(sample_to, data_start + 200))
+                    if grid.cell(r, c) not in (None, "")]
+            distinct = {x.lower() for x in vals}
+            if not 0 < len(distinct) <= 4:
+                continue
+            for word in _PASS_WORDS:
+                if word in distinct:
+                    kept = next(x for x in vals if x.lower() == word)
+                    return {"pass_rule": "equals", "pass_col": c, "pass_value": kept,
+                            "why": f'第 {c} 欄「{v}」以「{kept}」表示通過'}
+
+    # Or a serial column prefixed P / F, which is how the JUNO testers mark it.
+    for c in range(1, min(max_col, 4) + 1):
+        vals = [str(grid.cell(r, c)).strip()
+                for r in range(data_start, min(sample_to, data_start + 200))
+                if grid.cell(r, c) not in (None, "")]
+        if len(vals) < 20:
+            continue
+        heads = {x[:1].upper() for x in vals}
+        if heads == {"P", "F"}:
+            return {"pass_rule": "prefix", "pass_col": c, "pass_value": "P",
+                    "why": f"第 {c} 欄以 P / F 開頭區分通過與失敗"}
+    return None
+
+
 def _detect_id_columns(grid: Grid, data_start: int, elec_start: Optional[int],
                        labelled: dict[str, tuple[int, int, str]],
                        max_col: int) -> dict[str, Optional[Candidate]]:
@@ -602,6 +661,24 @@ def detect_layout(grid: Grid) -> LayoutDetection:
 
     header_rows = {c.value for c in (header, id_header) if c}
     det.fields.update(_detect_metadata(grid, data_start, header_rows))
+
+    # Only when bin 1 is genuinely absent, so no existing vendor changes.
+    bin_c = cols.get("bin_col")
+    # Always present, usually null — the other optional fields behave the same
+    # way, and a response whose shape depends on the answer is harder to read
+    # than one that always says what it looked for.
+    det.fields.setdefault("pass_rule", None)
+    det.fields.setdefault("pass_col", None)
+    det.fields.setdefault("pass_value", None)
+    rule = detect_pass_rule(grid, sorted(header_rows), data_start,
+                            bin_c.value if bin_c else None, max_col)
+    if rule:
+        det.fields["pass_rule"] = Candidate(rule["pass_rule"], 0.9, rule["why"])
+        det.fields["pass_col"] = Candidate(rule["pass_col"], 0.9, rule["why"])
+        det.fields["pass_value"] = Candidate(rule["pass_value"], 0.9, rule["why"])
+        det.warnings.append(
+            "這個檔案沒有 bin 1，良率改由「%s」判定。若不正確請於進階欄位修改。"
+            % rule["why"])
 
     required = ["data_start_row", "header_row", "electrical_start_col", "bin_col"]
     det.missing = [k for k in required if not det.fields.get(k)]

@@ -130,6 +130,25 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s:：#\-_.,，、]+", "", str(s)).lower()
 
 
+def split_sheet_ref(ref: str | None) -> tuple[Optional[str], Optional[str]]:
+    """Split "Summary information!A8" into ("Summary information", "A8").
+
+    A tester often states what it tested on one sheet and the dies on another:
+    金氏芯 keeps Lot Id and WAFER_ID on its summary page and 13,000 dies on a
+    third. Without this the only readings available are the ones on the sheet
+    the data happens to live on, so those files import under no model and no lot
+    at all — straight into the `*_default` bucket that 徐州's XRW one already
+    shows the cost of, holding seventeen unrelated lots.
+    """
+    if not ref:
+        return None, None
+    s = str(ref).strip()
+    if "!" not in s:
+        return None, s or None
+    sheet, _, rest = s.partition("!")
+    return (sheet.strip() or None), (rest.strip() or None)
+
+
 def parse_cell_ref(ref: str | None) -> Optional[tuple[int, int]]:
     """Parse a cell reference into (row, col), both 1-indexed.
 
@@ -138,7 +157,8 @@ def parse_cell_ref(ref: str | None) -> Optional[tuple[int, int]]:
     """
     if not ref:
         return None
-    s = str(ref).strip()
+    _sheet, rest = split_sheet_ref(ref)
+    s = (rest or "").strip()
     if not s:
         return None
     if "," in s:

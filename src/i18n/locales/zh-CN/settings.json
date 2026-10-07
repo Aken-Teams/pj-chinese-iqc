@@ -418,7 +418,20 @@
     "site": "厂区",
     "downloadSample": "下载样本文件",
     "versionTip": "当前版本，可在修改履历查看每一版差异",
-    "downloadFailed": "下载失败"
+    "downloadFailed": "下载失败",
+    "rolePassRule": "通过判定方式（prefix／equals，留空＝bin 1）",
+    "rolePassCol": "通过判定栏",
+    "rolePassValue": "通过判定值",
+    "passTitle": "通过判定",
+    "passCol": "栏位",
+    "passValue": "通过的值",
+    "willReadNothing": "读不到值，请检查单元格或提取规则",
+    "pass_bin1": "bin 等于 1",
+    "pass_prefix": "栏位开头是",
+    "pass_equals": "栏位等于",
+    "passHint_bin1": "bin 等于 1 的就是好品。绝大多数文件都是这样，不用改。",
+    "passHint_prefix": "指定栏位的值以某个字开头就算通过，例如 P001、F002 的 P。",
+    "passHint_equals": "指定栏位的值等于某个字就算通过，例如 True、PASS。"
   },
   "thresholds": {
     "title": "判定门槛",

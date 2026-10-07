@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.config import settings  # noqa: E402
-from app.dependencies import get_current_user  # noqa: E402
+from app.dependencies import get_current_user, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import User  # noqa: E402
 
@@ -173,3 +173,108 @@ class TestJjwRoundTrip:
         assert out["ok"]
         assert out["productId"] == "JI30050A"
         assert out["lotId"] == "PD03414"
+
+
+class TestSaveDoesNotDemandAPassRule:
+    """捷苯微 needs a pass rule; nobody else does.
+
+    Listing the three pass fields as required blocked every other vendor from
+    saving at all — JSX, whose SOFT_BIN genuinely holds bin 1, came back
+    "尚未設定：通過判定方式、通過判定欄、通過判定值" on a template that was
+    otherwise complete and parsing correctly.
+
+    The database is replaced with one that refuses to be used: validation runs
+    before the endpoint touches it, so a draft that gets as far as a query is a
+    draft that passed. Running these against the real session wrote six junk
+    templates under 捷苯微 before this was noticed.
+    """
+
+    BASE = {"header_row": 1, "data_start_row": 6,
+            "electrical_start_col": 8, "bin_col": 5,
+            "wafer_id_source": "single"}
+
+    class _Refused(Exception):
+        pass
+
+    @pytest.fixture
+    def nodb(self, client):
+        def _db():
+            class Sealed:
+                def __getattr__(self, name):
+                    raise TestSaveDoesNotDemandAPassRule._Refused(name)
+            yield Sealed()
+        app.dependency_overrides[get_db] = _db
+        yield client
+        app.dependency_overrides.pop(get_db, None)
+
+    def _blocked_on(self, nodb, **extra):
+        """The validation message, or None when the draft got past validation."""
+        try:
+            r = nodb.post("/api/format-wizard/save", json={
+                "vendor_id": 1, "template": {**self.BASE, **extra}})
+        except self._Refused:
+            return None          # reached the database, so nothing was missing
+        if r.status_code != 400:
+            return None
+        detail = r.json().get("detail", "")
+        return detail if "判定" in detail else None
+
+    def test_bin_1_template_is_not_blocked(self, nodb):
+        assert self._blocked_on(nodb) is None
+
+    def test_a_rule_without_its_column_is_refused(self, nodb):
+        msg = self._blocked_on(nodb, pass_rule="prefix", pass_value="P")
+        assert msg and "通過判定欄" in msg
+
+    def test_a_rule_without_its_value_is_refused(self, nodb):
+        msg = self._blocked_on(nodb, pass_rule="prefix", pass_col=1)
+        assert msg and "通過判定值" in msg
+
+    def test_a_complete_rule_is_accepted(self, nodb):
+        assert self._blocked_on(
+            nodb, pass_rule="prefix", pass_col=1, pass_value="P") is None
+
+
+class TestThePassRuleSurvivesTheRoundTrip:
+    """A setting the wizard shows but the schema drops is worse than no setting.
+
+    pass_rule / pass_col / pass_value existed on the model, the detector and the
+    parser, but not on TemplateDraft — so the dry run and the save both read
+    them as None, and 捷苯微's template reported a yield of 0% however it was
+    filled in.
+    """
+
+    def test_the_draft_schema_carries_them(self):
+        from app.schemas.format_wizard import TemplateDraft
+        d = TemplateDraft(pass_rule="prefix", pass_col=1, pass_value="P")
+        assert (d.pass_rule, d.pass_col, d.pass_value) == ("prefix", 1, "P")
+
+    def test_the_dry_run_applies_them(self, client):
+        path = _find("捷苯微") or JJW_FILE
+        if not path or not os.path.exists(path):
+            pytest.skip("捷苯微 sample not available")
+        body = _upload(client, path).json()
+        tpl = {**body["template"], "pass_rule": "prefix",
+               "pass_col": 1, "pass_value": "P"}
+        out = client.post("/api/format-wizard/dry-run", json={
+            "file_token": body["fileToken"], "template": tpl}).json()
+        assert out["ok"], out.get("error")
+
+
+class TestASheetQualifiedCellFits:
+    """"Summary information!A5" is 22 characters; the column held 20.
+
+    The wizard showed the value read correctly, the dry run parsed it, and then
+    the save came back 500 — so every sign said the setting was right and the
+    system was broken. Checked here because the ceiling is invisible until a
+    sheet name pushes past it.
+    """
+
+    CELLS = ("product_id_cell", "lot_id_cell", "wafer_id_cell", "test_date_cell")
+
+    def test_every_cell_column_holds_a_sheet_name(self):
+        from app.models.vendor import VendorFormat
+        # 31 is Excel's limit on a sheet name, plus "!" and a generous ref.
+        for name in self.CELLS:
+            length = getattr(VendorFormat, name).type.length
+            assert length >= 31 + 1 + 20, f"{name} is only {length}"

@@ -418,7 +418,20 @@
     "site": "廠區",
     "downloadSample": "下載樣本檔",
     "versionTip": "目前版本，可在修改履歷檢視每一版差異",
-    "downloadFailed": "下載失敗"
+    "downloadFailed": "下載失敗",
+    "rolePassRule": "通過判定方式（prefix／equals，留空＝bin 1）",
+    "rolePassCol": "通過判定欄",
+    "rolePassValue": "通過判定值",
+    "passTitle": "通過判定",
+    "passCol": "欄位",
+    "passValue": "通過的值",
+    "willReadNothing": "讀不到值，請檢查儲存格或擷取規則",
+    "pass_bin1": "bin 等於 1",
+    "pass_prefix": "欄位開頭是",
+    "pass_equals": "欄位等於",
+    "passHint_bin1": "bin 等於 1 的就是好品。絕大多數檔案都是這樣，不用改。",
+    "passHint_prefix": "指定欄位的值以某個字開頭就算通過，例如 P001、F002 的 P。",
+    "passHint_equals": "指定欄位的值等於某個字就算通過，例如 True、PASS。"
   },
   "thresholds": {
     "title": "判定門檻",

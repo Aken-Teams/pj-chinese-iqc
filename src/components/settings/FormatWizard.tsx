@@ -93,9 +93,21 @@ function colName(n: number): string {
   return s
 }
 
+/** "Summary information!A8" -> ["Summary information", "A8"]. Mirrors
+ *  split_sheet_ref() in the parser, so what this panel previews is read the
+ *  same way the import will read it. */
+function splitSheetRef(ref: unknown): [string | null, string | null] {
+  if (typeof ref !== 'string' || !ref.trim()) return [null, null]
+  const raw = ref.trim()
+  if (!raw.includes('!')) return [null, raw]
+  const at = raw.indexOf('!')
+  return [raw.slice(0, at).trim() || null, raw.slice(at + 1).trim() || null]
+}
+
 function parseCellRef(ref: unknown): [number, number] | null {
   if (typeof ref !== 'string' || !ref.trim()) return null
-  const s = ref.trim()
+  const s = splitSheetRef(ref)[1] ?? ''
+  if (!s) return null
   if (s.includes(',')) {
     const [r, c] = s.split(',').map((x) => Number(x.trim()))
     return Number.isFinite(r) && Number.isFinite(c) ? [r, c] : null
@@ -698,7 +710,15 @@ export default function FormatWizard({
           <WaferSourceEditor draft={draft} grid={grid} fileName={detected.fileName}
                              onChange={setField} t={t} />
 
-          <MetaEditor draft={draft} grid={grid} onChange={setField}
+          {/* Only when the file has no bin 1. Every other vendor counts bin 1
+              and has nothing to decide here, so showing the block to them would
+              be inviting a change where none is wanted. Shown next to the wafer
+              source because that is the other thing a yield depends on, and
+              because this is where the detector said it. */}
+          <PassRuleEditor draft={draft} onChange={setField} t={t} />
+
+          <MetaEditor draft={draft} grid={grid} fileToken={detected.fileToken}
+                      onChange={setField}
                       onAskFilename={askFilename} filenameOptions={filenameOptions}
                       onPickFilename={(o) => { setField(o.fields as Draft); setFilenameOptions(null) }}
                       t={t} />
@@ -1140,30 +1160,72 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
 
 /** Product and lot: show what is currently configured, in words, and offer the
  *  file-name route when the sheet does not carry the value. */
-function MetaEditor({ draft, grid, onChange, onAskFilename, filenameOptions,
+function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameOptions,
                      onPickFilename, t }: {
   draft: Draft
   grid: GridPreview | null
+  /** Needed to read a cell that lives on another sheet of the same workbook. */
+  fileToken: string | null
   onChange: (patch: Draft) => void
   onAskFilename: (role: 'product' | 'lot') => void
   filenameOptions: { role: 'product' | 'lot'; options: InferOption[] } | null
   onPickFilename: (o: InferOption) => void
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
+  // A reference can name the sheet it lives on — "Summary information!A8" —
+  // and that will not be the sheet on screen, so the loaded grid cannot answer
+  // for it. Those sheets are fetched and kept, because repeating the reference
+  // back is no confirmation that the reference was right: the only answer to
+  // "did I fill this in correctly" is the value it reads.
+  const [sheets, setSheets] = useState<Record<string, GridPreview | null>>({})
+  const wanted = (['product_id', 'lot_id'] as const)
+    .map((k) => splitSheetRef(draft[`${k}_cell` as keyof VendorFormat])[0])
+    .filter((x): x is string => !!x)
+  const wantedKey = wanted.join('|')
+  useEffect(() => {
+    if (!fileToken) return
+    const missing = wanted.filter((n) => !(n in sheets))
+    if (!missing.length) return
+    let stale = false
+    void Promise.all(missing.map((n) => previewSample(fileToken, n)
+      .then((g) => [n, g] as const)
+      .catch(() => [n, null] as const)))
+      .then((pairs) => {
+        if (!stale) setSheets((prev) => ({ ...prev, ...Object.fromEntries(pairs) }))
+      })
+    return () => { stale = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileToken, wantedKey])
+
   const describe = (prefix: 'product_id' | 'lot_id') => {
     const cell = draft[`${prefix}_cell` as keyof VendorFormat] as string | null
     const col = draft[`${prefix}_col` as keyof VendorFormat] as number | null
     const label = draft[`${prefix}_label` as keyof VendorFormat] as string | null
     const fromName = draft[`${prefix}_filename_pattern` as keyof VendorFormat] as string | null
     if (fromName) return t('wizard.fromFileName')
-    if (cell) {
-      const rc = parseCellRef(cell)
-      const v = rc && grid ? grid.rows[rc[0] - 1]?.[rc[1] - 1] : null
-      return `${cell}${v ? ` → ${v}` : ''}`
-    }
+    if (cell) return cell
     if (label) return `「${label}」`
     if (col) return t('wizard.perRowValue', { col: colName(Number(col)) })
     return ''
+  }
+
+  /** The value this setting actually pulls out of the file, pattern applied. */
+  const resolve = (prefix: 'product_id' | 'lot_id'): string => {
+    const cell = draft[`${prefix}_cell` as keyof VendorFormat] as string | null
+    if (!cell) return ''
+    const sheet = splitSheetRef(cell)[0]
+    const source = sheet ? sheets[sheet] : grid
+    const rc = parseCellRef(cell)
+    const raw = rc && source ? source.rows[rc[0] - 1]?.[rc[1] - 1] : null
+    if (raw === null || raw === undefined || String(raw).trim() === '') return ''
+    const pat = draft[`${prefix}_pattern` as keyof VendorFormat] as string | null
+    if (!pat) return String(raw)
+    try {
+      const m = new RegExp(pat).exec(String(raw))
+      return m ? (m[1] ?? m[0]) : ''
+    } catch {
+      return String(raw)
+    }
   }
 
   const bothSet = !!describe('product_id') && !!describe('lot_id')
@@ -1186,6 +1248,20 @@ function MetaEditor({ draft, grid, onChange, onAskFilename, filenameOptions,
                 {desc || t('wizard.unset')}
               </span>
             </div>
+            {!!(draft[`${prefix}_cell` as keyof VendorFormat]) && (
+              <div className="flex items-center gap-2 pl-[18px]">
+                <span className="text-[11px] text-text-muted shrink-0">
+                  {t('wizard.willRead')}
+                </span>
+                {resolve(prefix)
+                  ? <span className="font-mono text-[12.5px] text-text-primary truncate">
+                      {resolve(prefix)}
+                    </span>
+                  : <span className="text-[11.5px] text-amber-500">
+                      {t('wizard.willReadNothing')}
+                    </span>}
+              </div>
+            )}
             <div className="flex gap-1.5">
               <button onClick={() => onAskFilename(role)}
                       className="text-[11.5px] px-2 py-1 border border-border-light
@@ -1535,5 +1611,66 @@ function Stat({ label, value }: { label: string; value: string | number }) {
       <span className="text-text-muted">{label}</span>
       <b className="text-text-primary">{value}</b>
     </span>
+  )
+}
+
+/** How this tester says a die passed, when it does not say "bin 1".
+ *
+ *  捷芯微's bins are tester codes — 2049, 2305, 258 — and counting bin 1 gives
+ *  the file a yield of 0% against its own header's 92.34%. The pass is the P/F
+ *  prefix on the serial column. Buried in the advanced fields this was a
+ *  setting nobody would find; it belongs beside the wafer source, since between
+ *  them they decide every yield the file will ever produce.
+ *
+ *  Always on screen, including when bin 1 applies and there is nothing to
+ *  change. Rendering it only once a rule had been detected meant that on a file
+ *  where bin 1 exists but means something else there was no way in at all —
+ *  and worse, that someone who went looking for the setting found an empty
+ *  space, with no way to tell whether it was missing or simply not needed.
+ *
+ *  Same shape as the wafer source above it: the choices as buttons, one line
+ *  saying what the chosen one does, then only the fields that choice needs.
+ */
+const PASS_MODES = ['bin1', 'prefix', 'equals'] as const
+
+function PassRuleEditor({ draft, onChange, t }: {
+  draft: Draft
+  onChange: (patch: Draft) => void
+  t: (k: string, o?: Record<string, unknown>) => string
+}) {
+  const mode = ((draft.pass_rule as string) || 'bin1') as typeof PASS_MODES[number]
+  return (
+    <Section title={t('wizard.passTitle')}>
+      <div className="flex flex-wrap gap-1.5">
+        {PASS_MODES.map((m) => (
+          <button key={m}
+                  onClick={() => onChange({
+                    pass_rule: m === 'bin1' ? null : m,
+                    // Back to bin 1 means the column and value no longer apply;
+                    // left behind they would be stored as a rule not in force.
+                    ...(m === 'bin1' ? { pass_col: null, pass_value: null } : {}),
+                  } as Draft)}
+                  className={`px-2.5 py-1.5 text-[12px] border transition-colors ${
+                    mode === m ? 'border-accent bg-accent/10 text-accent'
+                      : 'border-border-light text-text-secondary hover:border-accent'}`}>
+            {t(`wizard.pass_${m}`)}
+          </button>
+        ))}
+      </div>
+      <p className="text-[12px] text-text-secondary bg-bg-page border border-border-light
+                    px-2.5 py-1.5 leading-relaxed">
+        {t(`wizard.passHint_${mode}`)}
+      </p>
+      {mode !== 'bin1' && (
+        <TextField label={t('wizard.passCol')} placeholder="A"
+                   value={draft.pass_col ? colName(Number(draft.pass_col)) : ''}
+                   onChange={(v) => onChange({ pass_col: colIndex(v) } as Draft)} />
+      )}
+      {mode !== 'bin1' && (
+        <TextField label={t('wizard.passValue')} placeholder="P"
+                   value={(draft.pass_value as string) ?? ''}
+                   onChange={(v) => onChange({ pass_value: v || null } as Draft)} />
+      )}
+    </Section>
   )
 }

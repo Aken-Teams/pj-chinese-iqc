@@ -48,6 +48,11 @@ export interface VendorFormat {
   /** Null unless wafer_id_source is 'column'. */
   wafer_id_col: number | null
   bin_col: number
+  /** How this tester says a die passed, when it does not say "bin 1":
+   *  null (the default) | 'prefix' | 'equals'. */
+  pass_rule?: string | null
+  pass_col?: number | null
+  pass_value?: string | null
   x_coord_col: number | null
   y_coord_col: number | null
   product_id_col: number | null
