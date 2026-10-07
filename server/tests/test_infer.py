@@ -444,6 +444,22 @@ class TestAGradingLadderIsOneMeasurement:
         With the ladder counted as parameters both of these were 0.00%."""
         assert self._q1('../data/徐州/XSW.xls', self.XSW) > 99.0
         assert self._q1('../data/徐州/JXW.xls', self.JXW) > 90.0
+        # A rung that holds no value at all is not a parameter either: it
+        # would carry band edges with nothing measured against them.
+        r = self._parse('../data/徐州/XSW.xls', **self.XSW)
+        measured = {p for d in r.wafers[0].dies
+                    for p, v in d.electrical.items() if v is not None}
+        assert {s.param_name for s in r.cp_specs} - measured <= {
+            '15 SAME', '16 SAME', '17 SAME', '18 SAME', '19 SOT_SOT'}
+
+    def test_a_sparsely_filled_rung_is_still_a_rung(self):
+        """芯世微's ICBO ladder puts a value only in the band a part lands in,
+        so "14 SAME" holds 135 of 1,059 rows and two of the first 300. Sampling
+        the head of the wafer left it behind, and because a die with no reading
+        cannot be shown to pass, that one column took the combined CP yield to
+        12.75% on a wafer whose own header reads 99.4334%."""
+        names = self._parse('../data/徐州/XSW.xls', **self.XSW).param_names
+        assert '13 SAME' not in names and '14 SAME' not in names
 
     def test_a_real_repeated_measurement_is_kept(self):
         """芯世微 measures ICBO three times at different biases. Those differ

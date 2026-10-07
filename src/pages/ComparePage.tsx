@@ -36,9 +36,22 @@ export default function ComparePage() {
     getHistory({ ...filter, pageSize: 50 })
       .then(res => {
         setLots(res.items)
+        // Narrowing to a single lot IS picking it. 批號 and 批次 name the same
+        // thing, so asking the user to choose again from a one-item list reads
+        // as the filter having found nothing — the dropdown opens on one row
+        // they already chose, and the page below still says "select a lot".
+        // 審核 has always done this; these two pages did not, which is why
+        // picking a 型號 there left 批次 empty.
+        const only = res.items.length === 1 ? res.items[0] : undefined
+        if (only && only.id !== selectedLotId) {
+          setSelectedLotId(only.id)
+          setSelectedLot(only)
+          setResult(null)
+        }
         setLoading(false)
       })
       .catch(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter])
 
   const handleCompare = async () => {
@@ -52,6 +65,15 @@ export default function ComparePage() {
     } finally {
       setComparing(false)
     }
+  }
+
+  /** Drop the lot and anything computed from it, so clearing the filters
+   *  leaves the page in the state it opens in rather than showing a
+   *  comparison for a lot the pickers above no longer name. */
+  const clearSelection = () => {
+    setSelectedLotId(null)
+    setSelectedLot(null)
+    setResult(null)
   }
 
   const handleExportCsv = () => {
@@ -123,7 +145,13 @@ export default function ComparePage() {
       />
 
       {/* Selector Row — filters and the pickers they narrow, on one line */}
-      <LotFilterBar value={filter} onChange={setFilter} className="mt-7">
+      <LotFilterBar
+        value={filter}
+        onChange={setFilter}
+        selected={selectedLot}
+        onClearSelection={clearSelection}
+        className="mt-7"
+      >
         <FilterField label={t('lot')} className="flex-1 min-w-[260px]">
           {loading ? (
             <div className="h-[38px] flex items-center">

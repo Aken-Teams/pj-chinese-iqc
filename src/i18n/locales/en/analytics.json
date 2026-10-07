@@ -34,5 +34,6 @@
   "spcChartTitle": "SPC Control Chart — {{param}}",
   "distributionTitle": "Distribution — {{param}}",
   "lotLabel": "Lot",
-  "param": "Parameter"
+  "param": "Parameter",
+  "spcNeedsTwoWafers": "This lot holds one wafer. A control chart plots one point per wafer and needs at least two before it has a centre line and limits. For a single wafer, read the distribution on the right."
 }

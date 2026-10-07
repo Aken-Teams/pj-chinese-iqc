@@ -15,6 +15,8 @@ export interface SpcResponse {
   lcl: number
   sigma2Upper: number
   sigma2Lower: number
+  /** Wafers in scope. An X-bar chart needs at least two. */
+  waferCount?: number
 }
 
 export interface DistributionResponse {

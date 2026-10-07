@@ -12,11 +12,15 @@ interface LotFilterBarProps {
   /** Admin-only 廠區 narrowing, passed through to the options query. */
   site?: string
   /**
-   * Something outside these selects — the page's own picker — is set too, so
-   * 清除篩選 stays reachable even when every filter already reads 全部.
-   * Without it a lot picked by hand could be narrowed away but never undone.
+   * The lot the page has picked. Given it, the bar keeps 清除篩選 reachable
+   * even when every filter reads 全部 — otherwise a lot picked by hand could
+   * be narrowed away with no way back — and drops the selection itself when a
+   * filter excludes it. That rule lived in 審核 alone, so 規格比較 and 分析
+   * had no 清除篩選 at all; it belongs here, where every page gets it.
    */
-  selectionSet?: boolean
+  selected?: { vendor?: string; product?: string; lotId?: string } | null
+  /** Called when the bar decides the picked lot no longer applies. */
+  onClearSelection?: () => void
   className?: string
 }
 
@@ -34,7 +38,8 @@ const EMPTY: LotFilter = { vendor: '', product: '', lot: '', judgement: '' }
  * data" rather than "that combination does not exist".
  */
 export default function LotFilterBar(
-  { value, onChange, children, site, selectionSet = false, className = '' }: LotFilterBarProps,
+  { value, onChange, children, site, selected = null, onClearSelection,
+    className = '' }: LotFilterBarProps,
 ) {
   const { t } = useTranslation('history')
   const [vendors, setVendors] = useState<string[]>([])
@@ -58,7 +63,21 @@ export default function LotFilterBar(
     return () => { stale = true }
   }, [value.vendor, value.product, site])
 
-  const active = !!(value.vendor || value.product || value.lot || value.judgement || selectionSet)
+  const active = !!(value.vendor || value.product || value.lot
+                    || value.judgement || selected)
+
+  /** Narrowing past the picked lot drops it, rather than leaving the page
+   *  showing a lot the filters above it say is not in the list. */
+  const change = (next: LotFilter) => {
+    const cleared = !next.vendor && !next.product && !next.lot && !next.judgement
+    const excluded = selected && (
+      (next.vendor && selected.vendor !== next.vendor)
+      || (next.product && selected.product !== next.product)
+      || (next.lot && selected.lotId !== next.lot)
+    )
+    if (cleared || excluded) onClearSelection?.()
+    onChange(next)
+  }
 
   return (
     <div className={`flex flex-wrap items-end gap-3 ${className}`}>
@@ -66,7 +85,7 @@ export default function LotFilterBar(
         <SearchSelect
           items={vendors}
           value={value.vendor}
-          onChange={(vendor) => onChange({ ...value, vendor, product: '', lot: '' })}
+          onChange={(vendor) => change({ ...value, vendor, product: '', lot: '' })}
           placeholder={t('filter.allVendors')}
           className="w-[132px]"
         />
@@ -75,7 +94,7 @@ export default function LotFilterBar(
         <SearchSelect
           items={products}
           value={value.product}
-          onChange={(product) => onChange({ ...value, product, lot: '' })}
+          onChange={(product) => change({ ...value, product, lot: '' })}
           placeholder={t('filter.allProducts')}
           className="w-[170px]"
         />
@@ -84,7 +103,7 @@ export default function LotFilterBar(
         <SearchSelect
           items={lots}
           value={value.lot}
-          onChange={(lot) => onChange({ ...value, lot })}
+          onChange={(lot) => change({ ...value, lot })}
           placeholder={t('filter.allLots')}
           className="w-[200px]"
         />
@@ -96,7 +115,7 @@ export default function LotFilterBar(
             value={value.judgement ? t(`filter.verdict.${value.judgement}`) : ''}
             onChange={(label) => {
               const hit = judgements.find((j) => t(`filter.verdict.${j}`) === label)
-              onChange({ ...value, judgement: hit ?? '' })
+              change({ ...value, judgement: hit ?? '' })
             }}
             placeholder={t('filter.allJudgements')}
             className="w-[124px]"
@@ -107,7 +126,7 @@ export default function LotFilterBar(
       {active && (
         <button
           type="button"
-          onClick={() => onChange(EMPTY)}
+          onClick={() => change(EMPTY)}
           className="mb-[1px] flex items-center gap-1 px-2 py-2 text-[12px] text-text-muted hover:text-accent"
         >
           <X size={13} />

@@ -187,8 +187,15 @@ class DynamicParser(BaseParser):
 
     # How many data rows to compare when looking for duplicated columns, and
     # how many of them must carry a value in both columns before calling it.
-    _DUP_SAMPLE = 300
-    _DUP_MIN_OVERLAP = 20
+    #
+    # The whole wafer, not a sample: a band only holds a value for the parts
+    # that land in it, and 芯世微's "14 SAME" had two of its 135 values inside
+    # the first 300 rows. Three agreements are enough to call it — two columns
+    # of real measurements do not agree to the last digit on every row they
+    # share, and the parent still has to vary, so two constant columns are not
+    # merged on the strength of being constant.
+    _DUP_SAMPLE = 5000
+    _DUP_MIN_OVERLAP = 3
 
     def _drop_graded_copies(self, grid: Grid, cols: list[int],
                             names: list[str]) -> tuple[list[int], list[str]]:

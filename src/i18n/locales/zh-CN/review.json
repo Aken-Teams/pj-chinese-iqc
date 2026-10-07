@@ -141,6 +141,6 @@
     "withdrew": "已重判，「{{verdict}}」的确认已撤销，请重新确认。"
   },
   "more": "更多",
-  "noRulesHint": "此产品（{{product}}）尚未设定审核规格。良率和逐片结果照常计算，但 TMTT、特规没有规格可以比对，所以显示 N/A。",
+  "noRulesHint": "此产品（{{product}}）尚未设定厂区审核规格。CP 合规仍然会判定 —— 它比对的是 CP 文件自己印的上下限；TMTT 与特规只看厂区规格，所以显示 N/A。",
   "noRulesAction": "去设定规格"
 }

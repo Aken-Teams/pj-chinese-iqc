@@ -175,17 +175,6 @@ export default function ReviewPage() {
     setMatrix(null)
   }
 
-  function changeFilter(next: LotFilter) {
-    const cleared = !next.vendor && !next.product && !next.lot && !next.judgement
-    const excluded = selectedLot && (
-      (next.vendor && selectedLot.vendor !== next.vendor)
-      || (next.product && selectedLot.product !== next.product)
-      || (next.lot && selectedLot.lotId !== next.lot)
-    )
-    if (cleared || excluded) clearSelection()
-    setFilter(next)
-  }
-
   // Server-side lot search: fetch from the API as the user types so the picker
   // reaches every lot, not just the initial page. Debounced inside the select.
   const handleLotSearch = useCallback((query: string) => {
@@ -539,8 +528,9 @@ export default function ReviewPage() {
           itself. "Clear filters" clears the choice with them. */}
       <LotFilterBar
         value={filter}
-        onChange={changeFilter}
-        selectionSet={selectedLotId !== null}
+        onChange={setFilter}
+        selected={selectedLot}
+        onClearSelection={clearSelection}
         className="mt-7"
       >
         <FilterField label={t('lotLabel')}>

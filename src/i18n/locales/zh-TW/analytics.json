@@ -34,5 +34,6 @@
   "spcChartTitle": "SPC 管制圖 — {{param}}",
   "distributionTitle": "分佈圖 — {{param}}",
   "lotLabel": "批次",
-  "param": "參數"
+  "param": "參數",
+  "spcNeedsTwoWafers": "此批次只有 1 片晶圓。管制圖是每片一個點，至少要 2 片才有中心線和管制界限可算。單片的分佈請看右邊的分佈圖。"
 }

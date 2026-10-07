@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, get_current_user, assert_lot_visible, scope_lots_by_domain, can_see_all_domains
@@ -68,7 +68,8 @@ def get_spc_chart(product_id: int, param_name: str, site: str = "",
         lot_q = lot_q.filter(Lot.id == lot_id)
     lot_ids = [l.id for l in lot_q.all()]
     if not lot_ids:
-        return SpcResponse(param=param_name, dataPoints=[], grandMean=0, ucl=0, lcl=0, sigma2Upper=0, sigma2Lower=0)
+        return SpcResponse(param=param_name, dataPoints=[], grandMean=0, ucl=0,
+                           lcl=0, sigma2Upper=0, sigma2Lower=0, waferCount=0)
 
     wafer_ids = [w.id for w in db.query(Wafer.id).filter(Wafer.lot_id.in_(lot_ids)).all()]
 
@@ -102,6 +103,7 @@ def get_spc_chart(product_id: int, param_name: str, site: str = "",
             lcl=float(first.lcl or 0),
             sigma2Upper=float(first.sigma_2_upper or 0),
             sigma2Lower=float(first.sigma_2_lower or 0),
+            waferCount=len(wafer_ids),
         )
 
     results = (
@@ -148,6 +150,7 @@ def get_spc_chart(product_id: int, param_name: str, site: str = "",
             ))
     db.commit()
 
+    spc["waferCount"] = len(wafer_ids)
     return spc
 
 
@@ -211,22 +214,63 @@ def get_cpk(lot_id: int, db: Session = Depends(get_db), user: User = Depends(get
     return cpk_results
 
 
+# How many dies to read for the die-level charts. 金氏芯's single wafer holds
+# 13,217 of them; a few thousand describe the distribution and the correlations
+# just as well and keep the page responsive.
+_DIE_SAMPLE = 4000
+
+
+def _die_values(db: Session, lot_ids: list[int],
+                param_name: str | None = None) -> dict[int, dict[str, float]]:
+    """Per-die readings for a lot, as {die id: {parameter: value}}.
+
+    The charts used to read ReviewResult.average — one number per wafer per
+    parameter. That is the right input for an X-bar chart and the wrong input
+    for everything else: on a single-wafer lot it leaves one value, so the
+    histogram was a single bar, the standard deviation 0.0000, Cpk N/A, and
+    every off-diagonal correlation 0.00. All three read as findings about the
+    wafer when they were really saying "one number cannot have a spread".
+    徐州's three files are all single-wafer, which is how it surfaced.
+    """
+    if not lot_ids:
+        return {}
+    sql = """
+        SELECT ev.die_id, ev.param_name, ev.value
+        FROM electrical_values ev
+        JOIN die_data d ON ev.die_id = d.id
+        JOIN wafers w ON d.wafer_id = w.id
+        WHERE w.lot_id IN :lots AND ev.value IS NOT NULL
+    """
+    params: dict = {"lots": tuple(lot_ids)}
+    if param_name is not None:
+        sql += " AND ev.param_name = :p"
+        params["p"] = param_name
+    sql += " ORDER BY ev.die_id"
+    out: dict[int, dict[str, float]] = {}
+    for die_id, pname, value in db.execute(text(sql), params):
+        if die_id not in out and len(out) >= _DIE_SAMPLE:
+            continue
+        out.setdefault(die_id, {})[pname] = float(value)
+    return out
+
+
 @router.get("/distribution/{lot_id}/{param_name}", response_model=DistributionResponse)
 def get_distribution(lot_id: int, param_name: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Distribution histogram for a parameter."""
     import numpy as np
     _assert_lot(db, lot_id, user)
 
-    wafers = db.query(Wafer).filter(Wafer.lot_id == lot_id).all()
-    wafer_ids = [w.id for w in wafers]
-
-    results = (
-        db.query(ReviewResult)
-        .filter(ReviewResult.wafer_id.in_(wafer_ids), ReviewResult.param_name == param_name)
-        .all()
-    )
-
-    values = [float(r.average) for r in results if r.average is not None]
+    # Die readings, which is what a distribution of a parameter means. Wafer
+    # averages are the fallback for a lot imported before die data was kept.
+    values = [v[param_name] for v in
+              _die_values(db, [lot_id], param_name).values() if param_name in v]
+    if not values:
+        wafer_ids = [w.id for w in db.query(Wafer.id).filter(Wafer.lot_id == lot_id).all()]
+        values = [float(r.average) for r in
+                  db.query(ReviewResult)
+                  .filter(ReviewResult.wafer_id.in_(wafer_ids),
+                          ReviewResult.param_name == param_name).all()
+                  if r.average is not None]
 
     if not values:
         return DistributionResponse(param=param_name, mean=0, stdev=0, cpk=None, bins=[], counts=[])
@@ -287,17 +331,23 @@ def get_correlation(product_id: int, site: str = "",
     if not wafer_ids:
         return CorrelationResponse(params=[], matrix=[])
 
-    results = (
-        db.query(ReviewResult)
-        .filter(ReviewResult.wafer_id.in_(wafer_ids))
-        .all()
-    )
-
-    # Group by param
+    # Correlate across dies, not across wafer averages: two parameters move
+    # together die by die, and on a single-wafer lot there is only one average
+    # to correlate, which produced a matrix of 0.00 everywhere.
+    vectors = _die_values(db, lot_ids)
     param_data: dict[str, list[float]] = {}
-    for r in results:
-        if r.average is not None:
-            param_data.setdefault(r.param_name, []).append(float(r.average))
+    if vectors:
+        names = sorted({p for v in vectors.values() for p in v})
+        # Only dies measured on every parameter, so each column is the same
+        # set of dies and the pairs line up.
+        complete = [v for v in vectors.values() if len(v) == len(names)]
+        if len(complete) >= 2:
+            param_data = {n: [v[n] for v in complete] for n in names}
+    if not param_data:
+        param_data = {}
+        for r in db.query(ReviewResult).filter(ReviewResult.wafer_id.in_(wafer_ids)).all():
+            if r.average is not None:
+                param_data.setdefault(r.param_name, []).append(float(r.average))
 
     params = sorted(param_data.keys())
     if len(params) < 2:

@@ -318,9 +318,21 @@ export default function AnalyticsPage() {
     getHistory({ ...filter, pageSize: 50 })
       .then(res => {
         setLots(res.items)
+        // Narrowing to a single lot IS picking it. 批號 and 批次 name the same
+        // thing, so asking the user to choose again from a one-item list reads
+        // as the filter having found nothing — the dropdown opens on one row
+        // they already chose, and the page below still says "select a lot".
+        // 審核 has always done this; these two pages did not, which is why
+        // picking a 型號 there left 批次 empty.
+        const only = res.items.length === 1 ? res.items[0] : undefined
+        if (only && only.id !== selectedLotId) {
+          setSelectedLot(only)
+          void handleLotChange(only.id, only.productId, only.domain ?? '')
+        }
         setLoading(false)
       })
       .catch(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter])
 
   // Server-side lot search so the picker reaches every lot, not just the first page.
@@ -348,6 +360,22 @@ export default function AnalyticsPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i18n.language])
+
+  /** Drop the lot and everything read for it. The parameter select is fed by
+   *  the lot, so leaving it populated would offer parameters of a lot that is
+   *  no longer chosen. */
+  const clearSelection = () => {
+    setSelectedLotId(null)
+    setSelectedLot(null)
+    setSelectedProductId(null)
+    setSelectedSite('')
+    setParams([])
+    setSelectedParam('')
+    setSpc(null)
+    setDist(null)
+    setCorr(null)
+    setAnomalies([])
+  }
 
   const handleLotChange = async (lotId: number, productId: number, site: string) => {
     setSelectedLotId(lotId)
@@ -399,7 +427,12 @@ export default function AnalyticsPage() {
 
       {/* Every control on one line: the filters narrow the picker, and the
           picker decides which parameters the last select can offer. */}
-      <LotFilterBar value={filter} onChange={setFilter}>
+      <LotFilterBar
+        value={filter}
+        onChange={setFilter}
+        selected={selectedLot}
+        onClearSelection={clearSelection}
+      >
         <FilterField label={t('lotLabel')}>
           <LotSearchSelect
             lots={lots}
@@ -458,7 +491,9 @@ export default function AnalyticsPage() {
                 <SpcChart spc={spc} chartHeight={chartHeight} />
               ) : (
                 <div className="h-[180px] flex items-center justify-center text-text-muted text-sm">
-                  {t('noSpcData')}
+                  {(spc?.waferCount ?? 0) === 1
+                    ? t('spcNeedsTwoWafers')
+                    : t('noSpcData')}
                 </div>
               )}
             </div>

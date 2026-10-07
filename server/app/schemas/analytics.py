@@ -11,6 +11,11 @@ class SpcDataPoint(BaseModel):
 class SpcResponse(BaseModel):
     param: str
     dataPoints: list[SpcDataPoint]
+    # Wafers in scope. An X-bar chart plots one point per wafer and needs at
+    # least two to have a mean to control against, so a single-wafer lot comes
+    # back empty — which read as "no data" when the data is there and it is
+    # the chart that does not apply.
+    waferCount: int = 0
     grandMean: float
     ucl: float
     lcl: float
