@@ -719,7 +719,9 @@ function ImportPanel({
 
           <div className="border border-border-light overflow-auto max-h-[400px]">
             <table className="w-full text-left text-sm">
-              <thead className="bg-bg-page sticky top-0">
+              {/* z-20: the row controls scroll *under* the header. Without it a
+                  dropdown trigger slid over the column names on the way past. */}
+              <thead className="bg-bg-page sticky top-0 z-20">
                 <tr className="border-b-2 border-border-light">
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]" />
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]">{t('rules.importColProduct')}</th>

@@ -32,6 +32,7 @@ from app.schemas.rules import (
 )
 from app.services.rules_import_parser import (
     build_import_preview, fuzzy_match_param, get_product_param_names,
+    match_datasheet_heading,
     parse_review_rules_excel)
 from app.services.param_resolve import unresolved_rules, was_tested
 from app.services.rules_export import build_rules_workbook, current_version
@@ -121,9 +122,15 @@ def list_rules(
         names = reported.get(rule.product_id) or set()
         if not names:
             return None, None
-        hit, score = fuzzy_match_param(rule.param_name, sorted(names))
-        if not hit or score < 0.95:
-            return None, None
+        # Structural first: a heading is linked to a test by family and bias,
+        # not by spelling, and asking only the string matcher reported every
+        # leftover heading as "no matching test" when its twin was sitting
+        # right there.
+        hit = match_datasheet_heading(rule.param_name, sorted(names))
+        if not hit:
+            hit, score = fuzzy_match_param(rule.param_name, sorted(names))
+            if not hit or score < 0.95:
+                return None, None
         # The right name already carries limits: this row is the leftover.
         if hit in named.get(rule.product_id, set()):
             return hit, None
@@ -218,7 +225,11 @@ def _file_revision(db: Session, user: User, domain, action: str,
     db.add(RuleRevision(
         domain=domain, version=version, action=action,
         file_name=None, note=note, changed_by=user.id,
-        rules_before=before, rules_after=after, changes=changes,
+        rules_before=before, rules_after=after,
+        # Same coercion as the audit row: limits read back from the database
+        # are Decimal, and this column is JSON too. Missing it here made every
+        # rule deletion fail at commit.
+        changes=audit.jsonable(changes),
     ))
     return version
 
@@ -637,6 +648,21 @@ def import_confirm(
             )
             .first()
         )
+        # The person said this column means that test. If a rule is already
+        # filed under the column heading, it is the same limit — rename it.
+        # Creating a second one was how JA30070B ended up holding both
+        # "BVDSS @250uA" and "BVDS1_250uA&Bin5": one answered, one inert, and
+        # the inert one then reported as a problem the answer had just caused.
+        if existing is None and heading and heading != item.param_name:
+            existing = (
+                db.query(ReviewRule)
+                .filter(ReviewRule.product_id == product_id,
+                        ReviewRule.param_name == heading)
+                .first()
+            )
+            if existing is not None:
+                existing.param_name = item.param_name
+
         if existing is None and item.rename_from:
             # The same limit under a name the CP files never report. Renaming
             # it keeps one rule where there would otherwise be two, one of them
@@ -686,11 +712,14 @@ def import_confirm(
         changed_by=user.id,
         rules_before=rules_before,
         rules_after=rules_before + created,
-        changes=[{
+        # These come from the request, so they are already plain floats — but
+        # the column is JSON and the coercion is free, and the one place that
+        # skipped it is the one that broke.
+        changes=audit.jsonable([{
             "product": r.product_code, "param": r.param_name,
             "q1": [r.q1_lower, r.q1_upper], "q2": [r.q2_lower, r.q2_upper],
             "q3": [r.q3_lower, r.q3_upper],
-        } for r in req.rules[:500]],
+        } for r in req.rules[:500]]),
     )
     db.add(revision)
     db.flush()

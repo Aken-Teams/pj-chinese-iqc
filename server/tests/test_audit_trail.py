@@ -261,3 +261,41 @@ class TestAuditHelpers:
     def test_describe_reads_as_a_sentence(self, db):
         assert audit.describe({"q1_upper": [1.0, 99.0]}) == "q1_upper 1 → 99"
         assert audit.describe({"q1_lower": [None, 0.5]}) == "q1_lower — → 0.5"
+
+
+class TestDetailSurvivesTheJsonColumn:
+    """The audit row must not be able to take the operation down with it.
+
+    Values read back from the database are not plain Python — a DOUBLE comes
+    back as Decimal — and `json.dumps` refuses them. Deleting a rule recorded
+    its limits, so the first such delete failed at commit with "Object of type
+    Decimal is not JSON serializable" and the rule stayed.
+    """
+
+    def test_a_rule_carrying_decimal_limits_can_be_deleted(self, db):
+        product, _ = _lot(db, domain=WX)
+        rule = ReviewRule(product_id=product.id, param_name="BVDSS @250uA",
+                          q1_lower=30.0, q1_upper=None)
+        db.add(rule)
+        db.commit()
+        # Re-read so the limits come back as the database's own type.
+        rule = db.query(ReviewRule).filter(ReviewRule.id == rule.id).one()
+
+        rules_router.delete_rule(rule.id, db=db, user=_user(db, 1))
+
+        assert db.query(ReviewRule).filter(ReviewRule.id == rule.id).first() is None
+        log = db.query(AuditLog).filter(AuditLog.action == "delete_rule").one()
+        import json
+        json.dumps(log.detail)          # the column's own serialiser would too
+        assert log.detail["limits"]["q1_lower"] == 30.0
+
+    def test_every_awkward_type_is_coerced(self, db):
+        import datetime
+        import decimal
+        import json
+        from app.services.audit import jsonable as _jsonable
+        out = _jsonable({"d": decimal.Decimal("1.25"),
+                         "t": datetime.datetime(2026, 10, 7, 14, 58),
+                         "nested": [{"x": decimal.Decimal("2")}]})
+        assert json.loads(json.dumps(out)) == {
+            "d": 1.25, "t": "2026-10-07T14:58:00", "nested": [{"x": 2.0}]}

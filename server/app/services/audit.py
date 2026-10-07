@@ -12,6 +12,8 @@ renaming one here renames it in six months of history too. `entity` plus
 """
 from __future__ import annotations
 
+import datetime
+import decimal
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
@@ -29,6 +31,31 @@ FORMAT = "format"
 PRODUCT = "product"
 VENDOR = "vendor"
 ACCOUNT = "account"
+
+
+def jsonable(value: Any) -> Any:
+    """Make a detail payload safe for the JSON column.
+
+    Values read back from the database are not plain Python: a DOUBLE comes
+    back as Decimal, a DATETIME as datetime, and `json.dumps` refuses both. The
+    first delete that recorded a rule's limits therefore failed at commit with
+    "Object of type Decimal is not JSON serializable" — the audit row took the
+    operation down with it.
+
+    Converted here rather than at each call site so a new one cannot reintroduce
+    it: the whole point of a single `record` is that nobody has to remember.
+    """
+    if isinstance(value, decimal.Decimal):
+        return float(value)
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [jsonable(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
 
 
 def record(
@@ -56,7 +83,7 @@ def record(
         entity=entity,
         entity_id=None if entity_id is None else str(entity_id)[:80],
         summary=summary[:500],
-        detail=detail,
+        detail=jsonable(detail),
     )
     db.add(row)
     return row
