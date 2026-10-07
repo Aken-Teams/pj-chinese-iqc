@@ -11,6 +11,7 @@ import {
   copyVendorFormat,
   deleteVendorFormat,
   deleteVendor,
+  renameVendor,
   cannotUpload,
   type Vendor,
   type VendorFormat,
@@ -728,13 +729,24 @@ function FormatRow({
   )
 }
 
-function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
-  vendor: Vendor; siteFilter: string; onDeleted: () => void; defaultOpen?: boolean
+function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
+  vendor: Vendor
+  siteFilter: string
+  onDeleted: () => void
+  /** The vendor as the server returned it. Renaming reused onDeleted at first,
+   *  and onDeleted drops the row from the list — so the vendor vanished the
+   *  moment it was renamed and only a refresh brought it back. */
+  onRenamed: (v: Vendor) => void
+  defaultOpen?: boolean
 }) {
   const { t } = useTranslation('settings')
   // A freshly created vendor opens straight onto its (empty) template list, so
   // the next step is in front of the user rather than one click away.
   const [expanded, setExpanded] = useState(!!defaultOpen)
+  // The vendor's display name while it is being edited in place.
+  const [editingName, setEditingName] = useState<string | null>(null)
+  const [savingName, setSavingName] = useState(false)
+  const [nameError, setNameError] = useState('')
   const [formats, setFormats] = useState<VendorFormat[]>([])
   const [loaded, setLoaded] = useState(false)
   const [addingNew, setAddingNew] = useState(false)
@@ -802,6 +814,20 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
     setExpanded((v) => !v)
   }
 
+  async function saveVendorName() {
+    const name = (editingName ?? '').trim()
+    if (!name || name === vendor.name) { setEditingName(null); return }
+    setSavingName(true)
+    try {
+      onRenamed(await renameVendor(vendor.id, name))
+      setEditingName(null)
+    } catch (e) {
+      setNameError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSavingName(false)
+    }
+  }
+
   return (
     <div className="bg-bg-card border border-border-light">
       <div className="w-full flex items-center gap-3 pr-4 hover:bg-bg-page transition-colors">
@@ -811,7 +837,39 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
       >
         {expanded ? <ChevronDown size={17} className="text-text-muted" /> : <ChevronRight size={17} className="text-text-muted" />}
         <span className="font-heading text-sm font-bold uppercase tracking-[1px] text-accent">{vendor.code}</span>
-        <span className="text-base text-text-primary">{vendor.name}</span>
+        {/* The name, editable in place. 徐州's XSW / JXW / JSX came in under
+            their codes while their Chinese names were being confirmed, and
+            there was nowhere to put the answer when it arrived. The code is
+            left alone: products, templates and the sheets that arrive named
+            after it are all filed under it. */}
+        {editingName === null ? (
+          <span className="text-base text-text-primary">{vendor.name}</span>
+        ) : (
+          <span
+            className="flex items-center gap-2"
+            onClick={(e) => { e.stopPropagation(); e.preventDefault() }}
+          >
+            <input
+              autoFocus
+              value={editingName}
+              onChange={(e) => setEditingName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveVendorName()
+                if (e.key === 'Escape') setEditingName(null)
+              }}
+              className="w-[180px] border border-accent/60 bg-bg-card px-2 py-1 text-[13px]
+                         text-text-primary outline-none"
+            />
+            <button onClick={() => void saveVendorName()} disabled={savingName}
+                    className="bg-accent px-2.5 py-1 text-[11px] text-white disabled:opacity-50">
+              {t('vendors.save')}
+            </button>
+            <button onClick={() => setEditingName(null)}
+                    className="border border-border-light px-2.5 py-1 text-[11px] text-text-secondary">
+              {t('vendors.cancel')}
+            </button>
+          </span>
+        )}
         {templateSites.length > 0 && (
           <span className="flex items-center gap-1">
             {templateSites.map((d) => (
@@ -860,13 +918,28 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
           </button>
         </span>
       ) : (
-        <button onClick={() => { setConfirmDelete(true); setDeleteError(null) }}
-                title={t('vendors.deleteVendor')}
-                className="p-1.5 text-text-muted hover:text-error cursor-pointer shrink-0">
-          <Trash2 size={15} />
-        </button>
+        <span className="flex shrink-0 items-center">
+          {editingName === null && (
+            <button onClick={() => { setEditingName(vendor.name); setNameError('') }}
+                    title={t('vendors.renameVendor')}
+                    className="p-1.5 text-text-muted hover:text-accent cursor-pointer">
+              <Pencil size={14} />
+            </button>
+          )}
+          <button onClick={() => { setConfirmDelete(true); setDeleteError(null) }}
+                  title={t('vendors.deleteVendor')}
+                  className="p-1.5 text-text-muted hover:text-error cursor-pointer">
+            <Trash2 size={15} />
+          </button>
+        </span>
       )}
       </div>
+
+      {nameError && (
+        <div className="px-5 py-2 border-t border-error/30 bg-error/5 text-xs text-error">
+          {nameError}
+        </div>
+      )}
 
       {deleteError && (
         <div className="px-5 py-2 border-t border-error/30 bg-error/5 text-xs text-error">
@@ -1054,6 +1127,8 @@ export default function VendorsPage() {
             siteFilter={filterSite}
             defaultOpen={v.code === justCreated}
             onDeleted={() => setVendors((prev) => prev.filter((x) => x.id !== v.id))}
+            onRenamed={(saved) => setVendors((prev) =>
+              prev.map((x) => (x.id === saved.id ? { ...x, name: saved.name } : x)))}
           />
         ))}
 

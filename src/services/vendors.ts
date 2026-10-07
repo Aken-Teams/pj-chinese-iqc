@@ -155,6 +155,15 @@ export async function createVendor(data: { code: string; name: string }): Promis
   return apiFetch('/vendors', { method: 'POST', body: JSON.stringify(data) })
 }
 
+/** Rename a vendor. The code is the key everything is filed under and does
+ *  not change; this is the name people read. */
+export async function renameVendor(vendorId: number, name: string): Promise<Vendor> {
+  return apiFetch(`/vendors/${vendorId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  })
+}
+
 /**
  * Remove a vendor together with its site links and format templates.
  * Refused by the server while any lot exists for it — CP data is the record of

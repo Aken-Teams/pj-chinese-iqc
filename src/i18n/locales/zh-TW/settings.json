@@ -111,7 +111,10 @@
     "formatCount": "{{count}} 份模板",
     "formatCountHint": "一家廠商通常一份就夠：上傳時會把這家的每份模板都試一次，取讀得最好的。超過一份代表版面真的不同，或是有重複的。",
     "renameFormat": "重新命名",
-    "formatNamePlaceholder": "例如：原廠完整表頭版"
+    "formatNamePlaceholder": "例如：原廠完整表頭版",
+    "save": "儲存",
+    "cancel": "取消",
+    "renameVendor": "修改廠商名稱"
   },
   "rules": {
     "title": "審核規則",

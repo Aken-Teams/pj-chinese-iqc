@@ -21,7 +21,8 @@ from app.services.format_health import check_format
 from app.services.site_copy import CopyError, copy_format_to_site
 from app.schemas.vendor import (
     ProductDomainUpdate,
-    VendorCreate, VendorResponse,
+    VendorCreate,
+    VendorUpdate, VendorResponse,
     VendorFormatCreate, VendorFormatUpdate, VendorFormatResponse,
     ProductResponse,
 )
@@ -94,6 +95,46 @@ def create_vendor(req: VendorCreate, db: Session = Depends(get_db),
     db.commit()
     db.refresh(vendor)
     return VendorResponse(id=vendor.id, name=vendor.name, code=vendor.code, domains=domains)
+
+
+@router.put("/{vendor_id}", response_model=VendorResponse)
+def update_vendor(vendor_id: int, req: VendorUpdate,
+                  db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """Rename a vendor. Only a site that may see it may rename it."""
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if not vendor:
+        raise HTTPException(404, "Vendor not found")
+
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(400, "廠商名稱不能留空")
+    if len(name) > 100:
+        raise HTTPException(400, "廠商名稱過長")
+
+    # A site user may only rename a vendor their own site uses. A vendor with
+    # no site is shared, and renaming a shared one is an administrator's call.
+    domains = [d.domain for d in
+               db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor_id).all()]
+    if not can_see_all_domains(user):
+        if not user.domain or (domains and user.domain not in domains):
+            raise HTTPException(403, "只能修改本廠區的廠商")
+        if not domains:
+            raise HTTPException(403, "共用廠商請由系統管理者修改")
+
+    before = vendor.name
+    if before == name:
+        return VendorResponse(id=vendor.id, name=vendor.name,
+                              code=vendor.code, domains=domains)
+    vendor.name = name
+    audit.record(db, user, "update_vendor", audit.VENDOR, vendor.id,
+                 domain=user.domain,
+                 summary="廠商 %s 改名：%s → %s" % (vendor.code, before, name),
+                 detail={"code": vendor.code, "from": before, "to": name})
+    db.commit()
+    db.refresh(vendor)
+    return VendorResponse(id=vendor.id, name=vendor.name,
+                          code=vendor.code, domains=domains)
 
 
 @router.delete("/{vendor_id}")

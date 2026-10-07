@@ -111,7 +111,10 @@
     "formatCount": "{{count}} templates",
     "formatCountHint": "One per vendor is usually enough: an upload tries every template this vendor has and keeps whichever reads the file best. More than one means either a genuinely different layout or a duplicate.",
     "renameFormat": "Rename",
-    "formatNamePlaceholder": "e.g. full vendor header layout"
+    "formatNamePlaceholder": "e.g. full vendor header layout",
+    "save": "Save",
+    "cancel": "Cancel",
+    "renameVendor": "Rename vendor"
   },
   "rules": {
     "title": "Review Rules",

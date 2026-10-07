@@ -8,6 +8,17 @@ class VendorCreate(BaseModel):
     name: str
 
 
+class VendorUpdate(BaseModel):
+    """A vendor's display name, and nothing else.
+
+    The code is the key everything else is filed under — products, templates,
+    the sheets that arrive named after it — so it is not editable here. The
+    name is what people read, and XSW / JXW / JSX arrived with their codes
+    standing in for it while 徐州 confirmed the Chinese ones.
+    """
+    name: str
+
+
 class VendorResponse(BaseModel):
     id: int
     name: str

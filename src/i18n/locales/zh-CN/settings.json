@@ -111,7 +111,10 @@
     "formatCount": "{{count}} 份模板",
     "formatCountHint": "一家厂商通常一份就够：上传时会把这家的每份模板都试一次，取读得最好的。超过一份代表版面真的不同，或是有重复的。",
     "renameFormat": "重新命名",
-    "formatNamePlaceholder": "例如：原厂完整表头版"
+    "formatNamePlaceholder": "例如：原厂完整表头版",
+    "save": "保存",
+    "cancel": "取消",
+    "renameVendor": "修改厂商名称"
   },
   "rules": {
     "title": "审核规则",
