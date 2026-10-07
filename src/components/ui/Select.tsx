@@ -15,8 +15,11 @@ interface SelectProps {
   className?: string
   align?: 'left' | 'right'
   /** 'sm' sits inline in a dense row (a template's 廠區, say) without turning
-   *  the row into a form; 'md' is the standalone field. */
-  size?: 'sm' | 'md'
+   *  the row into a form; 'md' is the standalone field; 'field' matches the
+   *  height and type size of a text input beside it, for a form row where a
+   *  dropdown and an input sit in the same line and should look like siblings
+   *  rather than one of them having been shrunk. */
+  size?: 'sm' | 'md' | 'field'
 }
 
 /**
@@ -43,6 +46,19 @@ export default function Select({
 
   const selected = options.find((o) => o.value === value)
   const dense = size === 'sm'
+  // Padding and type size per variant. 'field' is px-2 py-1 text-[13px], the
+  // same as the number inputs it sits next to in 判定門檻.
+  const trigger = {
+    sm: 'px-1.5 py-0.5 text-[11px] font-semibold',
+    field: 'px-2 py-1 text-[13px]',
+    md: 'px-3 py-2 text-[13px]',
+  }[size]
+  const item = {
+    sm: 'px-2.5 py-1.5 text-[12px]',
+    field: 'px-2.5 py-1.5 text-[13px]',
+    md: 'px-3 py-2 text-[13px]',
+  }[size]
+  const caret = { sm: 11, field: 13, md: 14 }[size]
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -82,14 +98,14 @@ export default function Select({
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         disabled={disabled}
         className={`w-full flex items-center justify-between border bg-white text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-          dense ? 'px-1.5 py-0.5 text-[11px] font-semibold' : 'px-3 py-2 text-[13px]'
+          trigger
         } ${open ? 'border-accent' : 'border-border-light hover:border-accent/60'}`}
       >
         <span className={`truncate ${selected ? 'text-text-primary' : 'text-text-muted'}`}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
-          size={dense ? 11 : 14}
+          size={caret}
           className={`text-text-muted flex-shrink-0 ${dense ? 'ml-1' : 'ml-2'} transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
       </button>
@@ -106,7 +122,7 @@ export default function Select({
                 key={o.value}
                 onClick={() => handleSelect(o.value)}
                 className={`flex items-center justify-between gap-2 cursor-pointer ${
-                  dense ? 'px-2.5 py-1.5 text-[12px]' : 'px-3 py-2 text-[13px]'
+                  item
                 } ${
                   active ? 'bg-bg-page font-semibold text-text-primary' : 'text-text-secondary hover:bg-bg-page'
                 }`}

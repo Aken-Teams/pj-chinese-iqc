@@ -456,7 +456,8 @@
     "gateDuplicate": "This vendor already has a bar at that grade",
     "gateNoLimits": "A grade with no limits configured leaves this bar inactive",
     "expand": "Edit",
-    "collapse": "Collapse"
+    "collapse": "Collapse",
+    "gateMeans": "Means"
   },
   "copySite": {
     "title": "Copy to another site",

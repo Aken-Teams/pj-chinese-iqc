@@ -456,7 +456,8 @@
     "gateDuplicate": "此厂商的该等级已有门槛",
     "gateNoLimits": "此等级若未设限值，该门槛不会生效",
     "expand": "展开设置",
-    "collapse": "收合"
+    "collapse": "收合",
+    "gateMeans": "判定结果"
   },
   "copySite": {
     "title": "复制到其他厂区",

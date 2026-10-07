@@ -1,93 +1,219 @@
 {
   "title": "User Manual",
-  "subtitle": "IQC Wafer CP Review System — Feature Guide",
+  "subtitle": "IQC Wafer CP Review System — how each screen works",
   "upload": {
     "title": "Data Upload",
-    "subtitle": "Import CP data files from the wafer fab",
+    "subtitle": "Bring a fab's CP data into the system",
     "steps": [
-      { "label": "Select Vendor", "desc": "Choose the corresponding vendor (JJW, XRW, etc.) in the Format Configuration panel. The system uses the matching parse template — ensure the selection matches the file source." },
-      { "label": "Upload File", "desc": "Drag and drop an .xlsx file onto the upload area, or click Browse Files to select manually. The system automatically parses and displays a preview on the right." },
-      { "label": "Verify Preview", "desc": "The preview panel shows wafer count, data rows, format code, product ID, and lot ID. Confirm all information is correct before proceeding." },
-      { "label": "Confirm & Import", "desc": "Click Confirm & Import to write the data to the database. A success banner displays the lot code, wafer count, and total row count." },
-      { "label": "Batch Upload", "desc": "Click Batch Upload to upload multiple .xlsx files at once. The system processes them sequentially and shows the progress and result for each file in the queue." }
+      {
+        "label": "Choose a vendor (or leave it blank)",
+        "desc": "Left blank, the system reads the file and works out the vendor and format itself, then fills the field in. If it gets it wrong, pick the vendor by hand and the file is re-read against that vendor's template straight away."
+      },
+      {
+        "label": "Upload the file",
+        "desc": "Drag it onto the drop zone or press Browse. .xlsx, .xlsm, .xls, .csv and .txt are all accepted."
+      },
+      {
+        "label": "Check the preview",
+        "desc": "The panel on the right shows wafers, dies per wafer, data rows, the format matched, the product and the lot. Numbers that look wrong usually mean the wrong vendor; changing it re-reads the file."
+      },
+      {
+        "label": "Confirm and import",
+        "desc": "Press Confirm to write the data, and the lot code, wafer count and row count come back as a summary."
+      },
+      {
+        "label": "Batch upload",
+        "desc": "The Batch tab takes several files at once, importing them one by one and showing what each one did."
+      }
     ],
     "notes": [
-      "Only .xlsx format is supported. For old .xls files, re-save as .xlsx in Excel first.",
-      "The selected vendor must match the actual file format — a mismatch will be rejected with an error.",
-      "If the system cannot auto-detect the format, manually select a vendor and retry, or add a new format template in Settings > Vendors."
+      "Choosing a different file clears the last preview, the last message, and a vendor that was auto-detected. A vendor you picked yourself is kept, because that one is an instruction.",
+      "A lot code that already exists is merged into. A wafer id already in it is replaced wholesale rather than added alongside, so re-uploading never doubles the dies.",
+      "After a re-upload the lot returns to not-reviewed: the verdict on file was reached on data that is no longer stored, so the review has to run again.",
+      "An administrator must pick an upload site first. A lot written without one is invisible to every site user."
     ]
   },
   "review": {
     "title": "CP Review",
-    "subtitle": "View yield, electrical compliance, and AI summary per wafer",
+    "subtitle": "Yield, electrical compliance and the AI summary, wafer by wafer",
     "steps": [
-      { "label": "Select Lot", "desc": "Choose the lot to review from the dropdown at the top. The list shows vendor, product, and lot code." },
-      { "label": "Run Review", "desc": "Click Run Review. The system calculates CP-level yield for each electrical parameter on every wafer using the CP Spec limits, then saves the results." },
-      { "label": "View Summary", "desc": "The table shows BIN1 yield, CP / TMTT compliance, and PASS / WARN / FAIL status for each wafer, with quick status filters." },
-      { "label": "View Wafer Detail", "desc": "Click any wafer row to open the detail page — showing average, stdev, CP-level yield, and failure distribution per parameter, along with SPC and Cpk charts." },
-      { "label": "AI Summary Report", "desc": "The AI summary loads automatically at the bottom of the detail page. On first visit the system generates and caches the report; subsequent visits load the cached version for the current language. Switching language triggers a new AI generation automatically." },
-      { "label": "Export PDF", "desc": "Click Export PDF in the top-right corner of the detail page to export the review results and AI summary as a PDF report." }
+      {
+        "label": "Filter, then pick a lot",
+        "desc": "Vendor / product / lot / verdict narrow the lot list as you go, and narrowing to a single lot picks it. Clear filters resets both the filters and the picked lot."
+      },
+      {
+        "label": "Run the review",
+        "desc": "Press Run review. Every wafer and every parameter is compared against its limits and the result stored. Until it has run, the figure on the verdict bar is a live reading and the CP / TMTT / Q3 columns have nothing to show."
+      },
+      {
+        "label": "Read the verdict bar",
+        "desc": "The system's verdict (accept / low / abnormal) and the yield it judged on. It is advisory: a person presses Confirm to settle it, and the two are kept apart so a re-review never overwrites the human decision."
+      },
+      {
+        "label": "Read the three compliance cards",
+        "desc": "CP compliance compares against the limits the CP file prints for itself. TMTT and Q3 read only the site's own review rules and show N/A until those exist. The three have different sources and do not affect one another."
+      },
+      {
+        "label": "Per-wafer and per-parameter results",
+        "desc": "The table lists each wafer's dies, bin 1 yield and status. Below it, every wafer by every parameter, scrollable sideways, with a low yield in red so a drifting parameter is easy to spot."
+      },
+      {
+        "label": "Open one wafer",
+        "desc": "Click a wafer for its map, bin distribution, per-parameter statistics and the AI review summary."
+      },
+      {
+        "label": "Judgement history",
+        "desc": "Top right. Every run is kept with the ruleset version behind it, so it is possible to see why a lot that failed later passed."
+      }
     ],
     "notes": [
-      "CP-level compliance threshold: all wafers must have yield ≥ 95%. TMTT requires additional review rules configured in Settings > Review Rules.",
-      "Always click Run Review after uploading. Re-run if spec limits are changed to refresh results.",
-      "AI summaries are cached per language — zh-TW, zh-CN, and English are stored independently and do not overwrite each other."
+      "Thresholds live in Settings and each site sets its own; the defaults are PASS at 90% and WARN at 80%, judged on the CP-level yield.",
+      "A second review asks first, and the earlier verdict stays in the history. If the lot had been confirmed, re-reviewing withdraws that confirmation and it has to be confirmed again.",
+      "When a product has no site rules the page says so: CP compliance is still judged, TMTT and Q3 read N/A.",
+      "A file with no die coordinates has its wafer map drawn in probe order. The colours are the real bins; the positions are not positions on the wafer.",
+      "AI summaries are cached per language, so Traditional, Simplified and English never overwrite each other."
     ]
   },
   "compare": {
-    "title": "Spec Compare",
-    "subtitle": "Cross-lot electrical spec comparison",
+    "title": "Spec Comparison",
+    "subtitle": "CP readings against the packaged-part test spec",
     "steps": [
-      { "label": "Select Lot", "desc": "Choose the lot from the dropdown. The system loads all electrical parameter specs for that lot." },
-      { "label": "Select Parameters", "desc": "Check the parameters you want to compare — multiple selections are supported." },
-      { "label": "View Results", "desc": "The view shows spec limits (upper/lower), measured averages, and deviation from spec center. Out-of-spec values are highlighted in red." },
-      { "label": "Export PDF", "desc": "Click Export PDF in the top-right corner to export the comparison results as a report." }
+      {
+        "label": "Pick a lot",
+        "desc": "The same filter row as CP Review; narrowing to one lot picks it, and Clear filters starts over."
+      },
+      {
+        "label": "Choose the rule",
+        "desc": "Standard (10%) or Strict, which sets how far a reading may sit from the spec centre."
+      },
+      {
+        "label": "Compare",
+        "desc": "The table lists each parameter's CP spec, FT spec and deviation, with anything outside the allowance in red."
+      },
+      {
+        "label": "Export",
+        "desc": "The comparison or a PDF report, from the top right."
+      }
     ],
     "notes": [
-      "Spec limits come from Settings > Pkg Specs. Ensure specs have been configured for the relevant product first."
+      "The FT side comes from Settings > Test Specs. Without a packaging spec for the product there is nothing to compare against."
     ]
   },
   "history": {
     "title": "History",
-    "subtitle": "Search historical lot records and yield trends",
+    "subtitle": "Search past lots and follow the yield trend",
     "steps": [
-      { "label": "Set Filters", "desc": "Filter by vendor, product, lot code, or date range. Multiple conditions can be combined." },
-      { "label": "View Results", "desc": "The list shows matching lots with vendor, product, wafer count, yield, and review status." },
-      { "label": "View Yield Trend Chart", "desc": "A line chart below the list uses the lot ID as the X-axis and shows historical yield trends. Hover over data points to see the lot ID and yield value." },
-      { "label": "Open Review", "desc": "Click any lot row to navigate to the CP Review page for that lot." },
-      { "label": "Export PDF", "desc": "Click Export PDF to export the filtered results and trend chart as a report." }
+      {
+        "label": "Set the filters",
+        "desc": "By vendor, product, lot code or date range, in any combination."
+      },
+      {
+        "label": "Read the list",
+        "desc": "Matching lots with their vendor, product, wafer count, yield and review status."
+      },
+      {
+        "label": "Follow the trend",
+        "desc": "The line chart below plots yield by lot code; hover a point for that lot's figure."
+      },
+      {
+        "label": "Open a lot",
+        "desc": "Click a row to jump to CP Review for its full result."
+      },
+      {
+        "label": "Export",
+        "desc": "The filtered list and the trend chart, as a report."
+      }
+    ],
+    "notes": [
+      "Trends across lots belong here. CP Review and Analytics are single-lot screens, so they mean something different by the same numbers."
     ]
   },
   "analytics": {
-    "title": "Analytics & AI Anomaly Detection",
-    "subtitle": "SPC charts, distribution, correlation matrix, and AI-powered analysis",
+    "title": "Analytics & AI",
+    "subtitle": "Control chart, distribution, correlation matrix and AI detection",
     "steps": [
-      { "label": "Select Lot", "desc": "Choose a lot from the top dropdown. The system loads the electrical parameter list for that lot." },
-      { "label": "SPC Control Chart", "desc": "Select a parameter to view the X-bar control chart with UCL/LCL limits and ±2σ warning lines. Hover over data points to see Wafer ID and value — out-of-control points are highlighted in red (OOC). Results are automatically cached in the database; the same parameter loads from cache on the next visit." },
-      { "label": "Distribution Histogram", "desc": "A histogram shows the value distribution of the selected parameter across 10 bins. The chart includes a Y-axis scale; hover over a bar to see the bin range and count. Cpk is displayed above the chart if available." },
-      { "label": "Correlation Matrix", "desc": "A heatmap shows Pearson correlation coefficients (−1 to 1) between all electrical parameters. Darker colors indicate stronger correlation, helping identify common-cause parameter pairs." },
-      { "label": "AI Anomaly Detection", "desc": "The system first checks the database for cached anomalies in the current language. If none exist, it automatically calls the AI to analyze and store the results. Switching language triggers a fresh analysis if no cache exists for that language — zh-TW, zh-CN, and English are cached independently." },
-      { "label": "Mark as Resolved", "desc": "Click Mark Resolved on any anomaly to mark it as handled. It will be removed from the active anomaly list." }
+      {
+        "label": "Pick a lot and a parameter",
+        "desc": "The same filter row as CP Review. Once a lot is chosen, the parameter select lists what that lot measured."
+      },
+      {
+        "label": "SPC control chart",
+        "desc": "An X-bar chart, one point per wafer, with UCL / LCL, the two-sigma warning band, and the runs rules (seven on one side, six trending)."
+      },
+      {
+        "label": "Distribution",
+        "desc": "How the chosen parameter is spread across the dies, with its mean, standard deviation and Cpk."
+      },
+      {
+        "label": "Correlation matrix",
+        "desc": "Pearson correlation between parameters, computed die by die. The darker the cell the stronger the relationship, which is how parameters with a common cause show up."
+      },
+      {
+        "label": "AI anomaly detection",
+        "desc": "High variability, out-of-control points and yield risks, with a suggestion for each. Cached per language."
+      },
+      {
+        "label": "Mark as resolved",
+        "desc": "A handled anomaly leaves the list but the record is kept."
+      }
     ],
     "notes": [
-      "SPC caching: if the number of cached data points does not match the current wafer count, the system automatically recalculates and updates the cache.",
-      "Cpk results are cached per lot — no recomputation is needed for the same lot.",
-      "AI anomaly results are cached per language. Switching language stores results independently without overwriting other languages."
+      "The control chart plots one point per wafer, so a lot needs at least two wafers before there is a chart to draw. With one wafer the panel says so; read the distribution instead.",
+      "The distribution and the correlation matrix read the individual die values (up to 4,000 per lot), not wafer averages. Averaged, a single-wafer lot leaves one number, and one number has a standard deviation of zero.",
+      "AI detection is shown only parameters that have a limit, from the file or from the site's rules. A column with no limit on either side, a tester's own test-time column for instance, cannot be out of anything, so it is left out; it rejoins the analysis by itself the day someone writes limits for it.",
+      "Caching: SPC is checked against the wafer count, Cpk per lot, AI per language; all recompute when the data changes."
     ]
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "Vendor management, vendor scores, review rules, pkg specs, and preferences",
+    "subtitle": "Vendors and templates, thresholds, review rules, test specs, preferences",
     "steps": [
-      { "label": "General — Profile & Theme", "desc": "Displays your account information (name, employee ID, department, email) in read-only mode. Switch between Light, Dark, or System theme, and change the interface language (繁中 / 简中 / English)." },
-      { "label": "Vendor Management", "desc": "Add vendor codes and names, and configure one or more format templates per vendor (header row, data start row, electrical column start, etc.). The system uses these templates to parse Excel files during upload." },
-      { "label": "Vendor Scores", "desc": "Calculates monthly vendor performance scores (0–100). Formula: Yield × 50% + Cpk × 30% + Anomaly-free × 20%. Switch months to view historical scores. Click Recalculate to force a refresh and overwrite cached results. Top 3 vendors are shown with gold/silver/bronze icons." },
-      { "label": "Review Rules", "desc": "Set CP / TMTT / Special spec limits for each electrical parameter per product. The system uses these limits to determine compliance grades during CP Review. Changes take effect only after re-running the review." },
-      { "label": "Packaging Specs", "desc": "Set packaging test specs (upper/lower limits, unit, test condition) per product for use in the Spec Compare feature. Add manually or bulk-import via CSV." }
+      {
+        "label": "General, profile and theme",
+        "desc": "Your name, employee id, department and email (read-only), plus light / dark / system theme and the interface language."
+      },
+      {
+        "label": "Vendors: add a vendor and its templates",
+        "desc": "Add a vendor code and name, then one or more parsing templates. A template can name the sites it applies to; left blank it is shared by all of them."
+      },
+      {
+        "label": "Smart template detection",
+        "desc": "Upload a sample file and the system finds the header row, the first data row, the limit rows, the first electrical column and the bin column, marking them on the grid. Every setting shows a Reads line with the value it actually pulls out, so it can be checked before anything is saved."
+      },
+      {
+        "label": "Template: wafer source",
+        "desc": "What decides which wafer a row belongs to: a column, a fixed cell, the value beside a label, the file name, or the whole file as one wafer. Without it, yield, SPC and review have nothing to attach to."
+      },
+      {
+        "label": "Template: how a pass is recognised",
+        "desc": "Bin 1 by default, which is what nearly every vendor means. Change it only where the bin is a tester code of its own (2049, 2305) and bin 1 never appears: then pick a column starting with, or a column equal to, and name the column and the value."
+      },
+      {
+        "label": "Template: product and lot",
+        "desc": "From a cell, a label, a column or the file name, with an optional pattern to take just part of it. A cell may name another sheet, written Summary information!A8."
+      },
+      {
+        "label": "Thresholds",
+        "desc": "The PASS / WARN yield cut-offs, per site. The verdict on CP Review and the spec line on the dashboard both follow them."
+      },
+      {
+        "label": "Review rules",
+        "desc": "CP / TMTT / Q3 limits per parameter, per product. These are the site's own rules and are a different thing from the limits a CP file carries."
+      },
+      {
+        "label": "Test specs",
+        "desc": "Packaged-part test limits per product, used by Spec Comparison. Added by hand or imported."
+      },
+      {
+        "label": "Vendor scores",
+        "desc": "A monthly score out of 100: yield 50%, Cpk 30%, freedom from anomalies 20%."
+      }
     ],
     "notes": [
-      "Vendor Scores require existing lot data and Cpk results. If the page shows no data, navigate to Analytics and trigger Cpk calculation first.",
-      "After changing Review Rules, re-run the review in the CP Review page to apply the new rules."
+      "After changing a rule or a threshold, run the review again on CP Review before the new figures appear; the old verdict stays in the judgement history.",
+      "Uploading a CP file never changes a review rule. A measured parameter is matched to the rule that answers for it at the moment of judging, and the rule keeps the name you gave it.",
+      "Vendor scores need lots and Cpk results; if the page is blank, visit Analytics first to compute them.",
+      "Every add, edit and delete is written to the audit log and can be looked up on the Audit page."
     ]
   }
 }

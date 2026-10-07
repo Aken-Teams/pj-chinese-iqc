@@ -1,5 +1,6 @@
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, get_current_user, assert_lot_visible
@@ -155,6 +156,25 @@ def list_anomalies(
     ]
 
 
+def keep_judgeable(param_names, judgeable: set) -> list:
+    """The parameters anomaly detection should be shown.
+
+    A column with no limit in the CP file and no site rule cannot be out of
+    anything, so there is nothing to find — but it still has a spread, and the
+    model duly reported 芯世微's SOT_SOT (its test time: 0.63 s mean against a
+    97.32 s maximum) as "高變異性" and "失控點", suggesting a probe mark or a
+    die defect. Filtering on limits rather than on what the column looks like
+    means a parameter rejoins the analysis by itself the day someone writes
+    limits for it — no name list to maintain, no guess about what a column is.
+
+    A lot with no limits at all keeps everything: handing the model an empty
+    page and calling the silence "no anomalies" would be worse than the noise.
+    """
+    if not judgeable:
+        return list(param_names)
+    return [n for n in param_names if n in judgeable]
+
+
 @router.post("/detect-anomalies")
 def detect_anomalies(
     req: AnomalyDetectRequest,
@@ -173,9 +193,31 @@ def detect_anomalies(
 
     results = db.query(ReviewResult).filter(ReviewResult.wafer_id.in_(wafer_ids)).all()
 
+    # Every parameter with a limit, from the file or from the site's rules.
+    judgeable = {
+        r[0] for r in db.execute(text("""
+            SELECT param_name FROM cp_specs
+            WHERE lot_id = :lot
+              AND (lower_limit IS NOT NULL OR upper_limit IS NOT NULL)
+        """), {"lot": lot.id})
+    }
+    judgeable |= {
+        r[0] for r in db.execute(text("""
+            SELECT rr.param_name FROM review_rules rr
+            JOIN lots l ON l.product_id = rr.product_id
+            WHERE l.id = :lot
+              AND (rr.q1_lower IS NOT NULL OR rr.q1_upper IS NOT NULL
+                OR rr.q2_lower IS NOT NULL OR rr.q2_upper IS NOT NULL
+                OR rr.q3_lower IS NOT NULL OR rr.q3_upper IS NOT NULL)
+        """), {"lot": lot.id})
+    }
+
     # Aggregate stats per param (average across wafers)
+    shown = set(keep_judgeable({r.param_name for r in results}, judgeable))
     param_buckets: dict[str, list] = {}
     for r in results:
+        if r.param_name not in shown:
+            continue
         param_buckets.setdefault(r.param_name, []).append(r)
 
     params_stats: dict[str, dict] = {}

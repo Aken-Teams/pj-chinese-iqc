@@ -9,6 +9,7 @@ import { getVendors, type Vendor } from '@/services/vendors'
 import { siteLabel } from '@/config/sites'
 import { useLevelNames } from '@/i18n/levels'
 import InfoHint from '@/components/ui/InfoHint'
+import Select from '@/components/ui/Select'
 
 /**
  * The PASS / WARN cut-offs, one line per site.
@@ -155,10 +156,15 @@ export default function ThresholdSettings({ open, onClose }: {
       onClick={onClose}
     >
       <div
-        className="w-[min(860px,92vw)] bg-bg-card shadow-xl"
+        className="flex max-h-[calc(100vh-5rem)] w-[min(860px,92vw)] flex-col
+                   bg-bg-card shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border-light px-5 py-3.5">
+        {/* The title stays put and the rows scroll under it. Every site has a
+            row and every site may have several vendor gates, so the dialog
+            grows past the screen on a 廠區-wide account and the bottom of it
+            — including 新增廠商門檻 — was simply unreachable. */}
+        <div className="flex shrink-0 items-center justify-between border-b border-border-light px-5 py-3.5">
           <div>
             <h3 className="font-heading font-bold">{t('thresholds.title')}</h3>
             <p className="mt-0.5 text-[12px] text-text-muted">{t('thresholds.desc')}</p>
@@ -170,7 +176,7 @@ export default function ThresholdSettings({ open, onClose }: {
             <X size={18} />
           </button>
         </div>
-      <div className="flex flex-col gap-px p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-4">
       {siteRows.map((r) => (
         <div key={key(r)} className="flex flex-col">
         <div
@@ -237,50 +243,53 @@ export default function ThresholdSettings({ open, onClose }: {
             <span className="py-1 text-[12px] text-text-muted">{t('thresholds.gateNone')}</span>
           )}
 
+          {/* A column header carries the labels once instead of every row
+              repeating 廠商 / 等級 / PASS / WARN. Each gate is then one line
+              on a fixed grid, so two gates can be read down the column —
+              wrapped inline labels pushed the sentence and the delete button
+              onto a second line and the rows ran together. */}
+          {gatesFor(r.domain).length > 0 && (
+            <div className={`${GATE_COLS} border-b border-border-light/60 pb-1
+                             text-[10.5px] font-bold uppercase tracking-[0.5px]
+                             text-text-tertiary`}>
+              <span>{t('thresholds.gateVendor')}</span>
+              <span>{t('thresholds.gateLevel')}</span>
+              <span className="text-right">{t('thresholds.passMin')} %</span>
+              <span className="text-right">{t('thresholds.warnMin')} %</span>
+              <span>{t('thresholds.gateMeans')}</span>
+              <span />
+            </div>
+          )}
+
           {gatesFor(r.domain).map((g) => (
-            <div key={key(g)} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
-              <label className="flex items-center gap-1.5">
-                <span className="text-[12px] text-text-secondary">{t('thresholds.gateVendor')}</span>
-                <select
-                  value={g.vendorCode ?? ''}
-                  onChange={(e) => editGate(g, { vendorCode: e.target.value })}
-                  className="border border-border-light bg-bg-card px-2 py-1 text-[13px] outline-none focus:border-accent/60"
-                >
-                  {vendors.map((v) => (
-                    <option key={v.code} value={v.code}>{v.code} {v.name}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex items-center gap-1.5">
-                <span className="text-[12px] text-text-secondary">{t('thresholds.gateLevel')}</span>
-                <select
-                  value={g.level ?? 'q3'}
-                  onChange={(e) => editGate(g, { level: e.target.value })}
-                  className="border border-border-light bg-bg-card px-2 py-1 text-[13px] outline-none focus:border-accent/60"
-                >
-                  {LEVELS.map((lv) => (
-                    <option key={lv.value} value={lv.value}>{lv.label}</option>
-                  ))}
-                </select>
-              </label>
-
-              <Field
-                label={t('thresholds.passMin')}
-                value={g.passMin}
-                onChange={(v) => editGate(g, { passMin: Number(v) / 100 })}
+            <div key={key(g)} className={`${GATE_COLS} border-b border-border-light/40 py-1.5
+                                          last:border-0`}>
+              {/* Select, not a native <select>: the option popup of a native
+                  one is drawn by the browser and cannot be themed, so these
+                  two were the only OS-styled controls on the page. */}
+              <Select
+                size="field"
+                options={vendors.map((v) => ({
+                  value: v.code,
+                  label: v.name && v.name !== v.code ? `${v.code} ${v.name}` : v.code,
+                }))}
+                value={g.vendorCode ?? ''}
+                onChange={(v) => editGate(g, { vendorCode: v })}
               />
-              <Field
-                label={t('thresholds.warnMin')}
-                value={g.warnMin}
-                onChange={(v) => editGate(g, { warnMin: Number(v) / 100 })}
+              <Select
+                size="field"
+                options={LEVELS.map((lv) => ({ value: lv.value, label: lv.label }))}
+                value={g.level ?? 'q3'}
+                onChange={(v) => editGate(g, { level: v })}
               />
+              <Pct value={g.passMin} onChange={(v) => editGate(g, { passMin: Number(v) / 100 })} />
+              <Pct value={g.warnMin} onChange={(v) => editGate(g, { warnMin: Number(v) / 100 })} />
 
-              <span className="text-[12px] text-text-muted">
+              <span className="truncate text-[12px] text-text-muted">
                 {levelLabel(g.level)} {t('thresholds.holdBelow', { warn: (g.warnMin * 100).toFixed(1) })}
               </span>
 
-              <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center justify-end gap-1.5">
                 {saved === key(g) && (
                   <span className="flex items-center gap-1 text-[12px] text-success">
                     <Check size={13} /> {t('thresholds.savedOk')}
@@ -291,7 +300,7 @@ export default function ThresholdSettings({ open, onClose }: {
                     type="button"
                     onClick={() => save(g)}
                     disabled={saving === key(g)}
-                    className="flex items-center gap-1.5 bg-accent px-3 py-1 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
+                    className="flex items-center gap-1.5 bg-accent px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
                   >
                     {saving === key(g) && <Loader2 size={12} className="animate-spin" />}
                     {t('thresholds.save')}
@@ -331,6 +340,26 @@ export default function ThresholdSettings({ open, onClose }: {
     document.body,
   )
 }
+
+/** Vendor / level / PASS / WARN / what it means / actions.
+ *  One definition, used by both the header and every row, so the two cannot
+ *  drift apart. */
+const GATE_COLS = 'grid grid-cols-[150px_88px_84px_84px_1fr_auto] items-center gap-x-3'
+
+
+/** The percent input alone: in the grid the column header carries the label. */
+function Pct({ value, onChange }: { value: number; onChange: (pct: string) => void }) {
+  return (
+    <input
+      type="number" min={0} max={100} step={0.1}
+      value={(value * 100).toFixed(1)}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full border border-border-light bg-bg-page px-2 py-1 text-right
+                 text-[13px] tabular-nums outline-none focus:border-accent/60"
+    />
+  )
+}
+
 
 function Field({ label, value, onChange }: {
   label: string

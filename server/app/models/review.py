@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric, func, JSON, Text
+from sqlalchemy import UniqueConstraint, Column, Integer, String, DateTime, ForeignKey, Numeric, func, JSON, Text
 from sqlalchemy.orm import relationship
 
 from sqlalchemy.dialects.mysql import DOUBLE
@@ -72,6 +72,16 @@ class ReviewThreshold(Base):
     basis = Column(String(10), nullable=False, default="q1")
     updated_by = Column(Integer)
     updated_at = Column(DateTime, server_default=func.now())
+
+    # All three columns, so a site can hold its own row plus a gate per vendor
+    # and grade. Declared here as well as in the migrations because a fresh
+    # install builds the table from the model, and the two had drifted: the
+    # live table kept a unique key on `domain` alone that 021 failed to drop,
+    # and saving 徐州's 捷捷微 特規 gate came back 1062 Duplicate entry.
+    __table_args__ = (
+        UniqueConstraint("domain", "vendor_id", "level",
+                         name="uq_threshold_domain_vendor_level"),
+    )
 
 
 class RuleRevision(Base):
