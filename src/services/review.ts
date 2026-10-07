@@ -33,6 +33,8 @@ export interface LotReviewSummary {
   judgedYield?: number | null
   /** True once 執行審核 has run; until then the verdict is a live reading. */
   reviewed?: boolean
+  /** Review rules on this product. Zero means there is nothing to judge against. */
+  ruleCount?: number
   passMin?: number | null
   warnMin?: number | null
   basis?: string | null

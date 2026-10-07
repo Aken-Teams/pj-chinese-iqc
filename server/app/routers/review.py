@@ -186,6 +186,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
     has_q1_rules = False
     has_q2_rules = False
     has_q3_rules = False
+    rule_rows = []
     if product:
         rule_rows = db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
         for r in rule_rows:
@@ -289,6 +290,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         # False while the lot still needs 執行審核: the verdict above is a live
         # reading, and Q1/Q2 columns stay N/A until the review has run.
         reviewed=(lot.status == "reviewed"),
+        ruleCount=len(rule_rows),
         passMin=pass_min,
         warnMin=warn_min,
         basis=basis,

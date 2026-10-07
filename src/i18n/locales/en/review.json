@@ -138,5 +138,7 @@
     "confirm": "Re-review",
     "withdrew": "Re-judged. The \"{{verdict}}\" confirmation was withdrawn — please confirm again."
   },
-  "more": "More"
+  "more": "More",
+  "noRulesHint": "No review rules have been set for this product ({{product}}). Yields and the per-wafer results are computed as usual, but TMTT and 特規 have nothing to compare against, which is why they read N/A.",
+  "noRulesAction": "Set rules"
 }

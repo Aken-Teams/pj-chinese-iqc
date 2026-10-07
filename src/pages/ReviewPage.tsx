@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { ChevronRight, Loader2, FileText, AlertTriangle, Layers, X, Check } from 'lucide-react'
+import { ChevronRight, Loader2, FileText, AlertTriangle, Info, Layers, X, Check } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import InfoHint from '@/components/ui/InfoHint'
 import { getLotResults, getReviewMatrix, executeReview, executeBatchReview, type LotReviewSummary, type ReviewMatrix } from '@/services/review'
@@ -263,7 +263,13 @@ export default function ReviewPage() {
    */
   const askThenRun = () => {
     if (selectedLotId === null) return
-    const alreadyJudged = selectedLot?.reviewed || !!summary?.judgement
+    // Only a stored verdict is something to overwrite. `summary.judgement` is
+    // filled in for an unreviewed lot too — a live reading so the bar is not
+    // blank — so its presence says nothing about whether a judgement is on
+    // record, and reading it as one put the "this replaces the verdict"
+    // dialog in front of every first review.
+    const alreadyJudged = !!summary?.confirmedJudgement
+      || (summary?.reviewed ?? selectedLot?.reviewed ?? false)
     if (!alreadyJudged) {
       handleRunReview()
       return
@@ -557,6 +563,27 @@ export default function ReviewPage() {
         <div className="mt-4 flex items-start gap-2.5 border border-warning/40 bg-badge-warn px-4 py-3 text-[13px] text-warning">
           <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
           <span>{t('notReviewedHint')}</span>
+        </div>
+      )}
+
+      {/* No rules on this product. Said once, here, rather than left to be
+          inferred from three N/A cards — running the review and getting N/A
+          back reads as a failure when it is simply that nobody has written
+          limits for this product yet, which is the normal state for a vendor
+          still being brought in. */}
+      {summary && summary.ruleCount === 0 && (
+        <div className="mt-4 flex items-start gap-2.5 border border-border-light
+                        bg-bg-card px-4 py-3 text-[13px] text-text-secondary">
+          <Info size={16} className="mt-0.5 flex-shrink-0 text-text-muted" />
+          <span className="flex-1">
+            {t('noRulesHint', { product: summary.product || '—' })}
+          </span>
+          <button onClick={() => navigate('/settings?tab=rules')}
+                  className="flex-shrink-0 border border-border-light px-2.5 py-1
+                             text-[12px] text-text-tertiary
+                             hover:border-accent hover:text-accent">
+            {t('noRulesAction')}
+          </button>
         </div>
       )}
 

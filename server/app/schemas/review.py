@@ -68,6 +68,12 @@ class LotReviewSummary(BaseModel):
     # True once 執行審核 has run. Until then the judgement above is computed on
     # the fly and the Q columns have nothing to show.
     reviewed: bool = False
+    # How many review rules this product has. Zero is the ordinary state for a
+    # vendor still being brought in — 徐州's XSW / JXW / JSX were imported as
+    # training samples before anyone wrote limits for them — and it is why the
+    # Q columns read N/A. Said once and plainly, because three N/A cards each
+    # carrying an "if you have set rules, press…" sentence reads as a fault.
+    ruleCount: int = 0
     passMin: float | None = None
     warnMin: float | None = None
     basis: str | None = None

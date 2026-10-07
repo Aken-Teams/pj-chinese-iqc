@@ -138,5 +138,7 @@
     "confirm": "重新審核",
     "withdrew": "已重判，「{{verdict}}」的確認已撤銷，請重新確認。"
   },
-  "more": "更多"
+  "more": "更多",
+  "noRulesHint": "此產品（{{product}}）尚未設定審核規格。良率和逐片結果照常計算，但 TMTT、特規沒有規格可以比對，所以顯示 N/A。",
+  "noRulesAction": "去設定規格"
 }

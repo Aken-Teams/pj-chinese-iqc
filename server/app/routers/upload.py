@@ -330,6 +330,33 @@ def _upload_domain(user: User, site: str, err: dict) -> str | None:
     return site
 
 
+# Everything that points at a wafer, in the order the foreign keys allow.
+#
+# This was db.delete(wafer), which went wrong twice. The ORM cascade loaded
+# every die and every electrical value into the session to delete them one at a
+# time, so re-uploading 捷捷微's 13-wafer, 2,639-die file spent minutes on
+# round trips. And the cascade only covers the two relationships declared on the
+# model, so the three tables that are not — an AI summary, an anomaly, an SPC
+# point written for that wafer — left the foreign key in place and the whole
+# re-upload failed with 1451 after the user had already waited.
+_WAFER_CHILDREN = ("review_results", "spc_data_points",
+                   "ai_anomalies", "ai_review_summaries")
+
+
+def _purge_wafer(db: Session, wafer_id: int) -> None:
+    """Remove a wafer and everything recorded about it, in bulk."""
+    db.flush()      # so nothing pending is written after these deletes
+    db.execute(text("""
+        DELETE ev FROM electrical_values ev
+        JOIN die_data d ON ev.die_id = d.id
+        WHERE d.wafer_id = :w
+    """), {"w": wafer_id})
+    db.execute(text("DELETE FROM die_data WHERE wafer_id = :w"), {"w": wafer_id})
+    for table in _WAFER_CHILDREN:
+        db.execute(text("DELETE FROM %s WHERE wafer_id = :w" % table), {"w": wafer_id})
+    db.execute(text("DELETE FROM wafers WHERE id = :w"), {"w": wafer_id})
+
+
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
                     user=None, file_name: str | None = None) -> dict:
     """Persist parsed CP data to DB, return import summary.
@@ -446,16 +473,20 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
 
     # Re-uploading a file already in the lot must not double its dies, so a
     # wafer id already present is replaced rather than added alongside.
+    # _purge_wafer does the replacing; see its note for why not db.delete().
     existing_wafers = {
         w.wafer_id: w for w in db.query(Wafer).filter(Wafer.lot_id == lot.id).all()
     }
     added_wafers = 0
 
+    replaced_wafers = 0
     for pw in result.wafers:
         prior = existing_wafers.get(pw.wafer_id)
         if prior is not None:
-            db.delete(prior)
-            db.flush()
+            prior_id = prior.id
+            db.expunge(prior)        # the ORM must not try to delete it again
+            _purge_wafer(db, prior_id)
+            replaced_wafers += 1
         else:
             added_wafers += 1
         wafer = Wafer(
@@ -493,8 +524,10 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         if ev_rows:
             db.execute(ElectricalValue.__table__.insert(), ev_rows)
 
-    # Appending wafers invalidates any review already run on this lot.
-    if merged_into_existing and added_wafers:
+    # Appending wafers invalidates any review already run on this lot — and so
+    # does replacing one, since the judgement on file was reached on die data
+    # that is no longer what is stored.
+    if merged_into_existing and (added_wafers or replaced_wafers):
         lot.status = "pending"
 
     db.flush()
