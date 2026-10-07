@@ -394,3 +394,45 @@ class TestTheSpecIsNotRewrittenByAnUpload:
         res = db.query(ReviewResult).filter(
             ReviewResult.param_name == "RDS1_4.5V&Bin7").one()
         assert res.q1_yield is None
+
+
+class TestAPackageWrittenTwoWays:
+    """祥瑞微's handling note folds two packages into one cell.
+
+    It writes 強茂型號 as "PJA/PJT138KA" for a row covering both, and without
+    the revision suffix the system keeps — so it can never equal the
+    PJA138KA_R1_005A2 on file. The row asked to be identified by hand on every
+    import, against a product already carrying its 對外型號.
+
+    The model number alone must not settle it: JMT3401LJ covers PJA3401 and
+    PJA65P03, and taking the model number would write one package's limits onto
+    the other. It settles only where the row's package is the one on file,
+    written differently.
+    """
+
+    def test_a_folded_package_unfolds(self):
+        from app.services.rules_import_parser import package_aliases
+        assert package_aliases('PJA/PJT138KA') == ['PJA138KA', 'PJT138KA']
+        assert package_aliases('PJA3401_R1_005A1') == ['PJA3401_R1_005A1']
+        assert package_aliases('') == []
+
+    def test_the_suffix_may_be_missing(self):
+        from app.services.rules_import_parser import package_matches
+        assert package_matches('PJA/PJT138KA', 'PJA138KA_R1_005A2')
+        assert package_matches('PJA3401', 'PJA3401_R1_005A1')
+
+    def test_a_longer_name_is_a_different_part(self):
+        """PJA3401A is not PJA3401 with a suffix; it is another part."""
+        from app.services.rules_import_parser import package_matches
+        assert not package_matches('PJA3401', 'PJA3401A_R1_005A1')
+        assert not package_matches('PJA65P03_R1_005A1', 'PJA3401_R1_005A1')
+
+    def test_the_row_resolves_without_asking(self, db):
+        _product(db, '4746', XZ, external_code='CRMTL136SKY',
+                 package_code='PJA138KA_R1_005A2', cp_params=['VTH1_250uA&Bin6'])
+        out = build_import_preview(db, [_row(
+            external_code='CRMTL136SKY', product_code_pjxz='PJA/PJT138KA',
+            param_name_excel='VTH  @250uA',
+        )], domain=XZ)
+        assert out[0]['product_code'] == '4746'
+        assert out[0]['status'] != 'no_product_id'

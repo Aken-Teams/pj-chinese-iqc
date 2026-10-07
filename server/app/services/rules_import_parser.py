@@ -473,6 +473,41 @@ def match_datasheet_heading(heading: str, db_params: list[str]) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
+_COMBINED_PACKAGE = re.compile(r"^([A-Za-z]+)/([A-Za-z]+)(\w+)$")
+
+
+def package_aliases(code: str | None) -> list[str]:
+    """The package codes a 強茂型號 cell stands for.
+
+    One row can cover two packages and write them folded together, without the
+    revision suffix: 祥瑞微's handling note says "PJA/PJT138KA" where the
+    system holds PJA138KA_R1_005A2. Unfolded, that is PJA138KA and PJT138KA,
+    and the first is a prefix of what is on file.
+    """
+    code = (code or "").strip()
+    if not code:
+        return []
+    m = _COMBINED_PACKAGE.match(code)
+    if m:
+        a, b, tail = m.groups()
+        return [a + tail, b + tail]
+    return [code]
+
+
+def package_matches(row_code: str | None, product_code: str | None) -> bool:
+    """Whether a row's 強茂型號 names the package a product is filed under.
+
+    A prefix, because the sheet drops the revision suffix the system keeps.
+    Not a loose contains: PJA3401 must not match PJA3401A, which is a different
+    part with different limits.
+    """
+    on_file = (product_code or "").strip()
+    if not on_file:
+        return False
+    return any(on_file == a or on_file.startswith(a + "_")
+               for a in package_aliases(row_code))
+
+
 def get_product_param_names(db: Session, product_id: int) -> list[str]:
     """Return distinct electrical param names for a product."""
     result = db.execute(
@@ -554,11 +589,6 @@ def build_import_preview(
             # model number can cover several, with different limits, so taking
             # the model number instead would write one package's numbers onto
             # another and call it an update.
-            mapped = db.query(Product).filter(
-                Product.domain == domain,
-                Product.package_code.isnot(None)).first() is not None
-            if external_code and not (package_code and mapped):
-                attempts.append((Product.external_code, external_code))
             for column, value in attempts:
                 if not value:
                     continue
@@ -568,6 +598,29 @@ def build_import_preview(
                 resolved = q.first()
                 if resolved:
                     break
+
+            # Last resort: the model number, and only for a product whose
+            # package the row actually names. One model number covers several
+            # packages with different limits — JMT3401LJ covers both PJA3401
+            # and PJA65P03 — so the model number alone would write one
+            # package's numbers onto another and report it as an update.
+            #
+            # What this does settle is a row whose package code is the same
+            # package written differently: 祥瑞微's handling note folds two
+            # packages into "PJA/PJT138KA" and drops the revision suffix, so it
+            # can never equal the PJA138KA_R1_005A2 on file, and that row asked
+            # to be identified by hand on every single import.
+            if resolved is None and external_code:
+                q = db.query(Product).filter(
+                    Product.external_code == external_code,
+                    Product.domain == domain)
+                if vendor_id:
+                    q = q.filter(Product.vendor_id == vendor_id)
+                fits = [c for c in q.all()
+                        if not package_code or package_matches(package_code, c.package_code)
+                        or not c.package_code]
+                if len(fits) == 1:
+                    resolved = fits[0]
             if resolved:
                 product_code = resolved.product_code
             else:
@@ -679,6 +732,25 @@ def build_import_preview(
             if len(twins) == 1:
                 rename_from = twins[0]
                 has_existing = True
+
+        # Before deciding the sheet names something this product has no test
+        # for: it may already have a rule for exactly this measurement, filed
+        # under the other document's spelling. 徐州 keep one test under two
+        # names, so re-importing the handling note asked for six confirmations
+        # on products whose rules were already on file — and the import exists
+        # to correct those very rules.
+        #
+        # Matching on family and bias, the same way the import itself folds
+        # them, so the preview and the import cannot disagree about what is a
+        # duplicate.
+        if not matched:
+            from app.services.param_resolve import same_measurement
+            twin = same_measurement(
+                rule["param_name_excel"] or "", existing_cache[product.id])
+            if twin is not None:
+                matched = twin
+                has_existing = True
+                confidence = 1.0
 
         if matched:
             status = "update_existing" if has_existing else "ready"

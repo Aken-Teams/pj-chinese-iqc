@@ -443,7 +443,8 @@ def import_preview(
 
     # Save to uploads dir
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    dest = os.path.join(settings.UPLOAD_DIR, f"rules_import_{file.filename}")
+    target_site = site if (site and can_see_all_domains(user)) else user.domain
+    dest = _sheet_path(target_site, file.filename)
     with open(dest, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
@@ -465,6 +466,26 @@ def import_preview(
     preview_rows = build_import_preview(db, raw_rules, target_domain)
 
     return _preview_response(dest, parsed, preview_rows)
+
+
+# The statuses nobody but a person can settle: the sheet names a 型號 or a
+# 電性項目 that nothing in the system matches.
+_NEEDS_ANSWER = ("no_product_id", "no_vendor", "no_cp_param", "no_param_match")
+
+
+def _sheet_path(site: str | None, file_name: str) -> str:
+    """Where a site's uploaded sheet lives.
+
+    The site is in the name because the file is the record of what that site
+    still has to answer, and two sites sending a sheet of the same name used to
+    overwrite each other's. It also lets the pending list find a sheet by
+    reading the directory, instead of only knowing about sheets that reached a
+    confirmed import — a sheet uploaded and left on the preview screen is
+    exactly the case where someone needs to be told there is something waiting.
+    """
+    safe = (site or "_").replace(os.sep, "_").replace("/", "_")
+    return os.path.join(settings.UPLOAD_DIR,
+                        f"rules_import_{safe}__{os.path.basename(file_name)}")
 
 
 def _preview_response(dest, parsed, preview_rows) -> RulesImportPreview:
@@ -508,7 +529,7 @@ def import_preview_saved(
     preview is rebuilt against the database as it stands now — more correct
     than restoring what the browser remembered.
     """
-    dest = os.path.join(settings.UPLOAD_DIR, f"rules_import_{os.path.basename(file_name)}")
+    dest = _sheet_path(site or user.domain, file_name)
     if not os.path.exists(dest):
         raise HTTPException(404, _err(lang, "no_file"))
 
@@ -522,6 +543,39 @@ def import_preview_saved(
         raise HTTPException(400, _err(lang, "parse_failed", detail=str(e)))
     rows = build_import_preview(db, parsed["rules"], domain=target)
     return _preview_response(dest, parsed, rows)
+
+
+def _fold_twins(db: Session, product_id: int, param_name: str, existing):
+    """Leave one rule for this measurement, and return it.
+
+    The survivor is the rule whose name the CP files actually report, because
+    that is the one that answers without relying on resolution. Where this
+    product has no CP data yet, the oldest rule stands — it is the one any
+    alias or hand-made mapping already points at.
+
+    Returns None when there is nothing to fold, so the caller's own lookups
+    stand.
+    """
+    rules = (db.query(ReviewRule)
+             .filter(ReviewRule.product_id == product_id)
+             .order_by(ReviewRule.id).all())
+    twins = [r for r in rules
+             if same_measurement(param_name, [r.param_name]) is not None]
+    if len(twins) < 2:
+        return existing if existing in twins else None
+
+    measured = {r[0] for r in db.execute(text("""
+        SELECT DISTINCT ev.param_name FROM electrical_values ev
+        JOIN die_data d ON ev.die_id = d.id
+        JOIN wafers w ON d.wafer_id = w.id
+        JOIN lots l ON w.lot_id = l.id
+        WHERE l.product_id = :p
+    """), {"p": product_id})}
+    survivor = next((r for r in twins if r.param_name in measured), twins[0])
+    for r in twins:
+        if r.id != survivor.id:
+            db.delete(r)
+    return survivor
 
 
 @router.post("/import-confirm", response_model=RulesImportResult)
@@ -547,6 +601,7 @@ def import_confirm(
     created = 0
     updated = 0
     skipped = 0
+    merged = 0
     products_created = 0
     rules_before = (db.query(ReviewRule)
                     .join(Product, ReviewRule.product_id == Product.id)
@@ -665,25 +720,19 @@ def import_confirm(
             if existing is not None:
                 existing.param_name = item.param_name
 
-        # The same test under the other document's spelling. Checked after the
-        # exact and heading lookups and before giving up, so a later sheet
-        # corrects the limits already on file instead of filing a second rule
-        # beside them. The stored name is left alone: it is the one the CP
-        # files report, and renaming it would move the match rather than the
-        # value.
-        if existing is None:
-            twin = same_measurement(
-                item.param_name,
-                [r[0] for r in db.query(ReviewRule.param_name)
-                 .filter(ReviewRule.product_id == product_id).all()],
-            )
-            if twin is not None and twin != item.param_name:
-                existing = (
-                    db.query(ReviewRule)
-                    .filter(ReviewRule.product_id == product_id,
-                            ReviewRule.param_name == twin)
-                    .first()
-                )
+        # Every rule on this product that names the same measurement, under
+        # whatever spelling. 徐州's two documents name one test two ways, and
+        # matching on the stored name alone filed a second rule rather than
+        # correcting the first: the test-named one kept answering while the
+        # heading-named one sat inert with the newer limits on it.
+        #
+        # Folding them here, rather than only avoiding new duplicates, is what
+        # makes re-importing the sheet enough to put the data right — which is
+        # what anyone would reasonably expect a fixed import to do.
+        folded = _fold_twins(db, product_id, item.param_name, existing)
+        if folded is not None:
+            existing = folded
+            merged += 1
 
         if existing is None and item.rename_from:
             # The same limit under a name the CP files never report. Renaming
@@ -753,8 +802,14 @@ def import_confirm(
                          "created": created, "note": req.note})
     db.commit()
 
-    # Cleanup uploaded file
-    if req.file_path and os.path.exists(req.file_path):
+    # The sheet is kept while any of its rows is still unanswered, and only
+    # then deleted. It used to be deleted here every time, which is what made
+    # the unanswered rows unreachable: the one endpoint that could rebuild
+    # them reads the file, so it answered 404 and the page fell back to a copy
+    # the browser had kept — one machine's copy, frozen at the moment it was
+    # taken. Those rows are the whole point of the preview, and they were the
+    # one thing the import threw away.
+    if skipped == 0 and req.file_path and os.path.exists(req.file_path):
         try:
             os.remove(req.file_path)
         except OSError:
@@ -766,6 +821,79 @@ def import_confirm(
         skipped=skipped,
         products_created=products_created,
     )
+
+
+@router.get("/import-pending", response_model=RulesImportPreview | None)
+def import_pending(
+    site: str = Query("", description="廠區；管理者必填"),
+    lang: str = Query("zh-TW"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """The sheet this site still has unanswered rows in, rebuilt from scratch.
+
+    Not a record of what was left — a reading of the sheet against the database
+    as it stands. So it is the same for everyone at that site, it survives a
+    refresh, and it shrinks by itself as the products it was waiting for get
+    created, whether by a dropdown here or by someone importing a fuller sheet.
+
+    Returns null when there is nothing outstanding.
+    """
+    # A site user gets their own. An administrator has no site of their own,
+    # so naming none means every site they can see — otherwise the badge was
+    # simply never there for the account that spends the most time looking at
+    # all of them, which is how this read as "it disappears on refresh".
+    if site and can_see_all_domains(user):
+        wanted = [site]
+    elif user.domain:
+        wanted = [user.domain]
+    elif can_see_all_domains(user):
+        wanted = None          # anything on disk
+    else:
+        return None
+
+    # Sheets on disk, newest first. One is kept only while something in it is
+    # unanswered, so finding one is itself the signal — including a sheet
+    # uploaded and left on the preview screen, which never reached a confirmed
+    # import.
+    try:
+        names = [n for n in os.listdir(settings.UPLOAD_DIR)
+                 if n.startswith("rules_import_")]
+    except OSError:
+        return None
+    names.sort(key=lambda n: os.path.getmtime(os.path.join(settings.UPLOAD_DIR, n)),
+               reverse=True)
+
+    for name in names:
+        # rules_import_<SITE>__<original name>. A sheet saved before the site
+        # was part of the name has no site to read, and is only offered to an
+        # administrator, who can tell from the file which one it is.
+        rest = name[len("rules_import_"):]
+        owner, sep, _ = rest.partition("__")
+        if not sep:
+            owner = None
+        if wanted is not None and owner not in wanted:
+            continue
+        domain = owner or (wanted[0] if wanted else None)
+        if not domain:
+            continue
+
+        dest = os.path.join(settings.UPLOAD_DIR, name)
+        try:
+            parsed = parse_review_rules_excel(dest)
+        except Exception:
+            continue
+        preview = build_import_preview(db, parsed["rules"], domain=domain)
+        if not any(r["status"] in _NEEDS_ANSWER for r in preview):
+            # Everything in it has been answered since. Nothing is waiting, and
+            # the sheet has no further use.
+            try:
+                os.remove(dest)
+            except OSError:
+                pass
+            continue
+        return _preview_response(dest, parsed, preview)
+    return None
 
 
 @router.get("/export")

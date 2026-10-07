@@ -183,6 +183,20 @@ export async function importRulesPreviewSaved(
   return apiFetch('/rules/import-preview-saved', { method: 'POST', body: form })
 }
 
+/** The sheet this site still has unanswered rows in, if any.
+ *
+ *  Server-side on purpose: the list belongs to the site, not to the browser
+ *  that happened to do the import, so whoever logs in next can finish it. It
+ *  is rebuilt from the sheet against the database each time it is asked for,
+ *  so it shrinks by itself as the missing products get created. */
+export async function getImportPending(
+  site = '', lang = 'zh-TW',
+): Promise<RulesImportPreview | null> {
+  const qs = new URLSearchParams({ lang })
+  if (site) qs.set('site', site)
+  return apiFetch(`/rules/import-pending?${qs.toString()}`)
+}
+
 export async function confirmRulesImport(
   filePath: string,
   rules: RuleImportItem[],

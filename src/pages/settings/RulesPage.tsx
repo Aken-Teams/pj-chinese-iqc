@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
+import { useState, useEffect, useMemo, useRef, Fragment, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import {
@@ -9,7 +9,9 @@ import { downloadBlob } from '@/utils/downloadBlob'
 import { getProducts, type Product } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
-  importRulesPreview, confirmRulesImport, exportRules, getRuleRevisions, copyProductToSite,
+  importRulesPreview, importRulesPreviewSaved, getImportPending,
+  confirmRulesImport, exportRules,
+  getRuleRevisions, copyProductToSite,
   getProductParams,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
   type RuleRevision,
@@ -44,25 +46,12 @@ const LIMIT_KEYS: { key: LimitKey; labelKey: string }[] = [
 const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create', 'new_param',
   'new_param_heading']
 
-/** The identity a row carries when nothing resolved it — the model and package
- *  codes from its sheet. Rows sharing it are the same part, so one answer
- *  settles all of them. */
-/** The sheet whose last import left rows unidentified, if any.
- *
- *  Read and written only through these three. Two components kept their own
- *  copy and parsed the key independently, so the page could show the badge
- *  while the panel it opened believed there was nothing to resume. */
-const UNFINISHED_KEY = 'iqc-unfinished-rules-import'
-
 interface Unfinished {
   fileName: string
   site: string
-  /** The rows themselves. Kept here rather than re-read from the uploaded file:
-   *  the file is not guaranteed to still be on the server, and looking it up by
-   *  name failed with "please upload an .xlsx" — the opposite of what the
-   *  button promises. The pickers' options are fetched fresh on open, and the
-   *  server validates every row again on confirm, so nothing here is trusted
-   *  beyond "these are the rows that were left". */
+  /** What was left after the last import on this screen. Held in state for as
+   *  long as the screen is open; reopening the panel re-reads the sheet from
+   *  the server rather than showing these back. */
   rows: RulePreviewRow[]
   filePath: string
   sheets: string[]
@@ -84,18 +73,40 @@ function countQuestions(rows: RulePreviewRow[]): number {
   return models.size + params.size
 }
 
-function readUnfinished(): Unfinished | null {
-  try {
-    const raw = localStorage.getItem(UNFINISHED_KEY)
-    return raw ? (JSON.parse(raw) as Unfinished) : null
-  } catch { return null }
+/** Leftovers last as long as the screen is open, and no longer.
+ *
+ *  They used to be written to localStorage and replayed on open. Three things
+ *  were wrong with that. The rows were a snapshot, so the panel kept showing
+ *  what the sheet looked like before the importer was fixed — sixty-four rows
+ *  that now import cleanly were still being reported as nought importable, and
+ *  there was no way out of the panel short of clearing the browser's storage.
+ *  The marker belonged to one browser on one machine, so a colleague opening
+ *  the same screen saw nothing to finish. And none of it needed storing: the
+ *  sheet is on the server and the rows are recomputed from it against the
+ *  database whenever they are asked for.
+ *
+ *  So nothing is persisted. Within a session the panel still narrows to what
+ *  is left after an import, which is the part that was actually useful. */
+/** The server's answer, in the shape this page already speaks. */
+function asUnfinished(p: RulesImportPreview | null): Unfinished | null {
+  if (!p) return null
+  const rows = p.rules.filter((r) => NEEDS_ANSWER.includes(r.status))
+  if (!rows.length) return null
+  const name = p.file_path.split(/[/\\]/).pop() || p.file_path
+  return {
+    fileName: name.replace(/^rules_import_[^_]*__/, ''),
+    site: '',
+    rows,
+    filePath: p.file_path,
+    sheets: p.sheets_parsed,
+  }
 }
 
-function writeUnfinished(v: Unfinished | null) {
-  if (v) localStorage.setItem(UNFINISHED_KEY, JSON.stringify(v))
-  else localStorage.removeItem(UNFINISHED_KEY)
-}
+const NEEDS_ANSWER = ['no_product_id', 'no_vendor', 'no_cp_param', 'no_param_match']
 
+/** The identity a row carries when nothing resolved it — the model and package
+ *  codes from its sheet. Rows sharing it are the same part, so one answer
+ *  settles all of them. */
 function identityOf(row: RulePreviewRow): string {
   return `${row.vendor_code}|${row.external_code}|${row.product_code_pjxz}`
 }
@@ -331,7 +342,6 @@ function ImportPanel({
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [importedCodes, setImportedCodes] = useState<string[]>([])
   // How many rows the last confirm left behind, so the banner can say so.
   const [leftover, setLeftover] = useState(0)
   const [leftoverQuestions, setLeftoverQuestions] = useState(0)
@@ -359,13 +369,13 @@ function ImportPanel({
       .catch(() => setProductParams({}))
   }, [preview, target])
 
-  // Opening the panel with something unfinished goes straight to it. The banner
-  // then has nothing left to offer, which is the point: one press from the
-  // header badge to the rows that need answering.
-  useEffect(() => {
-    if (unfinished && !preview) resumeUnfinished()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // The panel opens on the upload form, always. It used to open straight into
+  // whatever was left unanswered, which made 匯入 Excel a door that led
+  // somewhere else: there was no way to upload a new sheet without first
+  // dealing with the old one, and uploading a fuller sheet is itself one of
+  // the two ways to deal with it. The outstanding rows are reached from the
+  // 需確認 badge instead, which is a choice rather than a toll.
+  const [resuming, setResuming] = useState(false)
 
   // Whichever sheet is in play: the one just chosen, or the one being resumed.
   // Needed because a resumed session has no File object, and guarding the
@@ -373,31 +383,50 @@ function ImportPanel({
   const [activeFile, setActiveFile] = useState<string>('')
 
   /** Straight back to the rows. No upload, no round trip — they were kept. */
-  function resumeUnfinished() {
+  /**
+   * Re-read the sheet rather than replay what was left of it.
+   *
+   * The leftovers were stored as rows and shown back verbatim, so the panel
+   * reopened on the same questions however much had changed underneath: after
+   * the importer learnt to recognise 徐州's second spelling, sixty-four rows
+   * that now import cleanly were still being described as nought importable
+   * and six to answer, because that was the snapshot. The file is on disk and
+   * the server rebuilds the preview against the database as it stands now,
+   * which is both cheaper and right.
+   *
+   * The stored rows remain the fallback for a file the server no longer has.
+   */
+  async function resumeUnfinished() {
     if (!unfinished) return
     setTarget(unfinished.site)
     setActiveFile(unfinished.fileName)
     setSuccess('')
     setError('')
-    setPreview({
-      file_path: unfinished.filePath,
-      sheets_parsed: unfinished.sheets,
-      total_rules: unfinished.rows.length,
-      ready_count: 0,
-      warning_count: unfinished.rows.length,
-      rules: unfinished.rows,
-    })
+    setUploading(true)
+    try {
+      setPreview(await importRulesPreviewSaved(
+        unfinished.fileName, i18n.language, unfinished.site))
+    } catch {
+      setPreview({
+        file_path: unfinished.filePath,
+        sheets_parsed: unfinished.sheets,
+        total_rules: unfinished.rows.length,
+        ready_count: 0,
+        warning_count: unfinished.rows.length,
+        rules: unfinished.rows,
+      })
+    } finally {
+      setUploading(false)
+    }
   }
 
   function dismissUnfinished() {
-    writeUnfinished(null)
     onUnfinishedChange(null)
   }
 
   async function handleUpload() {
     if (!file) return
     setActiveFile(file.name)
-    writeUnfinished(null)
     onUnfinishedChange(null)
     setUploading(true)
     setError('')
@@ -468,7 +497,6 @@ function ImportPanel({
       setSuccess(parts.length ? parts.join('、') : t('rules.importedNothing'))
       // Track unique product codes that were imported, for quick navigation
       const codes = Array.from(new Set(importable.map((r) => r.product_code).filter((c): c is string => !!c)))
-      setImportedCodes(codes)
 
       // What did not go in stays on screen. Clearing the preview took the
       // unidentified rows with it, so the only record of "these 5 still need a
@@ -490,7 +518,6 @@ function ImportPanel({
           sheets: preview.sheets_parsed,
         }
         : null
-      writeUnfinished(marker)
       onUnfinishedChange(marker)
       // Refresh parent products list so newly auto-created products appear in dropdown
       onImported(codes)
@@ -550,15 +577,14 @@ function ImportPanel({
 
       {/* Destination and file on one row: both are "what am I importing and
           where", and splitting them gave a three-row panel for two choices. */}
-      {/* The last import left rows nobody could identify. They were page state
-          and a refresh took them, so the sheet had to be found and uploaded
-          again to get back to them. Only the file name is remembered; the rows
-          are rebuilt from the sheet on the server. */}
-      {unfinished && !preview && (
+      {/* An offer, not a gate: upload a new sheet, or pick up the one still
+          waiting. Either settles the outstanding rows — a fuller sheet answers
+          them as surely as the dropdowns do. */}
+      {unfinished && !preview && !resuming && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3
-                        border border-warning/40 bg-badge-warn px-4 py-3">
-          <span className="flex items-center gap-2 text-[13px] text-warning">
-            <AlertTriangle size={15} className="shrink-0" />
+                        border border-border-light bg-bg-page px-4 py-2.5">
+          <span className="flex items-center gap-2 text-[13px] text-text-secondary">
+            <AlertTriangle size={15} className="shrink-0 text-warning" />
             {t('rules.resumeUnfinished', {
               count: countQuestions(unfinished.rows), file: unfinished.fileName,
             })}
@@ -568,7 +594,7 @@ function ImportPanel({
                     className="px-3 py-1.5 text-[13px] text-text-secondary hover:text-text-primary">
               {t('rules.resumeDismiss')}
             </button>
-            <button onClick={resumeUnfinished}
+            <button onClick={() => { setResuming(true); void resumeUnfinished() }}
                     className="flex items-center gap-1.5 bg-accent px-4 py-1.5 text-[13px]
                                text-white hover:bg-accent/90 disabled:opacity-50">
               {t('rules.resumeContinue')}
@@ -633,48 +659,31 @@ function ImportPanel({
           {t('rules.importError')}: {error}
         </div>
       )}
-      {/* One line for what happened, one row of links to where it happened, and
-          the way out on the right where every other primary action on this page
-          sits. The counts that are zero are left out: "跳過 0 條" is a sentence
-          about nothing. */}
+      {/* One line. It used to carry a paragraph explaining that the leftovers
+          could be finished later and how to get back to them, plus a link to
+          every product touched — fourteen of them after an ordinary import.
+          None of it was read: the rows needing an answer are on screen right
+          below, which is where someone looks anyway. */}
       {success && (
-        <div className="mt-3 border border-success/30 bg-badge-pass px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="flex items-center gap-2 text-sm font-medium text-success">
-              <CheckCircle size={16} className="shrink-0" />
-              {success}
-            </span>
-            {leftover === 0 && (
-              <button
-                onClick={onDone}
-                className="shrink-0 bg-accent px-5 py-1.5 font-heading text-[11px] font-bold
-                           uppercase tracking-[1px] text-white hover:bg-accent/90"
-              >
-                {t('rules.importDone')}
-              </button>
-            )}
-          </div>
-          {leftover > 0 && (
-            <p className="mt-1.5 text-[12.5px] text-text-secondary">
-              {t('rules.importLeftover', { count: leftoverQuestions })}
-            </p>
-          )}
-          {importedCodes.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[12px] text-text-secondary">
-                {t('rules.importViewProducts')}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3
+                        border border-success/30 bg-badge-pass px-4 py-2.5">
+          <span className="flex items-center gap-2 text-sm font-medium text-success">
+            <CheckCircle size={16} className="shrink-0" />
+            {success}
+            {leftover > 0 && (
+              <span className="font-normal text-text-secondary">
+                {t('rules.importLeftover', { count: leftoverQuestions })}
               </span>
-              {importedCodes.map((code) => (
-                <button
-                  key={code}
-                  onClick={() => onImported([code])}
-                  className="border border-success/40 bg-bg-card px-2 py-0.5 font-mono text-[11.5px]
-                             text-text-secondary hover:border-accent hover:text-accent"
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
+            )}
+          </span>
+          {leftover === 0 && (
+            <button
+              onClick={onDone}
+              className="shrink-0 bg-accent px-5 py-1.5 font-heading text-[11px] font-bold
+                         uppercase tracking-[1px] text-white hover:bg-accent/90"
+            >
+              {t('rules.importDone')}
+            </button>
           )}
         </div>
       )}
@@ -699,8 +708,12 @@ function ImportPanel({
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
               <p className="text-[12.5px] leading-relaxed text-text-secondary">
                 <span className="font-semibold text-warning">
+                  {/* Both numbers. One unidentified model can account for
+                      five rows, and "1 項" over five rows reads as a miscount
+                      rather than as one answer settling all of them. */}
                   {t('rules.confirmTitle', {
                     count: unresolved.length + unmatchedParams.length,
+                    rows: preview.rules.filter((r) => NEEDS_ANSWER.includes(r.status)).length,
                   })}
                 </span>
                 {' '}
@@ -1386,10 +1399,21 @@ export default function RulesPage() {
   // Read here too, not only inside the import panel: closing the panel used to
   // take the only mention of "6 rows still need a model" with it, and the way
   // back was to remember that re-opening import would offer to resume.
-  const [unfinishedImport, setUnfinishedImport] = useState<Unfinished | null>(readUnfinished)
+  const [unfinishedImport, setUnfinishedImport] = useState<Unfinished | null>(null)
   const [filterSite, setFilterSite] = useState('')
   const [filterProduct, setFilterProduct] = useState('')
   const [filterParam, setFilterParam] = useState('')
+
+  // What this site still has to answer. Read from the server, so it is the
+  // same list for everyone at that site, it is still there after a refresh,
+  // and it goes away on its own once the products it was waiting for exist —
+  // whether they were created here or by someone importing a fuller sheet.
+  const refreshPending = useCallback(() => {
+    getImportPending(filterSite, i18n.language)
+      .then((p: RulesImportPreview | null) => setUnfinishedImport(asUnfinished(p)))
+      .catch(() => setUnfinishedImport(null))
+  }, [filterSite, i18n.language])
+  useEffect(refreshPending, [refreshPending])
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [addingNewFor, setAddingNewFor] = useState<number | null>(null)
   const [importMode, setImportMode] = useState(false)
@@ -1679,7 +1703,11 @@ export default function RulesPage() {
 
       {importMode && (
         <ImportPanel site={filterSite} onDone={handleImportDone} onImported={handleImported}
-                     unfinished={unfinishedImport} onUnfinishedChange={setUnfinishedImport} />
+                     unfinished={unfinishedImport}
+                     // Ask the server again rather than trusting what the panel
+                     // just computed: answering one row can settle several, and
+                     // someone else may have settled others meanwhile.
+                     onUnfinishedChange={() => refreshPending()} />
       )}
       {matrixMode && (
         <RulesMatrixModal groups={groups} onClose={() => setMatrixMode(false)} />
