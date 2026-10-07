@@ -113,7 +113,9 @@
     "overridden": "人工改判（原 {{from}}）"
   },
   "map": {
-    "sampled": "此檔案僅含 {{count}} 個量測點（非逐顆 die 的完整晶圓圖），因此以點位方式呈現。"
+    "sampled": "此檔案僅含 {{count}} 個量測點（非逐顆 die 的完整晶圓圖），因此以點位方式呈現。",
+    "noCoords": "此檔案沒有 die 座標，以測試順序排列 {{count}} 顆；顏色是真實的 bin，位置不代表晶圓上的位置。",
+    "nothingToDraw": "此晶圓沒有可以繪製的 die 資料。"
   },
   "history": {
     "title": "判定歷程",

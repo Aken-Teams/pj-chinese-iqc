@@ -113,7 +113,9 @@
     "overridden": "Overridden (was {{from}})"
   },
   "map": {
-    "sampled": "This file carries {{count}} probed sites rather than every die, so the map is drawn as points."
+    "sampled": "This file carries {{count}} probed sites rather than every die, so the map is drawn as points.",
+    "noCoords": "This file carries no die coordinates. {{count}} dies are drawn in probe order — the colours are the real bins, the positions are not positions on the wafer.",
+    "nothingToDraw": "This wafer has no die data to draw."
   },
   "history": {
     "title": "Judgement history",

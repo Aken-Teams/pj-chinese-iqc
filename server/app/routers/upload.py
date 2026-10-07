@@ -4,7 +4,7 @@ import shutil
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -529,6 +529,29 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     # that is no longer what is stored.
     if merged_into_existing and (added_wafers or replaced_wafers):
         lot.status = "pending"
+    # A lot picked up new data just now, so it is recent now. Leaving the
+    # original stamp meant a re-upload sank back among lots from months ago:
+    # 捷捷微's A670996 was uploaded again and stayed where its September entry
+    # had been, which reads as the upload not having happened.
+    if added_wafers or replaced_wafers:
+        lot.upload_time = func.now()
+
+    # Limits for parameters this lot no longer measures. They are left behind
+    # when a re-upload reads the file differently from the first import — the
+    # HFE grading ladder 捷苯微 writes into eighteen columns was imported as
+    # eighteen parameters, and dropping it from the parser alone would have
+    # left eighteen sets of band edges on the lot with nothing behind them,
+    # still listed on the per-parameter table as though they had been measured.
+    db.flush()
+    db.execute(text("""
+        DELETE FROM cp_specs
+        WHERE lot_id = :lot
+          AND param_name NOT IN (
+            SELECT DISTINCT ev.param_name FROM electrical_values ev
+            JOIN die_data d ON ev.die_id = d.id
+            JOIN wafers w ON d.wafer_id = w.id
+            WHERE w.lot_id = :lot)
+    """), {"lot": lot.id})
 
     db.flush()
 

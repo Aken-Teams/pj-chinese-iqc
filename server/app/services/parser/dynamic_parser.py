@@ -185,6 +185,58 @@ class DynamicParser(BaseParser):
             col += 1
         return cols
 
+    # How many data rows to compare when looking for duplicated columns, and
+    # how many of them must carry a value in both columns before calling it.
+    _DUP_SAMPLE = 300
+    _DUP_MIN_OVERLAP = 20
+
+    def _drop_graded_copies(self, grid: Grid, cols: list[int],
+                            names: list[str]) -> tuple[list[int], list[str]]:
+        """Remove columns that are another column written again.
+
+        The JUNO testers grade a part by re-stating one measurement once per
+        grade band. 捷苯微 measures HFE1 and then writes that same number into
+        eighteen more columns named 100-120, 120-150, 200-210 …, flagging all
+        but the band the part falls into; 芯世微 does it with BVCBO over four
+        bands and ICBO over six. The "limits" on those columns are the band
+        edges, not a specification, so judging a part against all of them says
+        only that it is in one band and outside the other seventeen — which
+        collapsed CP compliance to 0% and the verdict to 異常 on files whose own
+        headers read 92.3% and 99.4%.
+
+        Two columns holding the same number on every part are one measurement,
+        not two. The leftmost is kept, which is the parent the ladder grades.
+        A column that never changes proves nothing by matching another, so a
+        constant series is left alone.
+        """
+        if len(cols) < 2:
+            return cols, names
+        start = self.DATA_START_ROW
+        stop = min(grid.n_rows, start + self._DUP_SAMPLE - 1)
+        series = {c: [to_float(grid.cell(r, c)) for r in range(start, stop + 1)]
+                  for c in cols}
+
+        keep_cols: list[int] = []
+        keep_names: list[str] = []
+        for col, name in zip(cols, names):
+            mine = series[col]
+            copy_of = None
+            for other in keep_cols:
+                theirs = series[other]
+                pairs = [(x, y) for x, y in zip(theirs, mine)
+                         if x is not None and y is not None]
+                if len(pairs) < self._DUP_MIN_OVERLAP:
+                    continue
+                if len({x for x, _ in pairs}) < 2:
+                    continue          # a constant column matches by accident
+                if all(x == y for x, y in pairs):
+                    copy_of = other
+                    break
+            if copy_of is None:
+                keep_cols.append(col)
+                keep_names.append(name)
+        return keep_cols, keep_names
+
     def _param_names(self, grid: Grid, cols: list[int]) -> list[str]:
         return [str(grid.cell(self.HEADER_ROW, c)).strip() for c in cols]
 
@@ -341,6 +393,8 @@ class DynamicParser(BaseParser):
         grid = self._open(filepath)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
+        param_cols, param_names = self._drop_graded_copies(
+            grid, param_cols, param_names)
 
         wafer_ids: set[str] = set()
         row_count = 0
@@ -405,6 +459,8 @@ class DynamicParser(BaseParser):
         grid = self._open(filepath)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
+        param_cols, param_names = self._drop_graded_copies(
+            grid, param_cols, param_names)
 
         # CP spec limits, read through the unit-aware parser.
         cp_specs = []

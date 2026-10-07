@@ -20,9 +20,18 @@ def get_wafer_map(db: Session, wafer_db_id: int) -> dict | None:
             xs.append(d.x_coord)
             ys.append(d.y_coord)
 
+    # 徐州's three JUNO files carry no coordinates at all — a die is a row and
+    # nothing says where on the wafer it sat. The bins are still real, and in
+    # probe order, so they are sent as a plain sequence for the page to draw as
+    # a sequence. It previously drew a decorative all-green circle instead,
+    # under a legend reading "Bin1 Pass / Bin2+ Fail", which said every die
+    # passed on a wafer with 68 failures.
+    sequence = [] if die_cells else [d.bin for d in dies]
+
     return {
         "waferId": wafer.wafer_id,
         "dies": die_cells,
+        "sequence": sequence,
         "maxX": max(xs) if xs else 0,
         "maxY": max(ys) if ys else 0,
         "minX": min(xs) if xs else 0,

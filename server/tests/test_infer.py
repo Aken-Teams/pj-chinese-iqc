@@ -389,3 +389,64 @@ class TestIdentityOnAnotherSheet:
         w = r.wafers[0]
         # SOFT_BIN is the bin column, and it does use 1 for a pass.
         assert (w.gross_die, w.bin1_count) == (13217, 12589)
+
+
+class TestAGradingLadderIsOneMeasurement:
+    """The JUNO testers grade a part by re-stating one reading per band.
+
+    捷苯微 measures HFE1 and writes that same number into eighteen more
+    columns named 100-120, 120-150, 200-210 …, flagged on every band the part
+    is not in. 芯世微 does it with BVCBO over four bands and ICBO over six.
+    Their "limits" are the band edges, so judging a part against all of them
+    says only that it sits in one band and outside the other seventeen — Q1
+    collapsed to 0% and the verdict to 異常 on files whose own headers read
+    92.342% and 99.4334%.
+    """
+
+    def _parse(self, path, **kw):
+        from app.services.parser.dynamic_parser import DynamicParser
+        return DynamicParser(vendor_code='T', **kw).parse(path)
+
+    JXW = dict(sheet_selector='Data', header_row=17, id_header_row=27,
+               unit_row=23, data_start_row=28, lower_limit_row=21,
+               upper_limit_row=22, electrical_start_col=4, bin_col=2,
+               wafer_id_source='single', pass_rule='prefix', pass_col=1,
+               pass_value='P')
+    XSW = dict(sheet_selector='Data', header_row=14, id_header_row=24,
+               data_start_row=25, lower_limit_row=18, upper_limit_row=19,
+               electrical_start_col=4, bin_col=2, wafer_id_source='single')
+
+    def test_the_hfe_ladder_is_not_eighteen_parameters(self):
+        names = self._parse('../data/徐州/JXW.xls', **self.JXW).param_names
+        assert '9 HFE1' in names                       # the measurement is kept
+        assert not [n for n in names if '100-120' in n or '250-300' in n]
+
+    def test_the_bv_ladder_is_not_four_parameters(self):
+        names = self._parse('../data/徐州/XSW.xls', **self.XSW).param_names
+        assert '8 BVCBO' in names
+        assert not [n for n in names if n.startswith(('9 BV-', '10 BV-',
+                                                      '11 BV-', '12 BV-'))]
+
+    def _q1(self, path, kw):
+        r = self._parse(path, **kw)
+        lim = {s.param_name: (s.lower_limit, s.upper_limit) for s in r.cp_specs}
+        w = r.wafers[0]
+        good = 0
+        for d in w.dies:
+            if all(not ((lo is not None and v < lo) or (hi is not None and v > hi))
+                   for p, v in d.electrical.items() if v is not None
+                   for lo, hi in [lim.get(p, (None, None))]):
+                good += 1
+        return 100.0 * good / len(w.dies)
+
+    def test_q1_lands_near_the_bin_yield_again(self):
+        """Not equal — a bin fail is not always a spec fail — but near it.
+        With the ladder counted as parameters both of these were 0.00%."""
+        assert self._q1('../data/徐州/XSW.xls', self.XSW) > 99.0
+        assert self._q1('../data/徐州/JXW.xls', self.JXW) > 90.0
+
+    def test_a_real_repeated_measurement_is_kept(self):
+        """芯世微 measures ICBO three times at different biases. Those differ
+        die by die, so they are three measurements and all three stay."""
+        names = self._parse('../data/徐州/XSW.xls', **self.XSW).param_names
+        assert len([n for n in names if n.endswith('ICBO')]) == 3

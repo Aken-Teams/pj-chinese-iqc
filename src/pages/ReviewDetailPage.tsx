@@ -241,22 +241,43 @@ export default function ReviewDetailPage() {
         </div>
       )
     }
-    // No coordinates in the file: a plain circle rather than an empty box.
-    const cx = 6.5, cy = 6.5, rad = 6.5
-    return (
-      <div className="inline-grid gap-px" style={{ gridTemplateColumns: 'repeat(14, 20px)' }}>
-        {Array.from({ length: 14 }, (_, row) =>
-          Array.from({ length: 14 }, (_, col) => {
-            const inside = (col - cx) ** 2 + (row - cy) ** 2 <= rad * rad
-            return (
-              <div
-                key={`${row}-${col}`}
-                className={`w-5 h-5 ${inside ? 'bg-success' : 'bg-transparent'}`}
+    // No coordinates in the file. What used to be drawn here was a plain
+    // green circle — decoration, not data — sitting above a legend reading
+    // "Bin1 Pass / Bin2+ Fail", so 捷苯微's wafer showed 888 passing dies
+    // when 68 of them failed. The bins are real and they are in probe order,
+    // so they are drawn in probe order and the caption says so. Nothing here
+    // claims to be a position on the wafer.
+    const seq = mapData?.sequence ?? []
+    if (seq.length) {
+      const SIZE = 380
+      const cols = Math.ceil(Math.sqrt(seq.length))
+      const rows = Math.ceil(seq.length / cols)
+      const cw = SIZE / cols
+      const ch = SIZE / rows
+      const gap = Math.min(cw, ch) > 4 ? Math.min(cw, ch) * 0.12 : 0
+      return (
+        <div className="flex flex-col gap-2">
+          <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} role="img">
+            {seq.map((bin, i) => (
+              <rect
+                key={i}
+                x={(i % cols) * cw + gap / 2}
+                y={Math.floor(i / cols) * ch + gap / 2}
+                width={Math.max(cw - gap, 1)}
+                height={Math.max(ch - gap, 1)}
+                rx={gap ? gap : 0}
+                fill={bin === 1 ? 'var(--color-success)' : 'var(--color-error)'}
               />
-            )
-          })
-        )}
-      </div>
+            ))}
+          </svg>
+          <p className="whitespace-nowrap text-[11px] text-text-muted">
+            {t('map.noCoords', { count: seq.length })}
+          </p>
+        </div>
+      )
+    }
+    return (
+      <p className="text-[12px] text-text-muted">{t('map.nothingToDraw')}</p>
     )
   }
 

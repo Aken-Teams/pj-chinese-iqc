@@ -9,6 +9,8 @@ export interface DieCell {
 export interface WaferMapData {
   waferId: string
   dies: DieCell[]
+  /** Bins in probe order, sent only when the file carries no coordinates. */
+  sequence?: number[]
   maxX: number
   maxY: number
   minX: number
