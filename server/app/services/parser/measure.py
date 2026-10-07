@@ -27,6 +27,15 @@ _NUM_UNIT_RE = re.compile(
 )
 
 
+# The JUNO DTS-2000 testers used by 芯世微 and 捷苯微 flag the reading that
+# failed, in the reading itself: "F 39.94 V", "f 1.234". Stripped before
+# parsing, because the number after the flag is a real measurement and the most
+# interesting one in the file — left unparsed it took 3,268 readings out of
+# XSW.xls and 16,940 out of JXW.xls, every one of them an out-of-spec die, so
+# SPC and the box plots saw only the population that passed.
+_FLAG_RE = re.compile(r"^\s*[FfPp]\s+(?=[+-]?[\d.])")
+
+
 class Measure(NamedTuple):
     value: Optional[float]   # normalised to the SI base unit
     unit: Optional[str]      # base unit as written, e.g. "V"; None when bare
@@ -50,6 +59,9 @@ def parse_measure(v: object) -> Measure:
     s = str(v).strip()
     if not s:
         return Measure(None, None, v)
+    # A flag only counts when a number follows it, so "F Over" — an over-range
+    # with nothing measured — stays what it is rather than becoming a 0.
+    s = _FLAG_RE.sub("", s)
 
     # Fast path: a bare number needs no unit handling.
     try:

@@ -248,9 +248,56 @@ class TestXuzhousThreeNewVendors:
         xsw = self._detect('../data/徐州/XSW.xls')
         assert xsw['bin_col'] == 2 and xsw['header_row'] == 14
         assert xsw['lot_id_cell'] == '6,3' and xsw['product_id_cell'] == '5,3'
+        # Right after the Serial# / Bin# header, with no gap. Reading 32 — the
+        # first run of rows no failed die interrupts — dropped the first seven.
+        assert xsw['data_start_row'] == 25 and xsw['id_header_row'] == 24
         # JSX keeps its dies on a third sheet; the first one is a summary.
         jsx = self._detect('../data/徐州/JSX.xls', sheet='DUT_DATA')
         assert jsx['data_start_row'] == 6 and jsx['header_row'] == 1
+
+    def test_xsw_counts_what_its_own_header_counts(self):
+        """1059 dies, 1053 of them good — the file says so at rows 10-12."""
+        from app.services.parser.dynamic_parser import DynamicParser
+        r = DynamicParser(
+            vendor_code='XSW', sheet_selector='Data', header_row=14,
+            id_header_row=24, data_start_row=25, lower_limit_row=18,
+            upper_limit_row=19, electrical_start_col=4, bin_col=2,
+            wafer_id_source='single').parse('../data/徐州/XSW.xls')
+        w = r.wafers[0]
+        assert (w.gross_die, w.bin1_count) == (1059, 1053)
+
+
+class TestAFailingReadingIsStillAReading:
+    """The JUNO testers flag the measurement that failed, inside the value.
+
+        F 39.94 V      芯世微, 3,268 of them in one file
+        f 1.234        捷苯微, 16,940 in one file
+
+    Unparsed, every out-of-spec reading in those files was dropped on import —
+    so SPC, the box plots and the limit checks saw only the dies that passed,
+    which is the one population that cannot tell you anything is wrong. It also
+    broke layout detection: a failed die's row read as a different kind of row,
+    which split the data block and started it seven dies late.
+    """
+
+    def test_a_flagged_reading_keeps_its_value(self):
+        from app.services.parser.measure import parse_measure
+        assert parse_measure('F 39.94 V').value == 39.94
+        assert parse_measure('f 1.234').value == 1.234
+        assert parse_measure('F -0.75 V').value == -0.75
+        assert parse_measure('f 1.5p').value == 1.5e-12
+
+    def test_a_flag_with_nothing_measured_stays_unparsed(self):
+        """"F Over" is an over-range with no reading; 0 would be a lie."""
+        from app.services.parser.measure import parse_measure
+        assert parse_measure('F Over').value is None
+        assert parse_measure('No Data').value is None
+
+    def test_an_ordinary_value_is_untouched(self):
+        from app.services.parser.measure import parse_measure
+        assert parse_measure('39.94 V').value == 39.94
+        assert parse_measure('F').value is None       # a bare unit, not a flag
+        assert parse_measure('P1').value is None      # an identifier
 
 
 class TestPassIsNotAlwaysBinOne:
