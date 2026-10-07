@@ -68,6 +68,22 @@ interface Unfinished {
   sheets: string[]
 }
 
+/** How many answers are still needed: one per unidentified model, one per
+ *  column that matched no test. Rows are not questions — five parameters on one
+ *  unknown model is one question about the model. */
+function countQuestions(rows: RulePreviewRow[]): number {
+  const models = new Set<string>()
+  const params = new Set<string>()
+  for (const r of rows) {
+    if (r.status === 'no_product_id') {
+      models.add(`${r.vendor_code}|${r.external_code}|${r.product_code_pjxz}`)
+    } else if (r.status === 'no_cp_param' || r.status === 'no_param_match') {
+      params.add(`${r.product_id}|${r.param_name_excel}`)
+    }
+  }
+  return models.size + params.size
+}
+
 function readUnfinished(): Unfinished | null {
   try {
     const raw = localStorage.getItem(UNFINISHED_KEY)
@@ -169,7 +185,10 @@ function RuleRow({
             <span className="ml-2 inline-flex items-center gap-1.5">
               {/* The label names the problem. "待補充" asked for something
                   without saying what, and three unrelated states wore it. */}
-              <span className="bg-badge-warn px-1.5 py-0.5 text-[10px] font-bold text-warning"
+              <span className={`px-1.5 py-0.5 text-[10px] font-bold ${
+                rule.pending_kind === 'not_tested'
+                  ? 'bg-bg-page text-text-muted'
+                  : 'bg-badge-warn text-warning'}`}
                     title={t(`rules.pendingHint_${rule.pending_kind ?? 'mismatch'}`)}>
                 {t(`rules.pendingKind_${rule.pending_kind ?? 'mismatch'}`)}
               </span>
@@ -315,6 +334,7 @@ function ImportPanel({
   const [importedCodes, setImportedCodes] = useState<string[]>([])
   // How many rows the last confirm left behind, so the banner can say so.
   const [leftover, setLeftover] = useState(0)
+  const [leftoverQuestions, setLeftoverQuestions] = useState(0)
   // Answers to "which product is this?", keyed by the identity a row carries.
   //
   // A sheet can name a part by a model or package code that exists nowhere in
@@ -457,6 +477,7 @@ function ImportPanel({
       // the same button finishes the job.
       const left = preview.rules.filter((r) => !willImport(r))
       setLeftover(left.length)
+      setLeftoverQuestions(countQuestions(left))
       // Survives a refresh. Only the file name and site are kept — the rows
       // themselves are rebuilt from the sheet against the database as it
       // stands then, which is more correct than restoring a stale snapshot.
@@ -492,6 +513,17 @@ function ImportPanel({
       || paramPicks[`${r.product_id}|${r.param_name_excel}`]) ?? []
   // One entry per unidentified part, not per row: a part with five parameters
   // asks one question, not five.
+  // Questions first. Ordered from the preview alone, never from the answers —
+  // re-sorting as each one is answered would pull the next row out from under
+  // the cursor halfway through a list of six.
+  const orderedRules = useMemo(() => {
+    const needsAnswer = (r: RulePreviewRow) =>
+      r.status === 'no_product_id' || r.status === 'no_cp_param'
+      || r.status === 'no_param_match'
+    const rows = preview?.rules ?? []
+    return [...rows.filter(needsAnswer), ...rows.filter((r) => !needsAnswer(r))]
+  }, [preview])
+
   const unresolved = Array.from(new Map(
     (preview?.rules ?? [])
       .filter((r) => r.status === 'no_product_id')
@@ -528,7 +560,7 @@ function ImportPanel({
           <span className="flex items-center gap-2 text-[13px] text-warning">
             <AlertTriangle size={15} className="shrink-0" />
             {t('rules.resumeUnfinished', {
-              count: unfinished.rows.length, file: unfinished.fileName,
+              count: countQuestions(unfinished.rows), file: unfinished.fileName,
             })}
           </span>
           <span className="flex shrink-0 items-center gap-2">
@@ -624,7 +656,7 @@ function ImportPanel({
           </div>
           {leftover > 0 && (
             <p className="mt-1.5 text-[12.5px] text-text-secondary">
-              {t('rules.importLeftover', { count: leftover })}
+              {t('rules.importLeftover', { count: leftoverQuestions })}
             </p>
           )}
           {importedCodes.length > 0 && (
@@ -658,124 +690,26 @@ function ImportPanel({
             <span className="text-text-muted">({preview.sheets_parsed.join(', ')})</span>
           </div>
 
-          {/* Asked above the table, because until these are answered the rows
-              below are a list of failures rather than a preview. */}
-          {unresolved.length > 0 && (
-            <div className="mb-4 border border-warning/40 bg-badge-warn p-4">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold text-warning">
-                    {t('rules.identifyTitle', { count: unresolved.length })}
-                  </p>
-                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
-                    {t('rules.identifyHint')}
-                  </p>
-                  <div className="mt-3 flex flex-col gap-2">
-                    {unresolved.map((row) => {
-                      const key = identityOf(row)
-                      const options = candidates.filter(
-                        (p) => (!row.vendor_code || p.vendor_code === row.vendor_code)
-                          // "XRW_default" is the bucket an upload lands in when
-                          // the parser could not read a code, and a blank one is
-                          // a parse failure. Neither is a product to map onto.
-                          && p.product_code
-                          && !p.product_code.endsWith('_default'))
-                      return (
-                        <div key={key} className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                          <span className="font-mono font-semibold text-text-primary">
-                            {row.external_code || row.product_code}
-                          </span>
-                          {row.product_code_pjxz && (
-                            <span className="font-mono text-text-muted">
-                              {row.product_code_pjxz}
-                            </span>
-                          )}
-                          <span className="text-text-muted">→</span>
-                          <SearchSelect
-                            className="w-[240px]"
-                            placeholder={t('rules.identifyPick')}
-                            allowCustom
-                            customLabel={(q) => t('rules.identifyCreate', { code: q })}
-                            items={options.map((p) => p.product_code)}
-                            value={resolved[key]?.product_code ?? ''}
-                            onChange={(code) => {
-                              const hit = options.find((p) => p.product_code === code)
-                              setResolved((prev) => {
-                                const next = { ...prev }
-                                if (!code) delete next[key]
-                                // Typed, not picked: the product does not exist
-                                // here yet. id 0 means "create it on confirm",
-                                // which the server already does for a row that
-                                // carries a vendor and a code but no id.
-                                else next[key] = hit ?? {
-                                  id: 0, product_code: code,
-                                  vendor_code: row.vendor_code, vendor_id: 0,
-                                  vendor_name: '', domain: target || null,
-                                }
-                                return next
-                              })
-                            }}
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </div>
+          {/* The count, and nothing else: the questions themselves are asked in
+              the table below, in the cell that is empty because of them. A
+              separate panel listing them again was the same six rows twice. */}
+          {(unresolved.length > 0 || unmatchedParams.length > 0) && (
+            <div className="mb-3 flex items-start gap-2.5 border border-warning/40
+                            bg-badge-warn px-4 py-2.5">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
+              <p className="text-[12.5px] leading-relaxed text-text-secondary">
+                <span className="font-semibold text-warning">
+                  {t('rules.confirmTitle', {
+                    count: unresolved.length + unmatchedParams.length,
+                  })}
+                </span>
+                {' '}
+                {t('rules.confirmHint')}
+              </p>
             </div>
           )}
 
-          {/* Second question, asked the same way: these rows found their product
-              but name a test it does not run. 無錫 head their columns by bias
-              ("VTH  @250uA") while their tester reports VTH1 / VTH2 / VTH3, and
-              nothing but a person can say which. */}
-          {unmatchedParams.length > 0 && (
-            <div className="mb-4 border border-warning/40 bg-badge-warn p-4">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold text-warning">
-                    {t('rules.mapParamTitle', { count: unmatchedParams.length })}
-                  </p>
-                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
-                    {t('rules.mapParamHint')}
-                  </p>
-                  <div className="mt-3 flex flex-col gap-2">
-                    {unmatchedParams.map((row) => {
-                      const key = `${row.product_id}|${row.param_name_excel}`
-                      const names = productParams[row.product_id ?? 0] ?? []
-                      return (
-                        <div key={key} className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                          <span className="w-[110px] shrink-0 truncate font-mono text-text-muted">
-                            {row.product_code}
-                          </span>
-                          <span className="font-mono font-semibold text-text-primary">
-                            {row.param_name_excel}
-                          </span>
-                          <span className="text-text-muted">→</span>
-                          <SearchSelect
-                            className="w-[240px]"
-                            placeholder={t('rules.mapParamPick')}
-                            allowCustom
-                            customLabel={(q) => t('rules.mapParamCreate', { name: q })}
-                            items={names}
-                            value={paramPicks[key] ?? ''}
-                            onChange={(name) => setParamPicks((prev) => {
-                              const next = { ...prev }
-                              if (name) next[key] = name
-                              else delete next[key]
-                              return next
-                            })}
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+
 
           {/* Three statuses that all end in "imported" need separating by what
               they cost, not by what they are called. */}
@@ -799,10 +733,43 @@ function ImportPanel({
                 </tr>
               </thead>
               <tbody>
-                {preview.rules.map((row, i) => (
-                  <ImportPreviewRow key={i} row={row} t={t}
-                                    resolvedAs={resolved[identityOf(row)]?.product_code}
-                                    mappedTo={paramPicks[`${row.product_id}|${row.param_name_excel}`]} />
+                {orderedRules.map((row, i) => (
+                  <ImportPreviewRow
+                    key={i}
+                    row={row}
+                    t={t}
+                    resolvedAs={resolved[identityOf(row)]?.product_code}
+                    mappedTo={paramPicks[`${row.product_id}|${row.param_name_excel}`]}
+                    productOptions={candidates
+                      .filter((p) => (!row.vendor_code || p.vendor_code === row.vendor_code)
+                        && p.product_code && !p.product_code.endsWith('_default'))
+                      .map((p) => p.product_code)}
+                    paramOptions={productParams[row.product_id ?? 0] ?? []}
+                    // Keyed on the part, not the row: answering once settles
+                    // every row of the same model at the same time.
+                    onPickProduct={(code) => {
+                      const key = identityOf(row)
+                      const hit = candidates.find(
+                        (p) => p.product_code === code
+                          && (!row.vendor_code || p.vendor_code === row.vendor_code))
+                      setResolved((prev) => {
+                        const next = { ...prev }
+                        if (!code) delete next[key]
+                        else next[key] = hit ?? {
+                          id: 0, product_code: code, vendor_code: row.vendor_code,
+                          vendor_id: 0, vendor_name: '', domain: target || null,
+                        }
+                        return next
+                      })
+                    }}
+                    onPickParam={(name) => setParamPicks((prev) => {
+                      const next = { ...prev }
+                      const key = `${row.product_id}|${row.param_name_excel}`
+                      if (name) next[key] = name
+                      else delete next[key]
+                      return next
+                    })}
+                  />
                 ))}
               </tbody>
             </table>
@@ -835,14 +802,22 @@ function ImportPanel({
   )
 }
 
-function ImportPreviewRow({ row, t, resolvedAs, mappedTo }: {
+function ImportPreviewRow({
+  row, t, resolvedAs, mappedTo, productOptions, paramOptions,
+  onPickProduct, onPickParam,
+}: {
   row: RulePreviewRow
-  t: (k: string) => string
+  t: (k: string, o?: Record<string, unknown>) => string
   /** Set once a person has said which product this row's 型號 is. */
   resolvedAs?: string
   /** Set once a person has said which test this row's column heading is. */
   mappedTo?: string
+  productOptions?: string[]
+  paramOptions?: string[]
+  onPickProduct?: (code: string) => void
+  onPickParam?: (name: string) => void
 }) {
+  const needsParam = row.status === 'no_cp_param' || row.status === 'no_param_match' 
   const isGood = IMPORTABLE_STATUSES.includes(row.status) || !!resolvedAs || !!mappedTo
   const bgClass = isGood ? '' : 'bg-red-50/50'
 
@@ -862,7 +837,23 @@ function ImportPreviewRow({ row, t, resolvedAs, mappedTo }: {
     <tr className={`border-b border-border-light ${bgClass}`}>
       <td className="px-3 py-2 whitespace-nowrap"><StatusBadge status={effective} t={t} /></td>
       <td className="px-3 py-2 font-medium">
-        {resolvedAs ? (
+        {row.status === 'no_product_id' && onPickProduct ? (
+          // Asked where the answer belongs: this cell is blank *because* the
+          // model is unknown, so the control goes in it rather than in a panel
+          // that repeats the row above the table.
+          <span className="flex flex-col gap-1">
+            <span className="font-mono text-[11.5px] text-text-muted">{row.product_code}</span>
+            <SearchSelect
+              className="w-[190px]"
+              placeholder={t('rules.identifyPick')}
+              allowCustom
+              customLabel={(q) => t('rules.identifyCreate', { code: q })}
+              items={productOptions ?? []}
+              value={resolvedAs ?? ''}
+              onChange={onPickProduct}
+            />
+          </span>
+        ) : resolvedAs ? (
           <span className="flex items-center gap-1.5">
             <span className="text-text-muted line-through">{row.product_code}</span>
             <span className="text-text-muted">→</span>
@@ -875,7 +866,17 @@ function ImportPreviewRow({ row, t, resolvedAs, mappedTo }: {
       <td className="px-3 py-2 text-text-secondary">{row.vendor_code}</td>
       <td className="px-3 py-2 text-text-secondary font-mono text-xs">{row.param_name_excel}</td>
       <td className="px-3 py-2 font-mono text-xs">
-        {mappedTo
+        {needsParam && onPickParam ? (
+          <SearchSelect
+            className="w-[190px]"
+            placeholder={t('rules.mapParamPick')}
+            allowCustom
+            customLabel={(q) => t('rules.mapParamCreate', { name: q })}
+            items={paramOptions ?? []}
+            value={mappedTo ?? ''}
+            onChange={onPickParam}
+          />
+        ) : mappedTo
           ? <span className="text-accent">{mappedTo}</span>
           : row.param_name_matched
             ? (
@@ -1469,8 +1470,11 @@ export default function RulesPage() {
     return arr
   }, [rules, filterVendor, filterSite, filterProduct, filterParam, onlyPending])
 
+  // Only what someone can act on. "This recipe does not run that test" is
+  // worth showing on the row and worth nothing in a count of problems.
   const pendingCount = useMemo(
-    () => rules.filter((r) => r.measured === false).length, [rules])
+    () => rules.filter((r) => r.measured === false
+      && r.pending_kind !== 'not_tested').length, [rules])
 
   const totalRulesShown = useMemo(
     () => groups.reduce((s, g) => s + g.rules.length, 0),
@@ -1619,7 +1623,7 @@ export default function RulesPage() {
                            bg-badge-warn px-4 py-2 text-sm font-medium text-warning cursor-pointer"
               >
                 <AlertTriangle size={16} />
-                {t('rules.unfinishedBadge', { count: unfinishedImport.rows.length })}
+                {t('rules.unfinishedBadge', { count: countQuestions(unfinishedImport.rows) })}
               </button>
             )}
             {pendingCount > 0 && (

@@ -206,7 +206,7 @@
     "importedSkipped": "略过 {{count}} 条",
     "importedProducts": "建立 {{count}} 个型号",
     "importedNothing": "没有任何变更",
-    "importLeftover": "还有 {{count}} 列没有导入（型号或测项没指定）。下面只剩这些，补完后再按一次「确认导入」即可；直接关掉也可以，已导入的不受影响。",
+    "importLeftover": "还有 {{count}} 项没有确认。下面只剩这些，指定完再按一次「确认导入」即可；直接关掉也可以，已导入的不受影响，之后从右上角「需确认」回来。",
     "importRemaining": "导入这 {{count}} 列",
     "pendingCount": "{{count}} 条没在检查",
     "pendingDuplicate": "与 {{name}} 重复，可删除",
@@ -221,7 +221,17 @@
     "pendingHint_heading": "这个名称是规格书的栏位写法（例如 RDSON @10V），测试程序报的是 RDS1_-10V&Bin7 这种。限值已经存着，但这个型号还没上传过 CP 档，要等数据进来看到实际测项名称才改得了。在那之前这条规则不会检查任何东西。",
     "pendingHint_duplicate": "正确名称的规则已经存在，这条从来没检查过任何数据。确认要保留哪一组限值后，把这条删掉。",
     "pendingHint_mismatch": "这个型号的 CP 档从来没报过这个测项名称，所以还没有任何数据被它检查过。名称对不上，要改。",
-    "unfinishedBadge": "{{count}} 列待指定型号"
+    "unfinishedBadge": "需确认 {{count}} 项",
+    "pendingKind_not_tested": "此程序未测",
+    "pendingHint_not_tested": "这个型号的 CP 测试程序没有跑这个量测项目，所以限值存着但没有数据可以检查。这不是设定错误——测试涵盖范围本来就由测试程序决定。等厂商的程序加测这一项，限值会自动开始生效。",
+    "confirmTitle": "有 {{count}} 项需要你确认",
+    "confirmHint": "这些名称系统对不到自己的数据：表上的型号跟 CP 档用的不同，或栏位名称跟测试程序报的测项名不同。指定一次之后就会记住，以后同一份表自动套用。暂时不确定的也可以直接输入新名称先建起来。",
+    "confirmColKind": "类型",
+    "confirmColName": "表上的名称",
+    "confirmColContext": "所属",
+    "confirmColTarget": "对应到",
+    "confirmKindModel": "型号",
+    "confirmKindParam": "电性项目"
   },
   "specs": {
     "title": "封装测规管理",

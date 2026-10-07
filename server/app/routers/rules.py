@@ -31,8 +31,9 @@ from app.schemas.rules import (
     RulesImportResult,
 )
 from app.services.rules_import_parser import (
-    _HEADING, build_import_preview, fuzzy_match_param, get_product_param_names,
+    build_import_preview, fuzzy_match_param, get_product_param_names,
     parse_review_rules_excel)
+from app.services.param_resolve import unresolved_rules, was_tested
 from app.services.rules_export import build_rules_workbook, current_version
 from app.services import audit
 
@@ -108,37 +109,15 @@ def list_rules(
     for r, _p, _v in rows:
         named.setdefault(r.product_id, set()).add(r.param_name)
 
-    def never_matches(name: str) -> bool:
-        """A name a CP file cannot report, whatever data turns up later.
-
-        "RDSON  @10V" is how a datasheet heads a column; a test program reports
-        "RDS1_-10V&Bin7". A rule stored under the heading is not waiting for
-        data — it is waiting for a correction, and until now the two looked
-        identical: a product with no CP data passed the check whatever its
-        rules were called.
-        """
-        return bool(_HEADING.match(name or ""))
-
-    def _measured(rule) -> bool:
-        # No CP data yet: nothing is wrong that anyone can act on. The name may
-        # be a spec-sheet heading, but the system corrects those itself the
-        # moment the first file arrives, so flagging them now asks the customer
-        # to fix something that is both not their mistake and not yet fixable.
-        if rule.product_id not in reported:
-            return True
-        return rule.param_name in reported[rule.product_id]
-
-    def _pending_kind(rule):
-        if _measured(rule):
-            return None
-        if diagnose(rule)[0]:
-            return "duplicate"
-        # Data is here and the structural reading still cannot place it, or
-        # places it ambiguously. That is the only case left that needs a person.
-        return "heading" if never_matches(rule.param_name) else "mismatch"
+    # The same answer the engine uses when it judges, so the list cannot call a
+    # rule unchecked while the engine is applying it — which is what happened,
+    # and what sent the customer off to correct a name that was already working.
+    resolved: dict[int, set] = {}
+    for pid, names in named.items():
+        resolved[pid] = set(unresolved_rules(names, reported.get(pid, ())))
 
     def diagnose(rule):
-        """(duplicate_of, suggested_name) for a rule nothing reports."""
+        """(duplicate_of, suggested_name) for a rule that answers for nothing."""
         names = reported.get(rule.product_id) or set()
         if not names:
             return None, None
@@ -149,6 +128,20 @@ def list_rules(
         if hit in named.get(rule.product_id, set()):
             return hit, None
         return None, hit
+
+    def _measured(rule) -> bool:
+        return rule.param_name not in resolved.get(rule.product_id, set())
+
+    def _pending_kind(rule):
+        if _measured(rule):
+            return None
+        if diagnose(rule)[0]:
+            return "duplicate"
+        # The program did not run this measurement. Nothing to correct, and
+        # nobody's mistake — a CP recipe covers what it covers.
+        if not was_tested(rule.param_name, reported.get(rule.product_id, ())):
+            return "not_tested"
+        return "mismatch"
 
     out: list[ReviewRuleResponse] = []
     for rule, product, vendor in rows:
