@@ -13,6 +13,20 @@ export interface WaferRow {
   status: 'PASS' | 'WARN' | 'FAIL'
 }
 
+/** One vendor bar and how the lot did against it. The verdict and the number
+ *  beside it can come from different measurements — a lot at 100% on the site
+ *  basis is still held when its 特規 yield is 57% against a bar of 90% — so
+ *  the page needs the gate's own reading to explain itself. */
+export interface GateOutcome {
+  vendorCode?: string | null
+  level: string
+  /** null when the product has no limits at that grade, so the bar was skipped. */
+  value?: number | null
+  passMin: number
+  warnMin: number
+  verdict?: string | null
+}
+
 export interface LotReviewSummary {
   lotId: string
   vendor: string
@@ -35,6 +49,8 @@ export interface LotReviewSummary {
   reviewed?: boolean
   /** Review rules on this product. Zero means there is nothing to judge against. */
   ruleCount?: number
+  /** Vendor acceptance bars in force for this lot, each with what it read. */
+  gates?: GateOutcome[]
   passMin?: number | null
   warnMin?: number | null
   basis?: string | null

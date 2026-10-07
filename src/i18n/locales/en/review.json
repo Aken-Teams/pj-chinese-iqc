@@ -110,7 +110,11 @@
     "WARN": "Warning",
     "HOLD": "Hold",
     "notReviewed": "This lot has not been reviewed yet — the verdict above is a live reading. Run 執行審核 to fill the CP / TMTT columns.",
-    "overridden": "Overridden (was {{from}})"
+    "overridden": "Overridden (was {{from}})",
+    "gate": "{{vendor}} {{level}} {{value}}%",
+    "gateTitle": "Vendor bar",
+    "gateBands": "This vendor's {{level}} bar: PASS ≥ {{pass}}%, WARN ≥ {{warn}}%",
+    "gateWorst": "The site verdict and every vendor bar are judged separately and the worst one stands. The percentage on the left is the yield on the site basis, which is not the figure a bar reads."
   },
   "map": {
     "sampled": "This file carries {{count}} probed sites rather than every die, so the map is drawn as points.",

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle, AlertTriangle, XCircle, Loader2, Undo2 } from 'lucide-react'
 import InfoHint from '@/components/ui/InfoHint'
+import { useLevelNames } from '@/i18n/levels'
 import { confirmJudgement, type LotReviewSummary } from '@/services/review'
 
 interface JudgementBarProps {
@@ -42,6 +43,11 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // CP / TMTT / 特規, the same names the rest of the app uses.
+  const L = useLevelNames()
+  const levelName = (lv: string) =>
+    ({ q1: L.cp, q2: L.tmtt, q3: L.special } as Record<string, string>)[lv] ?? lv
+
   const system = summary.judgement
   const confirmed = summary.confirmedJudgement
   if (!system && !confirmed) return null
@@ -62,6 +68,11 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
     } finally { setBusy(false) }
   }
 
+  // Bars that actually read something. One with no limits at that grade was
+  // skipped, not failed, and listing it as "—" invites a hunt for a problem
+  // that is not there.
+  const gates = (summary.gates ?? []).filter((g) => g.value !== null && g.value !== undefined)
+
   return (
     <div className={`mt-5 border ${tone.border} ${tone.bg}`}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
@@ -80,6 +91,34 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
             ]}
           />
         </span>
+
+        {/* Which bar held the lot. The figure beside the verdict is the
+            site's own basis, so on a lot held by a vendor bar the two do not
+            match — "異常 · 100.00%" with nothing to explain it. Each bar says
+            what it read and against what. */}
+        {gates.map((g) => (
+          <span
+            key={`${g.vendorCode}-${g.level}`}
+            className={`flex items-center gap-1.5 px-2 py-0.5 text-[12px] ${
+              g.verdict && g.verdict !== 'PASS'
+                ? 'bg-bg-card font-semibold text-error'
+                : 'text-text-secondary'}`}
+          >
+            {t('judge.gate', {
+              vendor: g.vendorCode ?? '',
+              level: levelName(g.level),
+              value: pct(g.value),
+            })}
+            <InfoHint
+              title={t('judge.gateTitle')}
+              lines={[
+                t('judge.gateBands', { level: levelName(g.level),
+                                       pass: pct(g.passMin), warn: pct(g.warnMin) }),
+                `— ${t('judge.gateWorst')}`,
+              ]}
+            />
+          </span>
+        ))}
 
         {/* A confirmed verdict that differs from the computed one is the whole
             reason this step exists, so say so rather than showing one number. */}

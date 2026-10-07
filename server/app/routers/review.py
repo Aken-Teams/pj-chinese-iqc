@@ -8,7 +8,9 @@ from app.dependencies import get_db, get_current_user, assert_lot_visible, can_s
 from app.models.audit import LotJudgement
 from app.models.review import ReviewThreshold
 from app.models.user import User
-from app.services.judgement import classify, get_thresholds, judge_lot, lot_yield
+from app.services.judgement import (
+    classify, get_thresholds, judge_lot, level_gates, lot_yield,
+)
 from app.models.lot import Lot
 from app.models.wafer import Wafer
 from app.models.product import Product
@@ -16,6 +18,7 @@ from app.models.vendor import Vendor
 from app.models.review import ReviewResult, ReviewRule
 from app.models.die_data import DieData, ElectricalValue
 from app.schemas.review import (
+    GateOutcome,
     ReviewExecuteRequest,
     LotReviewSummary,
     WaferReviewRow,
@@ -268,6 +271,19 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         judged_yield = lot_yield(db, lot, basis)
         judgement = classify(judged_yield, pass_min, warn_min)
 
+    # Every extra bar this lot's vendor is held to, with the yield each one
+    # read. Computed here rather than stored so it always reflects the bars as
+    # they are now, the same way the verdict does when the review re-runs.
+    vendor_code = vendor.code if vendor else None
+    gate_rows = []
+    for level, gate_pass, gate_warn in level_gates(db, lot):
+        measured = lot_yield(db, lot, level)
+        gate_rows.append(GateOutcome(
+            vendorCode=vendor_code, level=level, value=measured,
+            passMin=gate_pass, warnMin=gate_warn,
+            verdict=classify(measured, gate_pass, gate_warn),
+        ))
+
     confirmed_by = None
     if lot.confirmed_by:
         who = db.query(User).filter(User.id == lot.confirmed_by).first()
@@ -291,6 +307,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         # reading, and Q1/Q2 columns stay N/A until the review has run.
         reviewed=(lot.status == "reviewed"),
         ruleCount=len(rule_rows),
+        gates=gate_rows,
         passMin=pass_min,
         warnMin=warn_min,
         basis=basis,

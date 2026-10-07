@@ -456,8 +456,7 @@
     "gateDuplicate": "此廠商的該等級已有門檻",
     "gateNoLimits": "此等級若未設限值，該門檻不會生效",
     "expand": "展開設定",
-    "collapse": "收合",
-    "gateMeans": "判定結果"
+    "collapse": "收合"
   },
   "copySite": {
     "title": "複製到其他廠區",

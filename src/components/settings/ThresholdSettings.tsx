@@ -68,9 +68,6 @@ export default function ThresholdSettings({ open, onClose }: {
     { value: 'q2', label: L.tmtt },
     { value: 'q3', label: L.special },
   ]
-  const levelLabel = (lv?: string | null) =>
-    LEVELS.find((x) => x.value === lv)?.label ?? lv ?? ''
-
   const siteRows = rows?.filter((r) => !r.level) ?? []
   const gatesFor = (domain: string | null) =>
     (rows ?? []).filter((r) => r.level && r.domain === domain)
@@ -243,32 +240,26 @@ export default function ThresholdSettings({ open, onClose }: {
             <span className="py-1 text-[12px] text-text-muted">{t('thresholds.gateNone')}</span>
           )}
 
-          {/* A column header carries the labels once instead of every row
-              repeating 廠商 / 等級 / PASS / WARN. Each gate is then one line
-              on a fixed grid, so two gates can be read down the column —
-              wrapped inline labels pushed the sentence and the delete button
-              onto a second line and the rows ran together. */}
-          {gatesFor(r.domain).length > 0 && (
-            <div className={`${GATE_COLS} border-b border-border-light/60 pb-1
-                             text-[10.5px] font-bold uppercase tracking-[0.5px]
-                             text-text-tertiary`}>
-              <span>{t('thresholds.gateVendor')}</span>
-              <span>{t('thresholds.gateLevel')}</span>
-              <span className="text-right">{t('thresholds.passMin')} %</span>
-              <span className="text-right">{t('thresholds.warnMin')} %</span>
-              <span>{t('thresholds.gateMeans')}</span>
-              <span />
-            </div>
-          )}
-
+          {/* One line that reads as a sentence, like the site row above it:
+              捷捷微 的 特規 PASS ≥ 97 % WARN ≥ 95 % 低於 95.0% 判 HOLD.
+              A header row was tried first and read worse — "PASS ≥ %" is
+              wider than the box it labelled so it sat over the column to its
+              left, and the widest column was given to a sentence that only
+              repeated the WARN figure two columns along. The two dropdowns
+              say what they are by what they contain, so they need no label;
+              the two numbers do not, so they keep theirs. */}
           {gatesFor(r.domain).map((g) => (
-            <div key={key(g)} className={`${GATE_COLS} border-b border-border-light/40 py-1.5
-                                          last:border-0`}>
+            <div key={key(g)}
+                 className="flex items-center gap-x-3 border-b border-border-light/40
+                            py-1.5 last:border-0">
               {/* Select, not a native <select>: the option popup of a native
                   one is drawn by the browser and cannot be themed, so these
-                  two were the only OS-styled controls on the page. */}
+                  two were the only OS-styled controls on the page. Fixed
+                  widths so a second gate lines up under the first. */}
               <Select
                 size="field"
+                ariaLabel={t('thresholds.gateVendor')}
+                className="w-[150px] shrink-0"
                 options={vendors.map((v) => ({
                   value: v.code,
                   label: v.name && v.name !== v.code ? `${v.code} ${v.name}` : v.code,
@@ -278,18 +269,29 @@ export default function ThresholdSettings({ open, onClose }: {
               />
               <Select
                 size="field"
+                ariaLabel={t('thresholds.gateLevel')}
+                className="w-[84px] shrink-0"
                 options={LEVELS.map((lv) => ({ value: lv.value, label: lv.label }))}
                 value={g.level ?? 'q3'}
                 onChange={(v) => editGate(g, { level: v })}
               />
-              <Pct value={g.passMin} onChange={(v) => editGate(g, { passMin: Number(v) / 100 })} />
-              <Pct value={g.warnMin} onChange={(v) => editGate(g, { warnMin: Number(v) / 100 })} />
+
+              <Field
+                label={t('thresholds.passMin')}
+                value={g.passMin}
+                onChange={(v) => editGate(g, { passMin: Number(v) / 100 })}
+              />
+              <Field
+                label={t('thresholds.warnMin')}
+                value={g.warnMin}
+                onChange={(v) => editGate(g, { warnMin: Number(v) / 100 })}
+              />
 
               <span className="truncate text-[12px] text-text-muted">
-                {levelLabel(g.level)} {t('thresholds.holdBelow', { warn: (g.warnMin * 100).toFixed(1) })}
+                {t('thresholds.holdBelow', { warn: (g.warnMin * 100).toFixed(1) })}
               </span>
 
-              <div className="flex items-center justify-end gap-1.5">
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
                 {saved === key(g) && (
                   <span className="flex items-center gap-1 text-[12px] text-success">
                     <Check size={13} /> {t('thresholds.savedOk')}
@@ -340,26 +342,6 @@ export default function ThresholdSettings({ open, onClose }: {
     document.body,
   )
 }
-
-/** Vendor / level / PASS / WARN / what it means / actions.
- *  One definition, used by both the header and every row, so the two cannot
- *  drift apart. */
-const GATE_COLS = 'grid grid-cols-[150px_88px_84px_84px_1fr_auto] items-center gap-x-3'
-
-
-/** The percent input alone: in the grid the column header carries the label. */
-function Pct({ value, onChange }: { value: number; onChange: (pct: string) => void }) {
-  return (
-    <input
-      type="number" min={0} max={100} step={0.1}
-      value={(value * 100).toFixed(1)}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full border border-border-light bg-bg-page px-2 py-1 text-right
-                 text-[13px] tabular-nums outline-none focus:border-accent/60"
-    />
-  )
-}
-
 
 function Field({ label, value, onChange }: {
   label: string

@@ -20,6 +20,9 @@ interface SelectProps {
    *  dropdown and an input sit in the same line and should look like siblings
    *  rather than one of them having been shrunk. */
   size?: 'sm' | 'md' | 'field'
+  /** What this dropdown chooses, for a row that carries no visible label
+   *  because the options name themselves. */
+  ariaLabel?: string
 }
 
 /**
@@ -36,6 +39,7 @@ export default function Select({
   className = '',
   align = 'left',
   size = 'md',
+  ariaLabel,
 }: SelectProps) {
   const [open, setOpen] = useState(false)
   // Placement is computed on open so the menu never spills past the viewport:
@@ -97,6 +101,7 @@ export default function Select({
         onClick={toggle}
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         disabled={disabled}
+        aria-label={ariaLabel}
         className={`w-full flex items-center justify-between border bg-white text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
           trigger
         } ${open ? 'border-accent' : 'border-border-light hover:border-accent/60'}`}

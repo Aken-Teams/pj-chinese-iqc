@@ -45,6 +45,24 @@ class WaferReviewRow(BaseModel):
     status: str
 
 
+class GateOutcome(BaseModel):
+    """One vendor acceptance bar and how this lot did against it.
+
+    Reported because the verdict and the number beside it can come from
+    different measurements: 祥瑞微's lot reads 100% on the site basis and is
+    still held, because its 特規 yield is 40% against a bar of 90%. Without
+    this the bar said "異常 · 100.00%" and nothing on the page explained it.
+    """
+    vendorCode: str | None = None
+    level: str
+    # None when the product has no limits at that grade, which is why the
+    # gate was skipped rather than failed.
+    value: float | None = None
+    passMin: float
+    warnMin: float
+    verdict: str | None = None
+
+
 class LotReviewSummary(BaseModel):
     lotId: str
     vendor: str
@@ -74,6 +92,9 @@ class LotReviewSummary(BaseModel):
     # Q columns read N/A. Said once and plainly, because three N/A cards each
     # carrying an "if you have set rules, press…" sentence reads as a fault.
     ruleCount: int = 0
+    # Vendor bars in force for this lot, each with the yield it was measured
+    # on. Empty when the site has none.
+    gates: list[GateOutcome] = []
     passMin: float | None = None
     warnMin: float | None = None
     basis: str | None = None
