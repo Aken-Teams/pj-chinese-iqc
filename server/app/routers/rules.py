@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -16,6 +17,7 @@ from app.services.site_copy import CopyError, copy_product_to_site
 from app.models.user import User
 from app.models.lot import Lot
 from app.models.product import Product
+from app.models.param_alias import ParamAlias
 from app.models.review import ReviewRule, RuleRevision
 from app.models.spec import PackagingSpec
 from app.models.vendor import Vendor
@@ -28,7 +30,9 @@ from app.schemas.rules import (
     RulesImportConfirmRequest,
     RulesImportResult,
 )
-from app.services.rules_import_parser import build_import_preview, parse_review_rules_excel
+from app.services.rules_import_parser import (
+    _HEADING, build_import_preview, fuzzy_match_param, get_product_param_names,
+    parse_review_rules_excel)
 from app.services.rules_export import build_rules_workbook, current_version
 from app.services import audit
 
@@ -84,8 +88,70 @@ def list_rules(
         q = q.filter(ReviewRule.product_id == product_id)
     q = q.order_by(Vendor.code, Product.product_code, ReviewRule.param_name)
 
+    rows = q.all()
+    # One query for every product on the page rather than one per rule.
+    reported: dict[int, set] = {}
+    pids = {r.product_id for r, _p, _v in rows}
+    if pids:
+        for pid, name in db.execute(text("""
+            SELECT DISTINCT l.product_id, ev.param_name
+            FROM electrical_values ev
+            JOIN die_data dd ON ev.die_id = dd.id
+            JOIN wafers w ON dd.wafer_id = w.id
+            JOIN lots l ON w.lot_id = l.id
+            WHERE l.product_id IN :pids
+        """).bindparams(bindparam("pids", expanding=True)), {"pids": list(pids)}):
+            reported.setdefault(pid, set()).add(name)
+
+    # Rule names per product, for telling a leftover from a misspelling.
+    named: dict[int, set] = {}
+    for r, _p, _v in rows:
+        named.setdefault(r.product_id, set()).add(r.param_name)
+
+    def never_matches(name: str) -> bool:
+        """A name a CP file cannot report, whatever data turns up later.
+
+        "RDSON  @10V" is how a datasheet heads a column; a test program reports
+        "RDS1_-10V&Bin7". A rule stored under the heading is not waiting for
+        data — it is waiting for a correction, and until now the two looked
+        identical: a product with no CP data passed the check whatever its
+        rules were called.
+        """
+        return bool(_HEADING.match(name or ""))
+
+    def _measured(rule) -> bool:
+        # No CP data yet: nothing is wrong that anyone can act on. The name may
+        # be a spec-sheet heading, but the system corrects those itself the
+        # moment the first file arrives, so flagging them now asks the customer
+        # to fix something that is both not their mistake and not yet fixable.
+        if rule.product_id not in reported:
+            return True
+        return rule.param_name in reported[rule.product_id]
+
+    def _pending_kind(rule):
+        if _measured(rule):
+            return None
+        if diagnose(rule)[0]:
+            return "duplicate"
+        # Data is here and the structural reading still cannot place it, or
+        # places it ambiguously. That is the only case left that needs a person.
+        return "heading" if never_matches(rule.param_name) else "mismatch"
+
+    def diagnose(rule):
+        """(duplicate_of, suggested_name) for a rule nothing reports."""
+        names = reported.get(rule.product_id) or set()
+        if not names:
+            return None, None
+        hit, score = fuzzy_match_param(rule.param_name, sorted(names))
+        if not hit or score < 0.95:
+            return None, None
+        # The right name already carries limits: this row is the leftover.
+        if hit in named.get(rule.product_id, set()):
+            return hit, None
+        return None, hit
+
     out: list[ReviewRuleResponse] = []
-    for rule, product, vendor in q.all():
+    for rule, product, vendor in rows:
         out.append(ReviewRuleResponse(
             id=rule.id,
             product_id=rule.product_id,
@@ -99,6 +165,15 @@ def list_rules(
             product_code=product.product_code if product else None,
             vendor_code=vendor.code if vendor else None,
             domain=product.domain if product else None,
+            # No CP data at all for the product is "not yet", not "wrong" — the
+            # rule is only marked when there is data and this name is not in it.
+            measured=_measured(rule),
+            pending_kind=_pending_kind(rule),
+            **dict(zip(("duplicate_of", "suggested_name"),
+                       diagnose(rule)
+                       if rule.product_id in reported
+                       and rule.param_name not in reported[rule.product_id]
+                       else (None, None))),
         ))
     return out
 
@@ -383,20 +458,23 @@ def import_preview(
     target_domain = site if (site and can_see_all_domains(user)) else user.domain
     preview_rows = build_import_preview(db, raw_rules, target_domain)
 
-    # Importable covers everything the confirm step can actually write. A row
-    # with no parameter match still has a name (the Excel one) and limits, and
-    # import-confirm has always been able to create it — only the preview
-    # counted it as a blocked warning, which made "set the rules up before the
-    # first CP file arrives" impossible. Only a missing vendor is fatal.
+    return _preview_response(dest, parsed, preview_rows)
+
+
+def _preview_response(dest, parsed, preview_rows) -> RulesImportPreview:
+    """Shared by the upload path and the resume path, so a sheet read again
+    later is counted exactly as it was the first time."""
+    # Importable covers everything the confirm step can actually write.
     ready = sum(
         1 for r in preview_rows
-        if r["status"] in ("ready", "update_existing", "auto_create", "new_param", "no_param_match")
+        if r["status"] in ("ready", "update_existing", "auto_create",
+                           "new_param", "new_param_heading")
     )
     warning = sum(
         1 for r in preview_rows
-        if r["status"] in ("no_param_match", "no_vendor")
+        if r["status"] in ("new_param_heading", "no_param_match", "no_cp_param",
+                           "no_product_id", "no_vendor")
     )
-
     return RulesImportPreview(
         file_path=dest,
         sheets_parsed=parsed["sheets_parsed"],
@@ -405,6 +483,39 @@ def import_preview(
         warning_count=warning,
         rules=[RulePreviewRow(**r) for r in preview_rows],
     )
+
+
+@router.post("/import-preview-saved", response_model=RulesImportPreview)
+def import_preview_saved(
+    file_name: str = Form(...),
+    lang: str = Form("zh-TW"),
+    site: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Re-read a sheet already uploaded, by its original name.
+
+    Rows that could not be identified were only ever page state: refreshing
+    took them with it, and the only way back to "these 6 still need a model"
+    was to find the file and upload it again. The file is already on disk under
+    a deterministic name, so reading it again is cheaper and — because the
+    preview is rebuilt against the database as it stands now — more correct
+    than restoring what the browser remembered.
+    """
+    dest = os.path.join(settings.UPLOAD_DIR, f"rules_import_{os.path.basename(file_name)}")
+    if not os.path.exists(dest):
+        raise HTTPException(404, _err(lang, "no_file"))
+
+    target = site or user.domain
+    if can_see_all_domains(user) and not target:
+        raise HTTPException(400, _err(lang, "no_site_for_import"))
+
+    try:
+        parsed = parse_review_rules_excel(dest)
+    except Exception as e:
+        raise HTTPException(400, _err(lang, "parse_failed", detail=str(e)))
+    rows = build_import_preview(db, parsed["rules"], domain=target)
+    return _preview_response(dest, parsed, rows)
 
 
 @router.post("/import-confirm", response_model=RulesImportResult)
@@ -444,7 +555,12 @@ def import_confirm(
     # guard lives here too: a blocked row that slipped through would write the
     # exact thing the preview exists to prevent — a limit on a parameter name no
     # CP file reports, which reads as configured and measures nothing.
-    BLOCKED = {"no_vendor", "no_cp_param"}
+    # no_param_match joins them: it only ever fires when the product *does*
+    # have CP parameters and none of them is this one, so the rule would sit in
+    # the table measuring nothing. A product with no CP data yet is a different
+    # status (new_param) and still imports — setting limits ahead of a first
+    # delivery is normal.
+    BLOCKED = {"no_vendor", "no_cp_param", "no_param_match"}
 
     for item in req.rules:
         status = getattr(item, "status", "") or ""
@@ -453,7 +569,8 @@ def import_confirm(
         # that answer arrives as a product_id on a row the server itself had
         # refused — the whole point being that the mapping exists nowhere in the
         # data and only a person can supply it.
-        if status in BLOCKED or (status == "no_product_id" and not item.product_id):
+        resolved_by_hand = (item.param_name_excel or "") not in ("", item.param_name)
+        if (status in BLOCKED and not resolved_by_hand)                 or (status == "no_product_id" and not item.product_id):
             skipped += 1
             continue
         product_id = item.product_id
@@ -506,6 +623,19 @@ def import_confirm(
                 if item.product_code_pjxz and not prod.package_code:
                     prod.package_code = item.product_code_pjxz
 
+        # A heading resolved by hand is worth keeping. Recorded per product,
+        # because the same heading means a different test on a different part.
+        heading = (item.param_name_excel or "").strip()
+        if heading and heading != item.param_name:
+            known = (db.query(ParamAlias)
+                     .filter(ParamAlias.product_id == product_id,
+                             ParamAlias.sheet_name == heading).first())
+            if known is None:
+                db.add(ParamAlias(product_id=product_id, sheet_name=heading,
+                                  param_name=item.param_name, created_by=user.id))
+            elif known.param_name != item.param_name:
+                known.param_name = item.param_name
+
         existing = (
             db.query(ReviewRule)
             .filter(
@@ -514,6 +644,20 @@ def import_confirm(
             )
             .first()
         )
+        if existing is None and item.rename_from:
+            # The same limit under a name the CP files never report. Renaming
+            # it keeps one rule where there would otherwise be two, one of them
+            # permanently unmeasured.
+            existing = (
+                db.query(ReviewRule)
+                .filter(
+                    ReviewRule.product_id == product_id,
+                    ReviewRule.param_name == item.rename_from,
+                )
+                .first()
+            )
+            if existing is not None:
+                existing.param_name = item.param_name
         if existing:
             existing.q1_lower = item.q1_lower
             existing.q1_upper = item.q1_upper
@@ -662,3 +806,16 @@ def list_rule_revisions(
         "rulesAfter": r.rules_after,
         "changeCount": len(r.changes or []),
     } for r in rows]
+
+
+@router.get("/products/{product_id}/params", response_model=list[str])
+def list_product_params(product_id: int, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """The tests this product's CP files actually report.
+
+    What the import preview offers when a sheet's column heading names no test
+    the product runs. Only these names are worth choosing: a limit on anything
+    else is never measured.
+    """
+    product = _owned_product(db, product_id, user)
+    return get_product_param_names(db, product.id)

@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.models.wafer import Wafer
 from app.models.die_data import DieData, ElectricalValue
 from app.models.review import ReviewResult, ReviewRule
+from app.services.rules_import_parser import (
+    fuzzy_match_param, match_datasheet_heading)
 from app.models.spec import CpSpec
 
 
@@ -171,6 +173,40 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
     spec_rows = db.query(CpSpec).filter(CpSpec.lot_id == lot_id).all()
     for s in spec_rows:
         cp_spec_map[s.param_name] = s
+
+    # A spec sheet names a measurement the way a datasheet does — "BVDSS
+    # @250uA" — and a test program names a test: "BVDS1_250uA&Bin5". Both are
+    # right in their own document, and the exact lookup above matches neither to
+    # the other, so a limit the customer did set went unchecked and nothing said
+    # so.
+    #
+    # Resolved here rather than by correcting the rule, because the direction
+    # matters: a CP upload must not rewrite the specification it is judged
+    # against. The stored rule keeps the name the customer wrote; this only
+    # decides which rule answers for which measured parameter, and only when
+    # exactly one rule can — two is a question about which test the limit was
+    # for, and nobody but the person who wrote it can answer that.
+    if rules:
+        # What this lot actually measured. cp_specs lists what the file declared
+        # limits for, which is a subset — a parameter can be reported with no
+        # limit of its own, and that is exactly the kind the spec sheet supplies.
+        measured = {r[0] for r in db.execute(text("""
+            SELECT DISTINCT ev.param_name
+            FROM electrical_values ev
+            JOIN die_data dd ON ev.die_id = dd.id
+            JOIN wafers w ON dd.wafer_id = w.id
+            WHERE w.lot_id = :lot
+        """), {"lot": lot_id})}
+        unresolved = [name for name in rules if name not in measured]
+        if unresolved and measured:
+            for pname in measured:
+                if pname in rules:
+                    continue
+                hits = [name for name in unresolved
+                        if match_datasheet_heading(name, [pname])
+                        or fuzzy_match_param(name, [pname])[1] >= 0.95]
+                if len(hits) == 1:
+                    rules[pname] = rules[hits[0]]
 
     # Delete old results for this lot's wafers
     wafer_ids = [w.id for w in wafers]

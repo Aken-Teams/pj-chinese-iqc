@@ -73,6 +73,23 @@ def _product(db, code, domain, vendor_id=1, cp_params=(), **kw):
     return p
 
 
+def _attach_cp(db, product, names):
+    """Give a product CP data after the fact, as a first delivery would."""
+    lot = Lot(lot_id=product.product_code + "-L", product_id=product.id,
+              domain=product.domain)
+    db.add(lot)
+    db.flush()
+    w = Wafer(lot_id=lot.id, wafer_id=product.product_code + "-L-1")
+    db.add(w)
+    db.flush()
+    d = DieData(id=w.id * 1000, wafer_id=w.id, x_coord=1, y_coord=1, bin=1)
+    db.add(d)
+    db.flush()
+    for i, name in enumerate(names):
+        db.add(ElectricalValue(id=d.id + i, die_id=d.id, param_name=name, value=1.0))
+    db.flush()
+
+
 def _row(**kw):
     base = dict(vendor_code="JJW", product_code="", product_code_pjxz="",
                 external_code="", param_name_excel="VTH1_250uA&Bin6",
@@ -184,9 +201,24 @@ class TestHeadingsAreNeverInvented:
         db.add(ReviewRule(product_id=p.id, param_name="VTH1_250uA&Bin6"))
         db.flush()
         out = build_import_preview(db, [_row(
-            product_code_pjxz="PJA3415A_R1_005A1", param_name_excel="RDSON  @4.5V",
+            product_code_pjxz="PJA3415A_R1_005A1", param_name_excel="VTH2_1mA&Bin6",
         )], domain=XZ)
         assert out[0]["status"] == "new_param"
+
+    def test_a_heading_with_no_cp_data_is_imported_but_flagged(self, db):
+        """Two different futures that looked identical. A proper test name with
+        no data yet starts working the day the data arrives; a datasheet heading
+        never does, and 徐州 took 32 of those in one import under a label that
+        read as "fine, just early"."""
+        p = _product(db, "J003A", XZ, package_code="PJA3415A_R1_005A1")
+        db.add(ReviewRule(product_id=p.id, param_name="VTH1_250uA&Bin6"))
+        db.flush()
+        out = build_import_preview(db, [_row(
+            product_code_pjxz="PJA3415A_R1_005A1", param_name_excel="RDSON  @4.5V",
+        )], domain=XZ)
+        # Still imported — losing the limits would be worse than storing them
+        # under a name that needs correcting.
+        assert out[0]["status"] == "new_param_heading"
 
     def test_an_unknown_package_does_not_borrow_by_model_number(self, db):
         """One 對外型號 covers several packages with different limits. Once the
@@ -210,3 +242,155 @@ class TestHeadingsAreNeverInvented:
             external_code="JMT3401LJ", product_code_pjxz="PJA3401_R1_005A1",
         )], domain=XZ)
         assert out[0]["product_code"] == "J001A"
+
+
+class TestRememberedParameterAnswers:
+    """無錫 head columns by bias; their tester reports VTH1 / VTH2 / VTH3."""
+
+    def test_an_ambiguous_heading_is_not_guessed(self, db):
+        """"IDSS" is contained in IDSS1, IDSS_OS, IDSS_Pre_H and IDSS_Post_H
+        alike. Taking the first was how a limit landed on the wrong test and
+        looked exactly like a correct one."""
+        _product(db, "RDWF0DAS5", WX, vendor_id=2, cp_params=[
+            "IDSS1", "IDSS_OS", "IDSS_Pre_H", "IDSS_Post_H"])
+        out = build_import_preview(db, [_row(
+            vendor_code="DBH", external_code="RDWF0DAS5",
+            param_name_excel="IDSS")], domain=WX)
+        assert out[0]["param_name_matched"] is None
+
+    def test_a_recorded_answer_is_used_and_outranks_everything(self, db):
+        from app.models.param_alias import ParamAlias
+        p = _product(db, "PJ0120N600G1", WX, vendor_id=2,
+                     cp_params=["VTH1", "VTH2", "VTH3"])
+        db.add(ParamAlias(product_id=p.id, sheet_name="VTH  @250uA",
+                          param_name="VTH2"))
+        db.flush()
+        out = build_import_preview(db, [_row(
+            vendor_code="DBH", external_code="PJ0120N600G1",
+            param_name_excel="VTH  @250uA")], domain=WX)
+        assert out[0]["param_name_matched"] == "VTH2"
+        assert out[0]["match_confidence"] == 1.0
+
+    def test_without_an_answer_the_same_heading_is_refused(self, db):
+        _product(db, "PJ0120N600G1", WX, vendor_id=2,
+                 cp_params=["VTH1", "VTH2", "VTH3"])
+        out = build_import_preview(db, [_row(
+            vendor_code="DBH", external_code="PJ0120N600G1",
+            param_name_excel="VTH  @250uA")], domain=WX)
+        assert out[0]["status"] == "no_cp_param"
+
+
+class TestStaleRuleIsRenamedNotDuplicated:
+    """A spec sheet usually arrives before the first delivery.
+
+    That first import has no CP parameter names to correct itself against, so
+    the rule is created under whatever the sheet called it. When the data
+    finally arrives under the real name, nothing used to go back — the next
+    import found the right name, saw no rule under it, and created a second one
+    beside the first. 徐州 ended up holding VTH1_250uA&Bin6 and
+    VTH1_-250uA&Bin6 on one product: the same test, one of them never measured.
+    """
+
+    def test_the_stale_rule_is_reused(self, db):
+        p = _product(db, "J006A", XZ, package_code="PJA3401A_R1_005A1",
+                     cp_params=["VTH1_-250uA&Bin6"])
+        # Created before the CP data, from a control standard that omits the
+        # P-channel minus.
+        db.add(ReviewRule(product_id=p.id, param_name="VTH1_250uA&Bin6",
+                          q1_lower=-1.2, q1_upper=-0.75))
+        db.flush()
+
+        out = build_import_preview(db, [_row(
+            product_code_pjxz="PJA3401A_R1_005A1",
+            param_name_excel="VTH  @250uA")], domain=XZ)
+
+        assert out[0]["param_name_matched"] == "VTH1_-250uA&Bin6"
+        assert out[0]["rename_from"] == "VTH1_250uA&Bin6"
+        # Not "ready": nothing new is being created, an existing limit moves.
+        assert out[0]["status"] == "update_existing"
+
+    def test_a_rule_the_cp_files_do_report_is_left_alone(self, db):
+        """Only a name no CP file reports is a candidate. A live rule under a
+        different name is a different test, not a misspelling."""
+        p = _product(db, "J006A", XZ, package_code="PJA3401A_R1_005A1",
+                     cp_params=["VTH1_-250uA&Bin6", "VTH2_-1mA&Bin6"])
+        db.add(ReviewRule(product_id=p.id, param_name="VTH2_-1mA&Bin6"))
+        db.flush()
+
+        out = build_import_preview(db, [_row(
+            product_code_pjxz="PJA3401A_R1_005A1",
+            param_name_excel="VTH  @250uA")], domain=XZ)
+        assert out[0]["rename_from"] is None
+        assert out[0]["status"] == "ready"
+
+    def test_two_candidates_is_not_renamed(self, db):
+        """Two stale rules that both look like this column is a question about
+        which one, and renaming either would silently merge two limits."""
+        p = _product(db, "J006A", XZ, package_code="PJA3401A_R1_005A1",
+                     cp_params=["VTH1_-250uA&Bin6"])
+        db.add(ReviewRule(product_id=p.id, param_name="VTH1_250uA&Bin6"))
+        db.add(ReviewRule(product_id=p.id, param_name="VTH1_250uA&BIN6"))
+        db.flush()
+
+        out = build_import_preview(db, [_row(
+            product_code_pjxz="PJA3401A_R1_005A1",
+            param_name_excel="VTH  @250uA")], domain=XZ)
+        assert out[0]["rename_from"] is None
+
+
+class TestTheSpecIsNotRewrittenByAnUpload:
+    """The customer's heading is correct in the customer's document.
+
+    A spec sheet usually lands before the first delivery, so the import that
+    reads it stores "BVDSS @250uA" — what their document says. The tester
+    reports BVDS1_250uA&Bin5, and the engine's exact lookup matched neither to
+    the other: a limit they had set went unchecked, and nothing said so.
+
+    An earlier attempt fixed it by renaming the rule when the CP file arrived.
+    That had a CP upload rewriting the specification it is judged against, which
+    is backwards — the data must not edit the setting. So the matching happens
+    at review time instead, and the stored rule keeps its name forever.
+    """
+
+    def test_a_heading_rule_is_applied_to_the_test_it_means(self, db):
+        from app.services.review_engine import execute_review
+        p = _product(db, "A033A", XZ, cp_params=["RDS1_10V&Bin7"])
+        db.add(ReviewRule(product_id=p.id, param_name="RDSON  @10V",
+                          q1_lower=0, q1_upper=25))
+        db.flush()
+        lot = db.query(Lot).filter(Lot.product_id == p.id).one()
+
+        execute_review(db, lot.id)
+        db.flush()
+
+        from app.models.review import ReviewResult
+        res = db.query(ReviewResult).filter(
+            ReviewResult.param_name == "RDS1_10V&Bin7").one()
+        # The limit was applied: a die at 1.0 is inside [0, 25], so the yield is
+        # a real number rather than the null a missing rule produces.
+        assert res.q1_yield is not None
+
+    def test_the_rule_keeps_the_name_the_customer_wrote(self, db):
+        from app.services.review_engine import execute_review
+        p = _product(db, "A033A", XZ, cp_params=["RDS1_10V&Bin7"])
+        db.add(ReviewRule(product_id=p.id, param_name="RDSON  @10V", q1_upper=25))
+        db.flush()
+        execute_review(db, db.query(Lot).filter(Lot.product_id == p.id).one().id)
+        db.flush()
+        assert db.query(ReviewRule).filter(
+            ReviewRule.product_id == p.id).one().param_name == "RDSON  @10V"
+
+    def test_two_rules_that_could_both_mean_it_are_not_guessed(self, db):
+        """Two headings fitting one test is a question about which limit was
+        meant, and answering it by picking the first is a coin toss."""
+        from app.services.review_engine import execute_review
+        from app.models.review import ReviewResult
+        p = _product(db, "A033A", XZ, cp_params=["RDS1_4.5V&Bin7"])
+        db.add(ReviewRule(product_id=p.id, param_name="RDSON  @4.5V", q1_upper=25))
+        db.add(ReviewRule(product_id=p.id, param_name="RDSON @4.5V", q1_upper=40))
+        db.flush()
+        execute_review(db, db.query(Lot).filter(Lot.product_id == p.id).one().id)
+        db.flush()
+        res = db.query(ReviewResult).filter(
+            ReviewResult.param_name == "RDS1_4.5V&Bin7").one()
+        assert res.q1_yield is None

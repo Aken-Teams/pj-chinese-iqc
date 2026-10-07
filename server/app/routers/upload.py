@@ -498,6 +498,8 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         lot.status = "pending"
 
     db.flush()
+
+
     lot_wafers = db.query(Wafer).filter(Wafer.lot_id == lot.id).count()
     audit.record(
         db, user, "merge_upload" if merged_into_existing else "create_upload",

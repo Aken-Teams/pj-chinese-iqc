@@ -16,6 +16,17 @@ export interface ReviewRule {
   vendor_code?: string | null
   /** AD site (廠區) of the owning product; null for legacy/unassigned. */
   domain?: string | null
+  /** False when no CP file for this product has ever reported this parameter:
+   *  the limit is stored but nothing has been measured against it. */
+  measured?: boolean
+  /** The correctly-named rule that already carries limits for this same test.
+   *  Set means this row is a leftover to remove, not a name to correct. */
+  duplicate_of?: string | null
+  /** The CP test this rule most likely means, when no twin exists and the
+   *  name is simply wrong. */
+  suggested_name?: string | null
+  /** Why it is unmeasured: 'heading' | 'duplicate' | 'mismatch'. */
+  pending_kind?: string | null
 }
 
 export async function getRules(productId?: number): Promise<ReviewRule[]> {
@@ -61,6 +72,9 @@ export interface RulePreviewRow {
   param_name_excel: string
   param_name_matched: string | null
   match_confidence: number
+  /** An existing rule under a name no CP file reports that means this same
+   *  column; it is renamed rather than duplicated. */
+  rename_from: string | null
   q1_lower: number | null
   q1_upper: number | null
   q2_lower: number | null
@@ -87,6 +101,12 @@ export interface RulesImportResult {
   products_created: number
 }
 
+/** The tests a product's CP files actually report — the only names worth
+ *  choosing when a sheet's column heading matches none of them. */
+export async function getProductParams(productId: number): Promise<string[]> {
+  return apiFetch(`/rules/products/${productId}/params`)
+}
+
 export interface RuleImportItem {
   product_id: number | null
   vendor_code: string | null
@@ -100,6 +120,11 @@ export interface RuleImportItem {
    *  preview refused rather than trusting this list to have been filtered. */
   status: string
   param_name: string
+  /** The column heading as the sheet wrote it; differs from param_name when a
+   *  person said which test the heading means. */
+  param_name_excel: string
+  /** The stale name to rename, if the preview found one. */
+  rename_from: string | null
   q1_lower: number | null
   q1_upper: number | null
   q2_lower: number | null
@@ -143,6 +168,19 @@ export async function copyProductToSite(
     method: 'POST',
     body: JSON.stringify({ domain }),
   })
+}
+
+/** Re-read a sheet already uploaded, by its original file name. The rows that
+ *  were never identified only ever existed as page state; this is how they are
+ *  reached again after a refresh. */
+export async function importRulesPreviewSaved(
+  fileName: string, lang = 'zh-TW', site = '',
+): Promise<RulesImportPreview> {
+  const form = new FormData()
+  form.append('file_name', fileName)
+  form.append('lang', lang)
+  if (site) form.append('site', site)
+  return apiFetch('/rules/import-preview-saved', { method: 'POST', body: form })
 }
 
 export async function confirmRulesImport(

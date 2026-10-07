@@ -145,11 +145,15 @@ def build_rules_workbook(db: Session, domain: Optional[str]) -> tuple[bytes, int
             p for p in db.query(Product)
             .filter(Product.vendor_id == vendor.id, Product.domain == domain)
             .order_by(Product.product_code).all()
-            # "XRW_default" is not a product; it is the bucket an upload lands
-            # in when the parser could not read a product code, and 徐州's holds
-            # 17 unrelated lots. A limit set on it would be checked against all
-            # of them at once, so the sheet must not offer the row.
-            if not p.product_code.endswith('_default') and _params_for_product(db, p)
+            # Neither "XRW_default" nor a blank code is a product. The first is
+            # the bucket an upload lands in when the parser could not read a
+            # code — 徐州's holds 17 unrelated lots, and a limit set on it would
+            # be checked against all of them at once. The second is what is left
+            # when it could not read one at all, and it wrote a row of limits
+            # into the sheet under no name, floating above the real data.
+            if (p.product_code or '').strip()
+            and not p.product_code.endswith('_default')
+            and _params_for_product(db, p)
         ]
         if not products:
             continue

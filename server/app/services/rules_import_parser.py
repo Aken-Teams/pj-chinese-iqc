@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.product import Product
 from app.models.vendor import Vendor
+from app.models.param_alias import ParamAlias
 from app.models.review import ReviewRule
 
 
@@ -351,18 +352,32 @@ def fuzzy_match_param(
             return p, 0.95
 
     # 3) Normalized containment
+    #
+    # Containment is the loosest rule here and the one that gets looser as a
+    # product accumulates parameters: "IDSS" is contained in IDSS1, IDSS_OS,
+    # IDSS_Pre_H, IDSS_Pre_L and IDSS_Post_H alike. Taking the first was how
+    # 無錫's "IDSS" column landed on IDSS_OS with four equally good candidates
+    # behind it — a limit on the wrong test, indistinguishable on screen from a
+    # correct one.
+    #
+    # So several candidates means no match. The importer then says it cannot
+    # tell, which is true, and a person picks once.
+    contained = [p for p in db_params
+                 if not _conditions_conflict(en, _normalize_param_name(p))
+                 and (en in _normalize_param_name(p) or _normalize_param_name(p) in en)]
     best, best_score = None, 0.0
-    for p in db_params:
-        pn = _normalize_param_name(p)
-        if _conditions_conflict(en, pn):
-            continue
-        if en in pn or pn in en:
-            if 0.8 > best_score:
-                best_score = 0.8
-                best = p
+    if len(contained) == 1:
+        best, best_score = contained[0], 0.8
+    elif len(contained) > 1:
+        # Ambiguous, and nothing looser can honestly break the tie. Edit
+        # distance would hand "IDSS" to IDSS1 over IDSS_OS on one character,
+        # which is a ranking, not knowledge. Say nothing and let a person
+        # answer — their answer is then kept and never asked again.
+        return None, 0.0
 
     # 4) Levenshtein on normalized
     if best_score < 0.8:
+        scored = []
         for p in db_params:
             pn = _normalize_param_name(p)
             if _conditions_conflict(en, pn):
@@ -371,10 +386,13 @@ def fuzzy_match_param(
             mx = max(len(en), len(pn))
             if mx == 0:
                 continue
-            sim = (1.0 - d / mx) * 0.9
-            if sim > best_score:
-                best_score = sim
-                best = p
+            scored.append(((1.0 - d / mx) * 0.9, p))
+        scored.sort(key=lambda x: -x[0])
+        # A clear winner, or nothing. Two names the same distance from the
+        # heading are two answers, and picking either is a coin toss dressed up
+        # as a confidence score.
+        if scored and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+            best_score, best = scored[0]
 
     if best_score >= 0.6:
         return best, round(best_score, 2)
@@ -499,6 +517,8 @@ def build_import_preview(
     param_cache: dict[int, list[str]] = {}
     # Cache: product_id -> existing rules
     existing_cache: dict[int, dict[str, ReviewRule]] = {}
+    # Cache: product_id -> {sheet heading: CP parameter}
+    alias_cache: dict[int, dict[str, str]] = {}
 
     preview: list[dict] = []
     for rule in parsed_rules:
@@ -563,6 +583,7 @@ def build_import_preview(
                     "product_id": None,
                     "param_name_matched": None,
                     "match_confidence": 0.0,
+                    "rename_from": None,
                     "status": "no_product_id",
                 })
                 continue
@@ -587,7 +608,8 @@ def build_import_preview(
                 "product_id": None,
                 "param_name_matched": rule["param_name_excel"] if vendor_id else None,
                 "match_confidence": 0.0,
-                "status": "auto_create" if vendor_id else "no_vendor",
+                "rename_from": None,
+                    "status": "auto_create" if vendor_id else "no_vendor",
             })
             continue
 
@@ -596,8 +618,21 @@ def build_import_preview(
             param_cache[product.id] = get_product_param_names(db, product.id)
         db_params = param_cache[product.id]
 
+        # An answer someone already gave for this exact heading on this exact
+        # product outranks every rule below it. 無錫 head their columns by bias
+        # ("VTH  @250uA") while their tester reports VTH1 / VTH2 / VTH3 — the
+        # heading fits all three and nothing can choose but a person. Once they
+        # have, it is not a guess any more.
+        if product.id not in alias_cache:
+            alias_cache[product.id] = {
+                a.sheet_name: a.param_name for a in
+                db.query(ParamAlias).filter(ParamAlias.product_id == product.id).all()
+            }
+        alias = alias_cache[product.id].get(rule["param_name_excel"])
+
         # Fuzzy match
-        matched, confidence = fuzzy_match_param(rule["param_name_excel"], db_params)
+        matched, confidence = (alias, 1.0) if alias else \
+            fuzzy_match_param(rule["param_name_excel"], db_params)
         if not matched:
             # Then the structured reading, for sheets written in datasheet
             # headings rather than test names.
@@ -617,6 +652,34 @@ def build_import_preview(
         final_param = matched or rule["param_name_excel"]
         has_existing = final_param in existing_cache[product.id]
 
+        # A rule stored under a name no CP file reports is the same limit under
+        # a wrong name, and until now it was invisible here: the sheet was only
+        # ever matched against the CP file's names, so the importer found the
+        # right name, saw no rule under it, and created a second one beside the
+        # first. 徐州 ended up with VTH1_250uA&Bin6 and VTH1_-250uA&Bin6 on one
+        # product — the same test, one of them never measured.
+        #
+        # This happens for a reason that is not anyone's mistake: a spec sheet
+        # usually arrives before the first delivery, so the first import has no
+        # parameter names to correct itself against. When the data finally
+        # shows up, nothing goes back.
+        #
+        # So when the match is new, look for an existing rule that means the
+        # same column and that no CP file reports. The CP file is the authority
+        # on what a test is called, so the rule is renamed to it rather than
+        # duplicated.
+        rename_from = None
+        if matched and not has_existing and db_params:
+            stale = [name for name in existing_cache[product.id] if name not in db_params]
+            twins = [name for name in stale
+                     if fuzzy_match_param(name, [matched])[1] >= 0.95]
+            # One candidate only. Two stale rules that both look like this
+            # column is a question about which, and renaming either would
+            # silently merge two different limits.
+            if len(twins) == 1:
+                rename_from = twins[0]
+                has_existing = True
+
         if matched:
             status = "update_existing" if has_existing else "ready"
         elif not db_params:
@@ -626,7 +689,16 @@ def build_import_preview(
             # ahead of its first delivery — 無錫 saw all 16 rows of a new
             # 東部高科 型號 flagged "無匹配" with nothing importable. The Excel
             # name is the only name there is, so take it.
-            status = "new_param"
+            #
+            # Unless the name is a datasheet heading. "RDSON  @10V" is not a
+            # test under any circumstance, so this one is not waiting for data —
+            # it will need renaming when the data arrives. Still imported, since
+            # losing the limits would be worse, but it must not be reported as
+            # the ordinary ahead-of-delivery case: 徐州 took 32 of these in one
+            # import under a label that read as "fine, just early".
+            status = ("new_param_heading"
+                      if _HEADING.match(rule["param_name_excel"] or "")
+                      else "new_param")
         elif _HEADING.match(rule["param_name_excel"] or ""):
             # A datasheet heading the product has no test for. Importing it
             # would create a rule named "RDSON  @2.5V" that no CP file will ever
@@ -645,6 +717,7 @@ def build_import_preview(
             "product_id": product.id,
             "param_name_matched": matched,
             "match_confidence": confidence,
+            "rename_from": rename_from,
             "status": status,
         })
 

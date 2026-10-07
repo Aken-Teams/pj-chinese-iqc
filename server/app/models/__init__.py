@@ -14,6 +14,7 @@ from app.models.ai import AiAnomaly, AiReviewSummary, AiTokenUsage
 from app.models.vendor_score import VendorScore
 from app.models.audit import AuditLog, LotJudgement
 from app.models.app_setting import AppSetting
+from app.models.param_alias import ParamAlias
 
 __all__ = [
     "User",
@@ -30,4 +31,5 @@ __all__ = [
     "VendorScore",
     "AuditLog", "LotJudgement",
     "AppSetting",
+    "ParamAlias",
 ]

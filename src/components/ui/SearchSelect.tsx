@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { ChevronDown, Search } from 'lucide-react'
+import { ChevronDown, Plus, Search } from 'lucide-react'
 
 interface SearchSelectProps {
   items: string[]
@@ -15,6 +15,17 @@ interface SearchSelectProps {
    * for it; showing why it is unavailable tells them what to fix.
    */
   unavailable?: Record<string, string>
+  /**
+   * Let the typed text be chosen even when it matches nothing.
+   *
+   * For the cases where the list cannot be complete yet: a spec sheet usually
+   * arrives before the first CP file, so the product or the test it names may
+   * not exist here at all. Refusing the name would mean the limits cannot be
+   * recorded until the data shows up, which is backwards.
+   */
+  allowCustom?: boolean
+  /** Rendered on the create row; receives the typed text. */
+  customLabel?: (query: string) => string
 }
 
 export default function SearchSelect({
@@ -26,6 +37,8 @@ export default function SearchSelect({
   className = '',
   align = 'left',
   unavailable = {},
+  allowCustom = false,
+  customLabel = (q) => `使用「${q}」`,
 }: SearchSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -86,7 +99,17 @@ export default function SearchSelect({
             />
           </div>
           <ul className="max-h-[180px] overflow-y-auto">
-            {filtered.length === 0 ? (
+            {allowCustom && query.trim() && !items.includes(query.trim()) && (
+              <li
+                onClick={() => handleSelect(query.trim())}
+                className="flex items-center gap-2 border-b border-border-light px-3 py-2
+                           text-[13px] cursor-pointer text-accent hover:bg-bg-page"
+              >
+                <Plus size={13} className="shrink-0" />
+                <span className="truncate">{customLabel(query.trim())}</span>
+              </li>
+            )}
+            {filtered.length === 0 && !(allowCustom && query.trim()) ? (
               <li className="px-3 py-2 text-[13px] text-text-muted">無符合結果</li>
             ) : (
               filtered.map(item => {

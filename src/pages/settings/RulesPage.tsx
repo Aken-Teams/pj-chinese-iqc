@@ -10,6 +10,7 @@ import { getProducts, type Product } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
   importRulesPreview, confirmRulesImport, exportRules, getRuleRevisions, copyProductToSite,
+  getProductParams,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
   type RuleRevision,
 } from '@/services/rules'
@@ -19,6 +20,7 @@ import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
+import SearchSelect from '@/components/ui/SearchSelect'
 
 type LimitKey = 'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper'
 
@@ -36,11 +38,48 @@ const LIMIT_KEYS: { key: LimitKey; labelKey: string }[] = [
 // that, but the preview used to file them as blocked warnings, which meant a
 // product with no CP data yet could never have its rules set up in advance.
 // Only 'no_vendor' is genuinely un-importable.
-const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create', 'new_param', 'no_param_match']
+// no_param_match is not here: the product has CP parameters and none of them is
+// this one, so the rule would measure nothing. It is offered in the mapping
+// panel instead, where someone can say which test the column means.
+const IMPORTABLE_STATUSES = ['ready', 'update_existing', 'auto_create', 'new_param',
+  'new_param_heading']
 
 /** The identity a row carries when nothing resolved it — the model and package
  *  codes from its sheet. Rows sharing it are the same part, so one answer
  *  settles all of them. */
+/** The sheet whose last import left rows unidentified, if any.
+ *
+ *  Read and written only through these three. Two components kept their own
+ *  copy and parsed the key independently, so the page could show the badge
+ *  while the panel it opened believed there was nothing to resume. */
+const UNFINISHED_KEY = 'iqc-unfinished-rules-import'
+
+interface Unfinished {
+  fileName: string
+  site: string
+  /** The rows themselves. Kept here rather than re-read from the uploaded file:
+   *  the file is not guaranteed to still be on the server, and looking it up by
+   *  name failed with "please upload an .xlsx" — the opposite of what the
+   *  button promises. The pickers' options are fetched fresh on open, and the
+   *  server validates every row again on confirm, so nothing here is trusted
+   *  beyond "these are the rows that were left". */
+  rows: RulePreviewRow[]
+  filePath: string
+  sheets: string[]
+}
+
+function readUnfinished(): Unfinished | null {
+  try {
+    const raw = localStorage.getItem(UNFINISHED_KEY)
+    return raw ? (JSON.parse(raw) as Unfinished) : null
+  } catch { return null }
+}
+
+function writeUnfinished(v: Unfinished | null) {
+  if (v) localStorage.setItem(UNFINISHED_KEY, JSON.stringify(v))
+  else localStorage.removeItem(UNFINISHED_KEY)
+}
+
 function identityOf(row: RulePreviewRow): string {
   return `${row.vendor_code}|${row.external_code}|${row.product_code_pjxz}`
 }
@@ -77,6 +116,19 @@ function RuleRow({
     setDraft((d) => ({ ...d, [key]: val === '' ? null : Number(val) }))
   }
 
+  /** Correct the name to the test the CP files actually report. One click,
+   *  because the alternative is retyping a string like RDS2_-4.5V&Bin7 by hand
+   *  into the row that is wrong precisely because someone typed it. */
+  async function renameTo(name: string) {
+    if (!rule) return
+    setSaving(true)
+    try {
+      onSaved(await updateRule(rule.id, { ...rule, param_name: name }))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function save() {
     if (!draft.param_name.trim()) return
     setSaving(true)
@@ -107,7 +159,37 @@ function RuleRow({
     return (
       <tr className="border-b border-border-light hover:bg-bg-page transition-colors">
       {dialog}
-        <td className="px-4 py-2.5 text-sm font-medium text-text-primary">{rule?.param_name}</td>
+        <td className="px-4 py-2.5 text-sm font-medium text-text-primary">
+          {rule?.param_name}
+          {/* The limit is on record but no CP file has ever reported this
+              name, so nothing has been checked against it. Normal while a
+              spec arrives ahead of the first delivery; a standing problem if
+              the data is already here and the name is simply wrong. */}
+          {rule?.measured === false && (
+            <span className="ml-2 inline-flex items-center gap-1.5">
+              {/* The label names the problem. "待補充" asked for something
+                  without saying what, and three unrelated states wore it. */}
+              <span className="bg-badge-warn px-1.5 py-0.5 text-[10px] font-bold text-warning"
+                    title={t(`rules.pendingHint_${rule.pending_kind ?? 'mismatch'}`)}>
+                {t(`rules.pendingKind_${rule.pending_kind ?? 'mismatch'}`)}
+              </span>
+              {/* The two cases need opposite fixes, so the row says which. */}
+              {rule.duplicate_of && (
+                <span className="text-[11.5px] text-text-muted">
+                  {t('rules.pendingDuplicate', { name: rule.duplicate_of })}
+                </span>
+              )}
+              {rule.suggested_name && (
+                <button
+                  onClick={() => void renameTo(rule.suggested_name as string)}
+                  className="text-[11.5px] text-accent underline-offset-2 hover:underline"
+                >
+                  {t('rules.pendingRename', { name: rule.suggested_name })}
+                </button>
+              )}
+            </span>
+          )}
+        </td>
         {LIMIT_KEYS.map(({ key }) => (
           <td key={key} className="px-3 py-2.5 text-sm text-text-secondary text-right">
             {rule?.[key] != null ? String(rule[key]) : '—'}
@@ -177,10 +259,19 @@ function StatusBadge({ status, t }: { status: string; t: (k: string) => string }
       return <span className={`${base} bg-purple-100 text-purple-800`}><PackagePlus size={12} className="shrink-0" />{t('rules.importStatusAutoCreate')}</span>
     case 'new_param':
       return <span className={`${base} bg-teal-100 text-teal-800`}><PackagePlus size={12} className="shrink-0" />{t('rules.importStatusNewParam')}</span>
+    case 'new_param_heading':
+      return <span className={`${base} bg-amber-100 text-amber-800`}><AlertTriangle size={12} className="shrink-0" />{t('rules.importStatusHeadingName')}</span>
     case 'no_param_match':
       return <span className={`${base} bg-amber-100 text-amber-800`}><AlertTriangle size={12} className="shrink-0" />{t('rules.importStatusNoMatch')}</span>
     case 'no_vendor':
       return <span className={`${base} bg-red-100 text-red-800`}><XCircle size={12} className="shrink-0" />{t('rules.importStatusNoVendor')}</span>
+    // These two were falling through to the default, which printed the raw key
+    // ("no_product_id") in the one column a customer reads to find out what
+    // went wrong.
+    case 'no_product_id':
+      return <span className={`${base} bg-red-100 text-red-800`}><XCircle size={12} className="shrink-0" />{t('rules.importStatusNoProduct')}</span>
+    case 'no_cp_param':
+      return <span className={`${base} bg-red-100 text-red-800`}><XCircle size={12} className="shrink-0" />{t('rules.importStatusNoCpParam')}</span>
     default:
       return <span className="text-xs text-text-muted">{status}</span>
   }
@@ -194,11 +285,16 @@ function ImportPanel({
   site,
   onDone,
   onImported,
+  unfinished,
+  onUnfinishedChange,
 }: {
   /** Seed for the target, taken from the page's 廠區 filter. */
   site: string
   onDone: () => void
   onImported: (productCodes: string[]) => void
+  /** The page owns this; the panel only reports what it did to it. */
+  unfinished: Unfinished | null
+  onUnfinishedChange: (v: Unfinished | null) => void
 }) {
   const { t, i18n } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
@@ -217,6 +313,8 @@ function ImportPanel({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [importedCodes, setImportedCodes] = useState<string[]>([])
+  // How many rows the last confirm left behind, so the banner can say so.
+  const [leftover, setLeftover] = useState(0)
   // Answers to "which product is this?", keyed by the identity a row carries.
   //
   // A sheet can name a part by a model or package code that exists nowhere in
@@ -226,14 +324,61 @@ function ImportPanel({
   // step records it on the product and nothing asks again.
   const [resolved, setResolved] = useState<Record<string, Product>>({})
   const [candidates, setCandidates] = useState<Product[]>([])
+  // Answers to "which test is this column?", keyed product|heading. Sent back
+  // on confirm, where they are recorded so the next import needs no one.
+  const [paramPicks, setParamPicks] = useState<Record<string, string>>({})
+  const [productParams, setProductParams] = useState<Record<number, string[]>>({})
 
   useEffect(() => {
     if (!preview) return
     getProducts(target).then(setCandidates).catch(() => setCandidates([]))
+    const ids = Array.from(new Set(
+      preview.rules.map((r) => r.product_id).filter((id): id is number => id !== null)))
+    Promise.all(ids.map((id) => getProductParams(id).then((ps) => [id, ps] as const)))
+      .then((pairs) => setProductParams(Object.fromEntries(pairs)))
+      .catch(() => setProductParams({}))
   }, [preview, target])
+
+  // Opening the panel with something unfinished goes straight to it. The banner
+  // then has nothing left to offer, which is the point: one press from the
+  // header badge to the rows that need answering.
+  useEffect(() => {
+    if (unfinished && !preview) resumeUnfinished()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Whichever sheet is in play: the one just chosen, or the one being resumed.
+  // Needed because a resumed session has no File object, and guarding the
+  // marker on `file` meant finishing those leftovers never cleared the badge.
+  const [activeFile, setActiveFile] = useState<string>('')
+
+  /** Straight back to the rows. No upload, no round trip — they were kept. */
+  function resumeUnfinished() {
+    if (!unfinished) return
+    setTarget(unfinished.site)
+    setActiveFile(unfinished.fileName)
+    setSuccess('')
+    setError('')
+    setPreview({
+      file_path: unfinished.filePath,
+      sheets_parsed: unfinished.sheets,
+      total_rules: unfinished.rows.length,
+      ready_count: 0,
+      warning_count: unfinished.rows.length,
+      rules: unfinished.rows,
+    })
+  }
+
+  function dismissUnfinished() {
+    writeUnfinished(null)
+    onUnfinishedChange(null)
+  }
 
   async function handleUpload() {
     if (!file) return
+    setActiveFile(file.name)
+    writeUnfinished(null)
+    onUnfinishedChange(null)
     setUploading(true)
     setError('')
     setSuccess('')
@@ -247,6 +392,15 @@ function ImportPanel({
     }
   }
 
+  /** Whether a preview row is going in on this pass. Used both to build the
+   *  payload and to work out what is left over, so the two cannot disagree. */
+  function willImport(r: RulePreviewRow): boolean {
+    const chosen = paramPicks[`${r.product_id}|${r.param_name_excel}`]
+    if (r.status === 'no_cp_param' || r.status === 'no_param_match') return !!chosen
+    if (r.status === 'no_product_id') return !!resolved[identityOf(r)]
+    return IMPORTABLE_STATUSES.includes(r.status) || r.product_id !== null
+  }
+
   async function handleConfirm() {
     if (!preview) return
     setConfirming(true)
@@ -255,9 +409,13 @@ function ImportPanel({
       const importable = preview.rules
         .map((r) => {
           const pick = resolved[identityOf(r)]
-          return pick ? { ...r, product_id: pick.id, product_code: pick.product_code } : r
+          // id 0 is a product that does not exist yet; sending null lets the
+          // server's own create-or-find path handle it, keyed on vendor + code.
+          return pick
+            ? { ...r, product_id: pick.id || null, product_code: pick.product_code }
+            : r
         })
-        .filter((r) => IMPORTABLE_STATUSES.includes(r.status) || r.product_id !== null)
+        .filter(willImport)
         .map((r) => ({
           product_id: r.product_id,
           vendor_code: r.vendor_code,
@@ -265,7 +423,10 @@ function ImportPanel({
           product_code_pjxz: r.product_code_pjxz,
           external_code: r.external_code,
           status: r.status,
-          param_name: r.param_name_matched || r.param_name_excel,
+          param_name: paramPicks[`${r.product_id}|${r.param_name_excel}`]
+            || r.param_name_matched || r.param_name_excel,
+          param_name_excel: r.param_name_excel,
+          rename_from: r.rename_from,
           q1_lower: r.q1_lower,
           q1_upper: r.q1_upper,
           q2_lower: r.q2_lower,
@@ -274,20 +435,51 @@ function ImportPanel({
           q3_upper: r.q3_upper,
         }))
       const result = await confirmRulesImport(preview.file_path, importable, file?.name, target)
-      setSuccess(
-        t('rules.importSuccess', {
-          created: result.created,
-          updated: result.updated,
-          skipped: result.skipped,
-          productsCreated: result.products_created,
-        })
-      )
+      // Assembled from the parts that happened. The fixed sentence always read
+      // "新增 N 條、更新 N 條、跳過 0 條（新建產品 0 個）", and the two zeros at
+      // the end are the loudest thing in it.
+      const parts = [
+        result.created && t('rules.importedCreated', { count: result.created }),
+        result.updated && t('rules.importedUpdated', { count: result.updated }),
+        result.skipped && t('rules.importedSkipped', { count: result.skipped }),
+        result.products_created
+          && t('rules.importedProducts', { count: result.products_created }),
+      ].filter(Boolean)
+      setSuccess(parts.length ? parts.join('、') : t('rules.importedNothing'))
       // Track unique product codes that were imported, for quick navigation
       const codes = Array.from(new Set(importable.map((r) => r.product_code).filter((c): c is string => !!c)))
       setImportedCodes(codes)
+
+      // What did not go in stays on screen. Clearing the preview took the
+      // unidentified rows with it, so the only record of "these 5 still need a
+      // model" was a count in a sentence — and the sheet had to be uploaded
+      // again to get back to them. Now the panel narrows to the leftovers and
+      // the same button finishes the job.
+      const left = preview.rules.filter((r) => !willImport(r))
+      setLeftover(left.length)
+      // Survives a refresh. Only the file name and site are kept — the rows
+      // themselves are rebuilt from the sheet against the database as it
+      // stands then, which is more correct than restoring a stale snapshot.
+      const marker: Unfinished | null = left.length
+        ? {
+          fileName: activeFile || preview.file_path,
+          site: target,
+          rows: left,
+          filePath: preview.file_path,
+          sheets: preview.sheets_parsed,
+        }
+        : null
+      writeUnfinished(marker)
+      onUnfinishedChange(marker)
       // Refresh parent products list so newly auto-created products appear in dropdown
       onImported(codes)
-      setPreview(null)
+      if (left.length) {
+        setPreview({ ...preview, rules: left })
+        setResolved({})
+        setParamPicks({})
+      } else {
+        setPreview(null)
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -296,13 +488,24 @@ function ImportPanel({
   }
 
   const readyRows = preview?.rules.filter(
-    (r) => IMPORTABLE_STATUSES.includes(r.status) || resolved[identityOf(r)]) ?? []
+    (r) => IMPORTABLE_STATUSES.includes(r.status) || resolved[identityOf(r)]
+      || paramPicks[`${r.product_id}|${r.param_name_excel}`]) ?? []
   // One entry per unidentified part, not per row: a part with five parameters
   // asks one question, not five.
   const unresolved = Array.from(new Map(
     (preview?.rules ?? [])
       .filter((r) => r.status === 'no_product_id')
       .map((r) => [identityOf(r), r]),
+  ).values())
+
+  // Columns whose heading names no test this product runs. One entry per
+  // (product, heading) — the same heading means a different test on a
+  // different part, so each is its own question.
+  const unmatchedParams = Array.from(new Map(
+    (preview?.rules ?? [])
+      .filter((r) => (r.status === 'no_cp_param' || r.status === 'no_param_match')
+        && r.product_id !== null)
+      .map((r) => [`${r.product_id}|${r.param_name_excel}`, r]),
   ).values())
 
   return (
@@ -315,6 +518,33 @@ function ImportPanel({
 
       {/* Destination and file on one row: both are "what am I importing and
           where", and splitting them gave a three-row panel for two choices. */}
+      {/* The last import left rows nobody could identify. They were page state
+          and a refresh took them, so the sheet had to be found and uploaded
+          again to get back to them. Only the file name is remembered; the rows
+          are rebuilt from the sheet on the server. */}
+      {unfinished && !preview && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3
+                        border border-warning/40 bg-badge-warn px-4 py-3">
+          <span className="flex items-center gap-2 text-[13px] text-warning">
+            <AlertTriangle size={15} className="shrink-0" />
+            {t('rules.resumeUnfinished', {
+              count: unfinished.rows.length, file: unfinished.fileName,
+            })}
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <button onClick={dismissUnfinished}
+                    className="px-3 py-1.5 text-[13px] text-text-secondary hover:text-text-primary">
+              {t('rules.resumeDismiss')}
+            </button>
+            <button onClick={resumeUnfinished}
+                    className="flex items-center gap-1.5 bg-accent px-4 py-1.5 text-[13px]
+                               text-white hover:bg-accent/90 disabled:opacity-50">
+              {t('rules.resumeContinue')}
+            </button>
+          </span>
+        </div>
+      )}
+
       {!preview && !success && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
@@ -371,36 +601,49 @@ function ImportPanel({
           {t('rules.importError')}: {error}
         </div>
       )}
+      {/* One line for what happened, one row of links to where it happened, and
+          the way out on the right where every other primary action on this page
+          sits. The counts that are zero are left out: "跳過 0 條" is a sentence
+          about nothing. */}
       {success && (
-        <div className="mt-3 px-4 py-3 bg-green-50 border border-green-200 text-green-800 text-sm rounded">
-          <div className="flex items-center gap-2 font-medium">
-            <CheckCircle size={16} />
-            {success}
+        <div className="mt-3 border border-success/30 bg-badge-pass px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-sm font-medium text-success">
+              <CheckCircle size={16} className="shrink-0" />
+              {success}
+            </span>
+            {leftover === 0 && (
+              <button
+                onClick={onDone}
+                className="shrink-0 bg-accent px-5 py-1.5 font-heading text-[11px] font-bold
+                           uppercase tracking-[1px] text-white hover:bg-accent/90"
+              >
+                {t('rules.importDone')}
+              </button>
+            )}
           </div>
+          {leftover > 0 && (
+            <p className="mt-1.5 text-[12.5px] text-text-secondary">
+              {t('rules.importLeftover', { count: leftover })}
+            </p>
+          )}
           {importedCodes.length > 0 && (
-            <div className="mt-3">
-              <div className="text-xs text-green-700 mb-2">{t('rules.importViewProducts')}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {importedCodes.map((code) => (
-                  <button
-                    key={code}
-                    onClick={() => onImported([code])}
-                    className="px-2.5 py-1 bg-white border border-green-300 text-green-800 text-xs font-mono hover:bg-green-100 cursor-pointer rounded"
-                  >
-                    {code}
-                  </button>
-                ))}
-              </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[12px] text-text-secondary">
+                {t('rules.importViewProducts')}
+              </span>
+              {importedCodes.map((code) => (
+                <button
+                  key={code}
+                  onClick={() => onImported([code])}
+                  className="border border-success/40 bg-bg-card px-2 py-0.5 font-mono text-[11.5px]
+                             text-text-secondary hover:border-accent hover:text-accent"
+                >
+                  {code}
+                </button>
+              ))}
             </div>
           )}
-          <div className="mt-3 flex gap-2">
-            <button
-              onClick={onDone}
-              className="px-4 py-1.5 bg-green-600 text-white text-sm font-medium hover:bg-green-700 cursor-pointer rounded"
-            >
-              {t('rules.importDone')}
-            </button>
-          </div>
         </div>
       )}
 
@@ -432,7 +675,12 @@ function ImportPanel({
                     {unresolved.map((row) => {
                       const key = identityOf(row)
                       const options = candidates.filter(
-                        (p) => !row.vendor_code || p.vendor_code === row.vendor_code)
+                        (p) => (!row.vendor_code || p.vendor_code === row.vendor_code)
+                          // "XRW_default" is the bucket an upload lands in when
+                          // the parser could not read a code, and a blank one is
+                          // a parse failure. Neither is a product to map onto.
+                          && p.product_code
+                          && !p.product_code.endsWith('_default'))
                       return (
                         <div key={key} className="flex flex-wrap items-center gap-2 text-[12.5px]">
                           <span className="font-mono font-semibold text-text-primary">
@@ -444,21 +692,27 @@ function ImportPanel({
                             </span>
                           )}
                           <span className="text-text-muted">→</span>
-                          <Select
-                            size="sm"
-                            className="w-[220px]"
+                          <SearchSelect
+                            className="w-[240px]"
                             placeholder={t('rules.identifyPick')}
+                            allowCustom
+                            customLabel={(q) => t('rules.identifyCreate', { code: q })}
+                            items={options.map((p) => p.product_code)}
                             value={resolved[key]?.product_code ?? ''}
-                            options={options.map((p) => ({
-                              value: p.product_code,
-                              label: `${p.vendor_code} / ${p.product_code}`,
-                            }))}
                             onChange={(code) => {
                               const hit = options.find((p) => p.product_code === code)
                               setResolved((prev) => {
                                 const next = { ...prev }
-                                if (hit) next[key] = hit
-                                else delete next[key]
+                                if (!code) delete next[key]
+                                // Typed, not picked: the product does not exist
+                                // here yet. id 0 means "create it on confirm",
+                                // which the server already does for a row that
+                                // carries a vendor and a code but no id.
+                                else next[key] = hit ?? {
+                                  id: 0, product_code: code,
+                                  vendor_code: row.vendor_code, vendor_id: 0,
+                                  vendor_name: '', domain: target || null,
+                                }
                                 return next
                               })
                             }}
@@ -471,6 +725,63 @@ function ImportPanel({
               </div>
             </div>
           )}
+
+          {/* Second question, asked the same way: these rows found their product
+              but name a test it does not run. 無錫 head their columns by bias
+              ("VTH  @250uA") while their tester reports VTH1 / VTH2 / VTH3, and
+              nothing but a person can say which. */}
+          {unmatchedParams.length > 0 && (
+            <div className="mb-4 border border-warning/40 bg-badge-warn p-4">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-warning">
+                    {t('rules.mapParamTitle', { count: unmatchedParams.length })}
+                  </p>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
+                    {t('rules.mapParamHint')}
+                  </p>
+                  <div className="mt-3 flex flex-col gap-2">
+                    {unmatchedParams.map((row) => {
+                      const key = `${row.product_id}|${row.param_name_excel}`
+                      const names = productParams[row.product_id ?? 0] ?? []
+                      return (
+                        <div key={key} className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                          <span className="w-[110px] shrink-0 truncate font-mono text-text-muted">
+                            {row.product_code}
+                          </span>
+                          <span className="font-mono font-semibold text-text-primary">
+                            {row.param_name_excel}
+                          </span>
+                          <span className="text-text-muted">→</span>
+                          <SearchSelect
+                            className="w-[240px]"
+                            placeholder={t('rules.mapParamPick')}
+                            allowCustom
+                            customLabel={(q) => t('rules.mapParamCreate', { name: q })}
+                            items={names}
+                            value={paramPicks[key] ?? ''}
+                            onChange={(name) => setParamPicks((prev) => {
+                              const next = { ...prev }
+                              if (name) next[key] = name
+                              else delete next[key]
+                              return next
+                            })}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Three statuses that all end in "imported" need separating by what
+              they cost, not by what they are called. */}
+          <p className="mb-2 text-[12px] leading-relaxed text-text-muted">
+            {t('rules.importLegend')}
+          </p>
 
           <div className="border border-border-light overflow-auto max-h-[400px]">
             <table className="w-full text-left text-sm">
@@ -490,26 +801,32 @@ function ImportPanel({
               <tbody>
                 {preview.rules.map((row, i) => (
                   <ImportPreviewRow key={i} row={row} t={t}
-                                    resolvedAs={resolved[identityOf(row)]?.product_code} />
+                                    resolvedAs={resolved[identityOf(row)]?.product_code}
+                                    mappedTo={paramPicks[`${row.product_id}|${row.param_name_excel}`]} />
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div className="mt-4 flex items-center gap-3">
+          {/* Right, with the cancel before it — the same order as every other
+              pair of actions in the app. */}
+          <div className="mt-4 flex items-center justify-end gap-2">
+            <button
+              onClick={onDone}
+              className="px-5 py-2 text-sm text-text-secondary hover:text-text-primary cursor-pointer"
+            >
+              {t('rules.importCancel')}
+            </button>
             <button
               onClick={handleConfirm}
               disabled={confirming || readyRows.length === 0}
-              className="flex items-center gap-2 px-5 py-2 bg-accent text-white text-sm font-medium hover:bg-accent/90 cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-2 bg-accent px-5 py-2 text-sm font-medium text-white
+                         hover:bg-accent/90 cursor-pointer disabled:opacity-50"
             >
               {confirming ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-              {confirming ? t('rules.importConfirming') : t('rules.importConfirm')}
-            </button>
-            <button
-              onClick={onDone}
-              className="px-5 py-2 border border-border-light text-sm text-text-secondary hover:bg-bg-page cursor-pointer"
-            >
-              {t('rules.importCancel')}
+              {confirming ? t('rules.importConfirming')
+                : leftover > 0 ? t('rules.importRemaining', { count: readyRows.length })
+                  : t('rules.importConfirm')}
             </button>
           </div>
         </>
@@ -518,13 +835,15 @@ function ImportPanel({
   )
 }
 
-function ImportPreviewRow({ row, t, resolvedAs }: {
+function ImportPreviewRow({ row, t, resolvedAs, mappedTo }: {
   row: RulePreviewRow
   t: (k: string) => string
   /** Set once a person has said which product this row's 型號 is. */
   resolvedAs?: string
+  /** Set once a person has said which test this row's column heading is. */
+  mappedTo?: string
 }) {
-  const isGood = IMPORTABLE_STATUSES.includes(row.status) || !!resolvedAs
+  const isGood = IMPORTABLE_STATUSES.includes(row.status) || !!resolvedAs || !!mappedTo
   const bgClass = isGood ? '' : 'bg-red-50/50'
 
   const fmtLimits = (lo: number | null, hi: number | null) => {
@@ -532,17 +851,54 @@ function ImportPreviewRow({ row, t, resolvedAs }: {
     return `[${lo ?? '—'}, ${hi ?? '—'}]`
   }
 
+  // An answered row shows what it will actually do, not the problem it had
+  // before the answer. Leaving the old status up made the panel above look
+  // like it had done nothing.
+  const effective = resolvedAs || mappedTo
+    ? (row.status === 'no_product_id' ? 'auto_create' : 'ready')
+    : row.status
+
   return (
     <tr className={`border-b border-border-light ${bgClass}`}>
-      <td className="px-3 py-2 whitespace-nowrap"><StatusBadge status={row.status} t={t} /></td>
-      <td className="px-3 py-2 text-text-primary font-medium">{row.product_code}</td>
+      <td className="px-3 py-2 whitespace-nowrap"><StatusBadge status={effective} t={t} /></td>
+      <td className="px-3 py-2 font-medium">
+        {resolvedAs ? (
+          <span className="flex items-center gap-1.5">
+            <span className="text-text-muted line-through">{row.product_code}</span>
+            <span className="text-text-muted">→</span>
+            <span className="text-text-primary">{resolvedAs}</span>
+          </span>
+        ) : (
+          <span className="text-text-primary">{row.product_code}</span>
+        )}
+      </td>
       <td className="px-3 py-2 text-text-secondary">{row.vendor_code}</td>
       <td className="px-3 py-2 text-text-secondary font-mono text-xs">{row.param_name_excel}</td>
-      <td className="px-3 py-2 text-text-primary font-mono text-xs">
-        {row.param_name_matched || <span className="text-text-muted italic">—</span>}
+      <td className="px-3 py-2 font-mono text-xs">
+        {mappedTo
+          ? <span className="text-accent">{mappedTo}</span>
+          : row.param_name_matched
+            ? (
+              <span className="flex items-center gap-1.5">
+                {/* The rename is stated before it happens: without it the row
+                    reads as an ordinary update and the old name just vanishes. */}
+                {row.rename_from && (
+                  <>
+                    <span className="text-text-muted line-through">{row.rename_from}</span>
+                    <span className="text-text-muted">→</span>
+                  </>
+                )}
+                <span className="text-text-primary">{row.param_name_matched}</span>
+              </span>
+            )
+            : <span className="text-text-muted italic">—</span>}
       </td>
       <td className="px-3 py-2 text-center">
-        {row.match_confidence > 0 ? (
+        {mappedTo || resolvedAs ? (
+          <span className="text-xs font-medium text-green-700">
+            {t('rules.importByHand')}
+          </span>
+        ) : row.match_confidence > 0 ? (
           <span className={`text-xs font-medium ${row.match_confidence >= 0.95 ? 'text-green-700' : row.match_confidence >= 0.8 ? 'text-amber-700' : 'text-red-700'}`}>
             {Math.round(row.match_confidence * 100)}%
           </span>
@@ -1020,6 +1376,14 @@ export default function RulesPage() {
   const [rules, setRules] = useState<ReviewRule[]>([])
   const [, setProducts] = useState<Product[]>([])
   const [filterVendor, setFilterVendor] = useState('')
+  // Narrow the list to rules nothing has ever measured. Reachable from the
+  // header so these stay findable after the import panel is closed — before,
+  // the only place they were named was a panel that vanished.
+  const [onlyPending, setOnlyPending] = useState(false)
+  // Read here too, not only inside the import panel: closing the panel used to
+  // take the only mention of "6 rows still need a model" with it, and the way
+  // back was to remember that re-opening import would offer to resume.
+  const [unfinishedImport, setUnfinishedImport] = useState<Unfinished | null>(readUnfinished)
   const [filterSite, setFilterSite] = useState('')
   const [filterProduct, setFilterProduct] = useState('')
   const [filterParam, setFilterParam] = useState('')
@@ -1097,8 +1461,16 @@ export default function RulesPage() {
         .map((g) => ({ ...g, rules: g.rules.filter((r) => r.param_name.toLowerCase().includes(q)) }))
         .filter((g) => g.rules.length > 0)
     }
+    if (onlyPending) {
+      arr = arr
+        .map((g) => ({ ...g, rules: g.rules.filter((r) => r.measured === false) }))
+        .filter((g) => g.rules.length > 0)
+    }
     return arr
-  }, [rules, filterVendor, filterSite, filterProduct, filterParam])
+  }, [rules, filterVendor, filterSite, filterProduct, filterParam, onlyPending])
+
+  const pendingCount = useMemo(
+    () => rules.filter((r) => r.measured === false).length, [rules])
 
   const totalRulesShown = useMemo(
     () => groups.reduce((s, g) => s + g.rules.length, 0),
@@ -1237,6 +1609,34 @@ export default function RulesPage() {
           // one that comes back — so they keep their buttons. The rest are
           // occasional, and cost less in a menu than they do in width.
           <div className="flex items-center gap-2">
+            {/* Limits nothing has ever checked. Counted here because the
+                question "is anything quietly not working" should be answerable
+                without opening every product. */}
+            {unfinishedImport && unfinishedImport.rows.length > 0 && !importMode && (
+              <button
+                onClick={() => setImportMode(true)}
+                className="flex items-center gap-2 whitespace-nowrap border border-warning
+                           bg-badge-warn px-4 py-2 text-sm font-medium text-warning cursor-pointer"
+              >
+                <AlertTriangle size={16} />
+                {t('rules.unfinishedBadge', { count: unfinishedImport.rows.length })}
+              </button>
+            )}
+            {pendingCount > 0 && (
+              <button
+                onClick={() => setOnlyPending((v) => !v)}
+                title={t('rules.pendingHint')}
+                className={`flex items-center gap-2 whitespace-nowrap border px-4 py-2 text-sm
+                            font-medium cursor-pointer ${
+                              onlyPending
+                                ? 'border-warning bg-badge-warn text-warning'
+                                : 'border-warning/50 text-warning hover:bg-badge-warn'
+                            }`}
+              >
+                <AlertTriangle size={16} />
+                {t('rules.pendingCount', { count: pendingCount })}
+              </button>
+            )}
             <button
               onClick={() => setThresholdsOpen(true)}
               className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap"
@@ -1272,7 +1672,8 @@ export default function RulesPage() {
       <ThresholdSettings open={thresholdsOpen} onClose={() => setThresholdsOpen(false)} />
 
       {importMode && (
-        <ImportPanel site={filterSite} onDone={handleImportDone} onImported={handleImported} />
+        <ImportPanel site={filterSite} onDone={handleImportDone} onImported={handleImported}
+                     unfinished={unfinishedImport} onUnfinishedChange={setUnfinishedImport} />
       )}
       {matrixMode && (
         <RulesMatrixModal groups={groups} onClose={() => setMatrixMode(false)} />

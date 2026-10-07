@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import {
   getVendors,
@@ -246,6 +246,8 @@ function FormatRow({
   const userDomain = useAuthStore((s) => s.user?.domain)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [editing, setEditing] = useState(fmt === null)
+  // null when not renaming; the pending name while the inline field is open.
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState<FormatDraft>(
     fmt ?? { ...DEFAULT_FORMAT, domain: isAdmin ? null : (userDomain ?? null) })
   const [saving, setSaving] = useState(false)
@@ -326,6 +328,22 @@ function FormatRow({
     }
   }
 
+  /** Just the name. The field editor saves the whole template; this does not
+   *  touch a single row or column number, which is the point of separating it. */
+  async function saveName() {
+    if (!fmt || renaming === null) return
+    const name = renaming.trim()
+    if (!name || name === fmt.format_name) { setRenaming(null); return }
+    setSaving(true)
+    try {
+      const saved = await updateVendorFormat(vendorId, fmt.id, { format_name: name })
+      setRenaming(null)
+      onSaved(saved)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function remove() {
     if (!fmt) return
     ask({ title: t('vendors.confirmDelete'), subject: fmt.format_name || vendorCode,
@@ -382,6 +400,30 @@ function FormatRow({
             </span>
           )
         )}
+        {renaming !== null && (
+          <span className="flex w-full items-center gap-2">
+            <input
+              autoFocus
+              value={renaming}
+              onChange={(e) => setRenaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveName()
+                if (e.key === 'Escape') setRenaming(null)
+              }}
+              placeholder={t('vendors.formatNamePlaceholder')}
+              className="flex-1 border border-accent/60 bg-bg-card px-3 py-1.5 text-[13px]
+                         text-text-primary outline-none"
+            />
+            <button onClick={() => void saveName()} disabled={saving}
+                    className="bg-accent px-3 py-1.5 text-xs text-white disabled:opacity-50">
+              {t('vendors.save')}
+            </button>
+            <button onClick={() => setRenaming(null)}
+                    className="border border-border-light px-3 py-1.5 text-xs text-text-secondary">
+              {t('vendors.cancel')}
+            </button>
+          </span>
+        )}
         <button onClick={() => setWizardOpen(true)} title={t('wizard.openSaved')}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-accent text-white
                            hover:opacity-90 cursor-pointer">
@@ -408,7 +450,14 @@ function FormatRow({
               if (!r.ok) setDownloadError(r.error)
             },
           }] : []),
-          { icon: <Pencil size={14} />, label: t('vendors.editFields'),
+          // Renaming lived inside the field editor, which is a form about row
+          // and column numbers — nothing to do with the name. "Open template"
+          // reads as the thing you press to get at the template, so that is
+          // what it does, and the name gets its own entry here with the rest
+          // of the occasional actions.
+          { icon: <Pencil size={14} />, label: t('vendors.renameFormat'),
+            onClick: () => setRenaming(fmt?.format_name ?? '') },
+          { icon: <SlidersHorizontal size={14} />, label: t('vendors.editFields'),
             onClick: () => setEditing(true) },
           { icon: <Trash2 size={14} />, label: t('vendors.deleteFormat'),
             onClick: remove, danger: true },
@@ -749,6 +798,16 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                 {d ? siteLabel(d) : t('vendors.sharedTemplate')}
               </span>
             ))}
+          </span>
+        )}
+        {/* How many templates, without expanding. One per vendor is usually
+            all that is needed — the uploader tries every template a vendor has
+            and keeps whichever reads the file best — so a count above one is
+            worth a look: it is either a genuinely different layout or a
+            duplicate nobody noticed. */}
+        {!blocked && (vendor.formatCount ?? 0) > 0 && (
+          <span className="text-[11px] text-text-muted" title={t('vendors.formatCountHint')}>
+            {t('vendors.formatCount', { count: vendor.formatCount })}
           </span>
         )}
         {blocked && (

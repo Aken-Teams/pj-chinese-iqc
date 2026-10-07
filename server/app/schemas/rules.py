@@ -43,6 +43,22 @@ class ReviewRuleResponse(BaseModel):
     vendor_code: str | None = None
     # AD site (廠區) of the owning product; null for legacy/unassigned.
     domain: str | None = None
+    # False when no CP file for this product has ever reported this parameter,
+    # so the limit is stored but has never been — and cannot yet be — checked.
+    # Normal while a spec arrives before the first delivery; a standing problem
+    # if the data is already here and the name is simply wrong.
+    measured: bool = True
+    # When unmeasured, what to do about it. A rule whose correct-named twin
+    # already carries limits is a leftover to remove; one with no twin holds
+    # the only copy and has to be renamed instead. Opposite fixes, so the list
+    # has to say which.
+    duplicate_of: str | None = None
+    suggested_name: str | None = None
+    # Why it is unmeasured: "heading" (the name is a datasheet column heading
+    # no CP file reports), "duplicate" (a correctly-named rule already carries
+    # these limits), "mismatch" (the name is simply not one of this product's
+    # tests). Null when measured.
+    pending_kind: str | None = None
 
     class Config:
         from_attributes = True
@@ -64,6 +80,10 @@ class RulePreviewRow(BaseModel):
     param_name_excel: str
     param_name_matched: str | None = None
     match_confidence: float = 0.0
+    # An existing rule under a name no CP file reports that means this same
+    # column. It is renamed rather than duplicated — the CP file is the
+    # authority on what a test is called.
+    rename_from: str | None = None
     q1_lower: float | None = None
     q1_upper: float | None = None
     q2_lower: float | None = None
@@ -71,7 +91,8 @@ class RulePreviewRow(BaseModel):
     q3_lower: float | None = None
     q3_upper: float | None = None
     # Importable: ready | update_existing | auto_create | new_param |
-    # no_param_match.
+    # new_param_heading (imported, but the name is a datasheet heading no CP
+    # file will ever report, so it needs renaming once data arrives).
     # Blocked: no_vendor (unknown vendor), no_product_id (the sheet's model or
     # package code resolves to no product here), no_cp_param (a datasheet
     # heading the product has no test for — importing it would create a limit
@@ -106,6 +127,12 @@ class RuleImportItem(BaseModel):
     # filtered it.
     status: str | None = None
     param_name: str
+    # The column heading as the sheet wrote it. When it differs from
+    # `param_name` a person has said which test the heading means, and that
+    # answer is recorded so the next import of the same sheet needs no one.
+    param_name_excel: str | None = None
+    # The stale name to rename, if the preview found one.
+    rename_from: str | None = None
     q1_lower: float | None = None
     q1_upper: float | None = None
     q2_lower: float | None = None
