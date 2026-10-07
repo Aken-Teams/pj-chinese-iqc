@@ -62,13 +62,18 @@ export interface DryRunResponse {
   issues: string[]
 }
 
-/** Upload a sample file and get a proposed template back. */
+/** Upload a sample file — or name one already uploaded — and get a proposed
+ *  template back. The token form is what switching worksheets uses: a different
+ *  sheet is a different layout, so it has to be detected again, and by then the
+ *  original File may be long gone (the wizard can be reopened from a saved
+ *  sample days later). */
 export async function detectFormat(
-  file: File,
+  file: File | { fileToken: string },
   opts: { useAi?: boolean; verify?: boolean; sheet?: string } = {},
 ): Promise<DetectResponse> {
   const body = new FormData()
-  body.append('file', file)
+  if (file instanceof File) body.append('file', file)
+  else body.append('file_token', file.fileToken)
   body.append('use_ai', String(opts.useAi ?? true))
   body.append('verify', String(opts.verify ?? false))
   if (opts.sheet) body.append('sheet', opts.sheet)

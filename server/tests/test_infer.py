@@ -206,3 +206,48 @@ class TestRevisionDiff:
         changes = _diff(None, {"header_row": 8, "bin_col": None})
         assert {c["field"] for c in changes} == {"header_row"}
         assert all(c["from"] is None for c in changes)
+
+
+class TestXuzhousThreeNewVendors:
+    """XSW / JXW / JSX — the files 徐州 asked to be imported as wizard samples.
+
+    Two things in them defeated the detector, and both are general:
+
+      a block of failed dies   reports blanks where a pass reports numbers, so
+                               column-for-column the rows look like a different
+                               table and the data block was cut in half
+      a placeholder column     every die reading "No Data" scored as a perfect
+                               wafer id — one value, perfectly segmented
+    """
+
+    def _detect(self, path, sheet=None):
+        from app.services.parser.ai_layout import detect_layout_full
+        from app.services.parser.grid import open_grid
+        det, _ = detect_layout_full(open_grid(path, sheet_selector=sheet),
+                                    use_ai=False, verify=False)
+        return {k: (c.value if c else None) for k, c in det.fields.items()}
+
+    def test_failed_dies_do_not_split_the_data_block(self):
+        """捷芯微's 888 dies include runs of five consecutive fails. Ending the
+        block at the first of them started the data at row 43 and put the header
+        in the middle of it, losing the first 15 dies."""
+        f = self._detect('../data/徐州/JXW.xls')
+        assert f['data_start_row'] == 28
+        assert f['lower_limit_row'] == 21 and f['upper_limit_row'] == 22
+        # The Bin# column is only findable once the header row is right.
+        assert f['bin_col'] == 2
+
+    def test_a_no_data_column_is_not_a_wafer_id(self):
+        """Taking it would have filed every die under a wafer called "No Data".
+        Saying nothing instead lets the wizard ask, where "整份檔案＝一片" is on
+        offer — which is what these single-wafer files actually are."""
+        for path in ('../data/徐州/JXW.xls', '../data/徐州/XSW.xls'):
+            assert self._detect(path)['wafer_id_col'] is None
+
+    def test_the_other_two_read_cleanly(self):
+        xsw = self._detect('../data/徐州/XSW.xls')
+        assert xsw['bin_col'] == 2 and xsw['header_row'] == 14
+        assert xsw['lot_id_cell'] == '6,3' and xsw['product_id_cell'] == '5,3'
+        # JSX keeps its dies on a third sheet; the first one is a summary.
+        jsx = self._detect('../data/徐州/JSX.xls', sheet='DUT_DATA')
+        assert jsx['data_start_row'] == 6 and jsx['header_row'] == 1

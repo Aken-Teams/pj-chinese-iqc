@@ -279,8 +279,21 @@ export default function FormatWizard({
 
   const switchSheet = async (sheet: string) => {
     if (!detected) return
-    setDraft((d) => ({ ...d, sheet_selector: sheet }))
-    setGrid(await previewSample(detected.fileToken, sheet))
+    // Re-detect, not just redraw. Row and column numbers describe one sheet;
+    // carrying them across to another is carrying an answer to a different
+    // question, and 金氏芯 — whose dies sit on a third sheet — arrived at an
+    // empty panel with nothing to do but fill it in by hand.
+    setBusy('detect')
+    try {
+      setDraft((d) => ({ ...d, sheet_selector: sheet }))
+      setGrid(await previewSample(detected.fileToken, sheet))
+      const fresh = await detectFormat({ fileToken: detected.fileToken },
+                                       { useAi, sheet })
+      applyDetection(fresh)
+      setDraft((d) => ({ ...d, sheet_selector: sheet }))
+    } finally {
+      setBusy(null)
+    }
   }
 
   const setField = (patch: Draft) => {

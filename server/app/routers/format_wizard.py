@@ -12,6 +12,7 @@ by saving it and doing a real upload, so a wrong number was discovered as a
 failed import rather than as a red field in a form.
 """
 import os
+from typing import Optional
 import re
 import time
 
@@ -120,7 +121,8 @@ def _template_from(detection, grid, file_name: str) -> dict:
 
 @router.post("/detect", response_model=DetectResponse)
 async def detect(
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
+    file_token: str = Form(""),
     use_ai: bool = Form(True),
     verify: bool = Form(False),
     sheet: str = Form(""),
@@ -131,17 +133,30 @@ async def detect(
     `use_ai` adds the on-premise model pass for the semantic fields; `verify`
     additionally asks a second model family and reports mismatches. Verify is
     off by default — measured on our sample set it produced only false alarms.
+
+    `file_token` re-reads a sample already uploaded, which is what switching
+    worksheets needs: a different sheet is a different layout, and the numbers
+    detected for the last one describe nothing. Before this, changing the sheet
+    redrew the grid and left every field as it was — on 金氏芯, whose dies live
+    on a third sheet, that meant an empty panel and no way to fill it but by
+    hand.
     """
-    if not is_supported(file.filename or ""):
-        raise HTTPException(
-            400, "不支援此檔案格式，請上傳 %s" % "、".join(SUPPORTED_EXTENSIONS))
+    if not file and not file_token:
+        raise HTTPException(400, "請提供樣本檔或既有的檔案代號")
 
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    token = _safe_token(file.filename)
-    path = os.path.join(settings.UPLOAD_DIR, token)
-    with open(path, "wb") as out:
-        import shutil
-        shutil.copyfileobj(file.file, out)
+    if file:
+        if not is_supported(file.filename or ""):
+            raise HTTPException(
+                400, "不支援此檔案格式，請上傳 %s" % "、".join(SUPPORTED_EXTENSIONS))
+        token = _safe_token(file.filename)
+        path = os.path.join(settings.UPLOAD_DIR, token)
+        with open(path, "wb") as out:
+            import shutil
+            shutil.copyfileobj(file.file, out)
+    else:
+        token = file_token
+        path = _resolve(token)
 
     try:
         grid = open_grid(path, sheet_selector=sheet or None)
@@ -170,14 +185,15 @@ async def detect(
     return DetectResponse(
         stats=stats,
         fileToken=token,
-        fileName=file.filename or token,
+        fileName=(file.filename if file else token) or token,
         preview=_preview(grid),
         fields={k: (CandidateOut(**c.as_dict()) if c else None)
                 for k, c in detection.fields.items()},
         warnings=detection.warnings,
         missing=detection.missing,
         conflicts=conflicts,
-        template=_template_from(detection, grid, file.filename or token),
+        template=_template_from(detection, grid,
+                                (file.filename if file else token) or token),
     )
 
 

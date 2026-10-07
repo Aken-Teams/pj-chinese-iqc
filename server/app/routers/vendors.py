@@ -394,11 +394,23 @@ def delete_format(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
                          "formatName": fmt.format_name})
 
     # Kept samples and revisions both reference the template, so they have to go
-    # first or the foreign keys reject the delete.
-    db.query(VendorFormatSample).filter(
-        VendorFormatSample.vendor_format_id == fmt_id).delete(synchronize_session=False)
+    # first or the foreign keys reject the delete — and revisions before
+    # samples, because a revision names the sample it was made from. The other
+    # order deleted the samples out from under them and MySQL refused the whole
+    # statement, so the template could not be removed at all.
+    sample_ids = [s_.id for s_ in db.query(VendorFormatSample.id)
+                  .filter(VendorFormatSample.vendor_format_id == fmt_id)]
     db.query(VendorFormatRevision).filter(
         VendorFormatRevision.vendor_format_id == fmt_id).delete(synchronize_session=False)
+    if sample_ids:
+        # A revision of another template may point at one of these samples —
+        # the wizard can be opened on one template with another's file. Those
+        # revisions are not ours to delete, so the reference is cleared instead.
+        db.query(VendorFormatRevision).filter(
+            VendorFormatRevision.sample_id.in_(sample_ids)).update(
+                {VendorFormatRevision.sample_id: None}, synchronize_session=False)
+    db.query(VendorFormatSample).filter(
+        VendorFormatSample.vendor_format_id == fmt_id).delete(synchronize_session=False)
 
     db.delete(fmt)
     db.commit()

@@ -232,3 +232,36 @@ def test_an_admin_may(db):
 
     assert out["domain"] == WX
     assert out["rulesCopied"] == 2
+
+
+def test_deleting_a_template_removes_its_revisions_before_its_samples(db):
+    """A revision names the sample it was made from.
+
+    Deleting the samples first left those rows pointing at nothing and MySQL
+    refused the statement, so the template could not be deleted at all — the
+    button simply returned a 500 every time.
+    """
+    from app.models.vendor import VendorFormatRevision
+    from app.routers import vendors as vendors_router
+    from app.models.user import User
+
+    fmt = _fmt(db, XZ)
+    db.add(fmt)
+    db.flush()
+    sample = VendorFormatSample(vendor_format_id=fmt.id,
+                                file_name="JXW.xls", stored_name="jxw.xls")
+    db.add(sample)
+    db.flush()
+    db.add(VendorFormatRevision(vendor_format_id=fmt.id, sample_id=sample.id,
+                                snapshot={}, action="create"))
+    db.add(User(id=1, employee_id="xz", name="徐州", password_hash="x",
+                role="admin", domain=None))
+    db.flush()
+
+    vendors_router.delete_format(1, fmt.id, db=db,
+                                 user=db.query(User).filter(User.id == 1).first())
+
+    assert db.query(VendorFormatSample).filter(
+        VendorFormatSample.vendor_format_id == fmt.id).count() == 0
+    assert db.query(VendorFormatRevision).filter(
+        VendorFormatRevision.vendor_format_id == fmt.id).count() == 0

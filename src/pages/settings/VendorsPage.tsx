@@ -215,11 +215,19 @@ function HealthBadge({ fmt }: { fmt: VendorFormat }) {
       })
     : ''
 
+  // The reason used to live only in the tooltip, so the row said "模板異常"
+  // and nothing else — the one thing it needed to say was the one thing you
+  // had to hover to find.
   return (
-    <span className={`flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${tone}`}
-          title={[reason, detail, t('vendors.healthHint')].filter(Boolean).join('\n')}>
-      {status === 'unchecked' ? <HelpCircle size={11} /> : <AlertTriangle size={11} />}
-      {label}
+    <span className="flex items-center gap-1.5">
+      <span className={`flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${tone}`}
+            title={[reason, detail, t('vendors.healthHint')].filter(Boolean).join('\n')}>
+        {status === 'unchecked' ? <HelpCircle size={11} /> : <AlertTriangle size={11} />}
+        {label}
+      </span>
+      {reason && status !== 'unchecked' && (
+        <span className="text-[11px] text-text-muted" title={detail}>{reason}</span>
+      )}
     </span>
   )
 }
@@ -231,6 +239,7 @@ function FormatRow({
   onSaved,
   onDeleted,
   onCopied,
+  onReload,
 }: {
   fmt: VendorFormat | null
   vendorId: number
@@ -239,6 +248,9 @@ function FormatRow({
   onDeleted?: () => void
   /** A copy lands as a new row, so the whole list has to be refetched. */
   onCopied?: () => void | Promise<void>
+  /** The wizard writes the template itself, under a name this component has
+   *  never seen. Refetching is the only way to show what it actually saved. */
+  onReload?: () => void | Promise<void>
 }) {
   const { t } = useTranslation('settings')
   const { t: tc } = useTranslation('common')
@@ -485,7 +497,10 @@ function FormatRow({
               setDraft((d) => ({ ...d, ...tpl }) as FormatDraft)
               setWizardOpen(false)
             }}
-            onSaved={() => { setWizardOpen(false); onSaved(draft as VendorFormat) }}
+            // The wizard saves its own template; `draft` here is whatever the
+            // form had before it opened. Passing that back left the row showing
+            // the old name — usually none at all — until the page was reloaded.
+            onSaved={() => { setWizardOpen(false); void onReload?.() }}
           />
         )}
       </div>
@@ -557,7 +572,7 @@ function FormatRow({
             setDraft((d) => ({ ...d, ...tpl }) as FormatDraft)
             setWizardOpen(false)
           }}
-          onSaved={() => { setWizardOpen(false); onSaved(draft as VendorFormat) }}
+          onSaved={() => { setWizardOpen(false); void onReload?.() }}
         />
       )}
 
@@ -721,8 +736,16 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
   const [addingNew, setAddingNew] = useState(false)
   // The badges now list the sites whose templates this viewer can actually
   // use — the vendor's contents — rather than whoever created it.
-  const templateSites = vendor.templateSites ?? []
-  const blocked = cannotUpload(vendor)
+  //
+  // Once the list below is loaded it becomes the source: the counts came from
+  // the page's vendor fetch, which a delete here does not touch, so the row
+  // went on claiming "1 份模板" above a list saying there were none until the
+  // page was reloaded.
+  const templateSites = loaded
+    ? Array.from(new Set(formats.map((f) => f.domain ?? ''))).sort()
+    : (vendor.templateSites ?? [])
+  const formatCount = loaded ? formats.length : (vendor.formatCount ?? 0)
+  const blocked = loaded ? formats.length === 0 : cannotUpload(vendor)
 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -805,9 +828,9 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
             and keeps whichever reads the file best — so a count above one is
             worth a look: it is either a genuinely different layout or a
             duplicate nobody noticed. */}
-        {!blocked && (vendor.formatCount ?? 0) > 0 && (
+        {!blocked && formatCount > 0 && (
           <span className="text-[11px] text-text-muted" title={t('vendors.formatCountHint')}>
-            {t('vendors.formatCount', { count: vendor.formatCount })}
+            {t('vendors.formatCount', { count: formatCount })}
           </span>
         )}
         {blocked && (
@@ -878,6 +901,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                   ordered(prev.map((f) => (f.id === saved.id ? saved : f))))}
                 onDeleted={() => setFormats((prev) => prev.filter((f) => f.id !== fmt.id))}
                 onCopied={reloadFormats}
+                onReload={reloadFormats}
               />
             ))}
 
@@ -891,6 +915,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, defaultOpen }: {
                   setAddingNew(false)
                 }}
                 onDeleted={() => setAddingNew(false)}
+                onReload={reloadFormats}
               />
             )}
           </div>

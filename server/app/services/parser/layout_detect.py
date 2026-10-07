@@ -152,11 +152,35 @@ def _numeric_ratio(sig: str) -> float:
 
 
 # --- detection stages ---------------------------------------------------
+def _overlap_similarity(a: str, b: str) -> float:
+    """How alike two row signatures are, counting only where both have a value.
+
+    A failed die reports blanks where a passing one reports numbers, so by
+    column-for-column comparison it looks like a different kind of row
+    altogether — 捷捷微's fails scored 0.52 against their own neighbours and
+    broke the data block into pieces. Ignoring the holes, the same rows score
+    0.96, while the statistics block above still scores 0.51: the measure
+    separates "same table, missing values" from "different table", which is the
+    distinction that was wanted all along.
+    """
+    pairs = [(x, y) for x, y in zip(a, b) if x != '-' and y != '-']
+    return (sum(x == y for x, y in pairs) / len(pairs)) if pairs else 0.0
+
+
+def _filled(sig: str) -> int:
+    return sum(1 for c in sig if c != '-')
+
+
 def _detect_data_start(grid: Grid, sigs: list[str], max_col: int) -> Optional[Candidate]:
     """Longest run of rows sharing a numeric-dominant type signature.
 
     Using the longest run (not the first) is what keeps the statistics block
     that sits above the data — 世界先进 rows 25-28 — from winning.
+
+    A run starts on a numeric-dominant row but continues through rows that are
+    merely sparser, because that is what a failed die is. The sparse row still
+    has to look like the same table where it has values at all, and to carry
+    enough of them that a nearly-empty separator cannot join.
     """
     best_len, best_at = 0, None
     r = 1
@@ -164,9 +188,12 @@ def _detect_data_start(grid: Grid, sigs: list[str], max_col: int) -> Optional[Ca
         if _numeric_ratio(sigs[r - 1]) < 0.5:
             r += 1
             continue
+        base = sigs[r - 1]
+        floor = max(2, _filled(base) // 3)
         run = r + 1
-        while run <= len(sigs) and _numeric_ratio(sigs[run - 1]) >= 0.5 and \
-                _similarity(sigs[run - 1], sigs[r - 1]) > 0.85:
+        while run <= len(sigs) \
+                and _filled(sigs[run - 1]) >= floor \
+                and _overlap_similarity(sigs[run - 1], base) > 0.85:
             run += 1
         if run - r > best_len:
             best_len, best_at = run - r, r
@@ -381,6 +408,24 @@ def _column_profile(grid: Grid, col: int, data_start: int, sample_to: int) -> di
     }
 
 
+_PLACEHOLDER = _rx(r"^no\s*data$", r"^n/?a$", r"^none$", r"^null$",
+                   r"^-+$", r"^無資料$", r"^无数据$")
+
+
+def _looks_placeholder(grid: Grid, col: int, data_start: int,
+                       sample_to: int) -> bool:
+    """Whether a column is the tester's way of saying nothing was measured."""
+    seen = 0
+    for r in range(data_start, min(sample_to, data_start + 60)):
+        v = grid.cell(r, col)
+        if v in (None, ""):
+            continue
+        seen += 1
+        if not _PLACEHOLDER.search(_norm(v)):
+            return False
+    return seen > 0
+
+
 def _detect_id_columns(grid: Grid, data_start: int, elec_start: Optional[int],
                        labelled: dict[str, tuple[int, int, str]],
                        max_col: int) -> dict[str, Optional[Candidate]]:
@@ -407,9 +452,16 @@ def _detect_id_columns(grid: Grid, data_start: int, elec_start: Optional[int],
         p = _column_profile(grid, c, data_start, sample_to)
         if p["n"] < 5:
             continue
+        # Two or more values, and none of them a placeholder. 捷芯微 and 芯世微
+        # both carry a column reading "No Data" on every die — one distinct
+        # value, perfectly segmented — and it was being proposed as the wafer
+        # id, which would have filed every die under a wafer called No Data.
+        # A column that says the same thing on every row identifies nothing;
+        # where a file really is one wafer, "整份檔案＝一片" says so honestly.
         if out["wafer_id_col"] is None and not p["all_numeric"] \
-                and p["distinct"] <= 40 and p["distinct"] / p["n"] < 0.3 \
-                and p["runs"] <= p["distinct"] * 2:
+                and 1 < p["distinct"] <= 40 and p["distinct"] / p["n"] < 0.3 \
+                and p["runs"] <= p["distinct"] * 2 \
+                and not _looks_placeholder(grid, c, data_start, sample_to):
             out["wafer_id_col"] = Candidate(
                 c, 0.6, f"第 {c} 欄只有 {p['distinct']} 種值且連續分段，像片號")
         if out["bin_col"] is None and p["all_int"] and 0 < p["distinct"] < 30 \
