@@ -11,7 +11,21 @@ import { getVendors, cannotUpload } from '@/services/vendors'
 
 type Mode = 'single' | 'batch'
 
-function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
+interface TabProps {
+  selectedVendor: string
+  /** Adopt a vendor the file was detected as — replaceable by the next file. */
+  setSelectedVendor: (v: string) => void
+  /** Record a vendor the person chose — kept until they change it. */
+  chooseVendor: (v: string) => void
+  /** Shared with the page so switching tabs knows which kind is in the field. */
+  pickedByUser: React.MutableRefObject<boolean>
+  vendorCodes: string[]
+  unusableVendors: Record<string, string>
+  site: string
+}
+
+function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
+                       pickedByUser, vendorCodes, unusableVendors, site }: TabProps) {
   const { t, i18n } = useTranslation('upload')
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -22,15 +36,20 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [cachedFile, setCachedFile] = useState<File | null>(null)
+  // The (file, vendor) pair the current preview was produced from, so changing
+  // the vendor to the one just detected does not re-upload the same file.
+  const lastRun = useRef<{ file: File | null; vendor: string }>({ file: null, vendor: '' })
 
-  const runPreview = async (file: File) => {
+  const runPreview = async (file: File, vendor: string) => {
+    lastRun.current = { file, vendor }
     setCachedFile(file)
     setError(''); setSuccess(''); setUploading(true)
     try {
-      const result = await uploadCpData(file, selectedVendor, i18n.language)
+      const result = await uploadCpData(file, vendor, i18n.language)
       setPreview(result)
       // No vendor chosen → adopt the auto-detected one so the field reflects it.
-      if (!selectedVendor && result.detectedVendor) {
+      if (!vendor && result.detectedVendor) {
+        lastRun.current = { file, vendor: result.detectedVendor }
         setSelectedVendor(result.detectedVendor)
       }
     } catch (err: unknown) {
@@ -39,12 +58,27 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
     } finally { setUploading(false) }
   }
 
-  // Re-run preview automatically when vendor changes while a file is cached.
-  // This lets users correct a wrong vendor choice without needing a page refresh.
+  /** A new file is a new question, so nothing the last one settled carries
+   *  over. Keeping the previous file's detected vendor meant that uploading
+   *  JSX and then XSW left the field on JSX, and the second file was read
+   *  against the wrong format until the page was refreshed — which nobody is
+   *  going to do between every upload. A vendor the person chose themselves is
+   *  kept, because that is the one case where the field is an instruction. */
+  const takeFile = (file: File) => {
+    setPreview(null); setSuccess(''); setError('')
+    const keep = pickedByUser.current ? selectedVendor : ''
+    if (!pickedByUser.current && selectedVendor) setSelectedVendor('')
+    void runPreview(file, keep)
+  }
+
+  // Re-run the preview when the vendor changes while a file is loaded, so a
+  // wrong choice can be corrected without reloading the page. Skipped when the
+  // vendor is the one this preview already used.
   useEffect(() => {
-    if (cachedFile && selectedVendor) {
-      runPreview(cachedFile)
-    }
+    if (!cachedFile || !selectedVendor) return
+    if (lastRun.current.file === cachedFile
+        && lastRun.current.vendor === selectedVendor) return
+    void runPreview(cachedFile, selectedVendor)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVendor])
 
@@ -53,13 +87,15 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault(); setIsDragOver(false)
     const file = e.dataTransfer.files[0]
-    if (file) runPreview(file)
+    if (file) takeFile(file)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVendor])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) runPreview(file)
+    if (file) takeFile(file)
+    // Cleared so choosing the same file again still fires a change event.
+    e.target.value = ''
   }
 
   const handleConfirm = async () => {
@@ -70,6 +106,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
       setSuccess(t('preview.success', { lot: result.lotCode, wafers: result.waferCount, rows: result.totalRows }))
       setPreview(null)
       setCachedFile(null)
+      lastRun.current = { file: null, vendor: '' }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('error.confirmFailed'))
     } finally { setConfirming(false) }
@@ -91,7 +128,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
             <SearchSelect
               items={vendorCodes}
               value={selectedVendor}
-              onChange={setSelectedVendor}
+              onChange={chooseVendor}
               placeholder={t('formatConfig.autoDetectVendor')}
               unavailable={unusableVendors}
             />
@@ -116,7 +153,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusable
           </span>
           <button
             type="button"
-            onClick={() => detected && setSelectedVendor(detected)}
+            onClick={() => detected && chooseVendor(detected)}
             className="bg-warning/90 px-3 py-1.5 font-heading text-[11px] font-bold uppercase tracking-[0.5px] text-white hover:bg-warning"
           >
             {t('warning.switchTo', { vendor: detected })}
@@ -196,7 +233,8 @@ interface BatchRow {
   result?: BatchUploadResult
 }
 
-function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableVendors, site }: { selectedVendor: string; setSelectedVendor: (v: string) => void; vendorCodes: string[]; unusableVendors: Record<string, string>; site: string }) {
+function BatchUpload({ selectedVendor, chooseVendor,
+                      vendorCodes, unusableVendors, site }: TabProps) {
   const { t, i18n } = useTranslation('upload')
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -213,7 +251,11 @@ function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableV
     if (selected.length > 0) {
       setFiles(selected)
       setRows(selected.map((f) => ({ name: f.name, status: 'pending' })))
+      // The last run's failures described the last run's files.
+      setError('')
     }
+    // Cleared so choosing the same files again still fires a change event.
+    e.target.value = ''
   }
 
   const handleStart = async () => {
@@ -258,7 +300,7 @@ function BatchUpload({ selectedVendor, setSelectedVendor, vendorCodes, unusableV
           <SearchSelect
             items={vendorCodes}
             value={selectedVendor}
-            onChange={setSelectedVendor}
+            onChange={chooseVendor}
             placeholder={t('formatConfig.autoDetectVendor')}
             className="min-w-[180px]"
             unavailable={unusableVendors}
@@ -379,6 +421,20 @@ export default function UploadPage() {
   const [mode, setMode] = useState<Mode>('single')
   const [vendorCodes, setVendorCodes] = useState<string[]>([])
   const [selectedVendor, setSelectedVendor] = useState('')
+  // Whether the vendor in the field was chosen by the person or merely adopted
+  // from the last file's detection. Only the second kind may be replaced: a
+  // vendor someone picked on purpose is an instruction, not a leftover.
+  const pickedByUser = useRef(false)
+  const chooseVendor = useCallback((v: string) => {
+    pickedByUser.current = true
+    setSelectedVendor(v)
+  }, [])
+  const switchMode = (m: Mode) => {
+    // The other tab is a different upload. A vendor the last file merely
+    // detected says nothing about the files about to be chosen here.
+    if (!pickedByUser.current) setSelectedVendor('')
+    setMode(m)
+  }
   // Vendors this site can see but has no template for. Shown, and shown as
   // unpickable: selecting one only fails later at upload time.
   const [unusableVendors, setUnusableVendors] = useState<Record<string, string>>({})
@@ -414,7 +470,7 @@ export default function UploadPage() {
         {(['single', 'batch'] as Mode[]).map((m) => (
           <button
             key={m}
-            onClick={() => setMode(m)}
+            onClick={() => switchMode(m)}
             className={`px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] transition-colors border-b-2 -mb-px ${
               mode === m ? 'border-accent text-accent' : 'border-transparent text-text-tertiary hover:text-text-primary'
             }`}
@@ -448,9 +504,13 @@ export default function UploadPage() {
       )}
 
       {mode === 'single'
-        ? <SingleUpload site={site} selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
+        ? <SingleUpload site={site} selectedVendor={selectedVendor}
+                        setSelectedVendor={setSelectedVendor} chooseVendor={chooseVendor}
+                        pickedByUser={pickedByUser}
                         vendorCodes={vendorCodes} unusableVendors={unusableVendors} />
-        : <BatchUpload site={site} selectedVendor={selectedVendor} setSelectedVendor={setSelectedVendor}
+        : <BatchUpload site={site} selectedVendor={selectedVendor}
+                       setSelectedVendor={setSelectedVendor} chooseVendor={chooseVendor}
+                       pickedByUser={pickedByUser}
                        vendorCodes={vendorCodes} unusableVendors={unusableVendors} />}
     </div>
   )
