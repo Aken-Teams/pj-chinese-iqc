@@ -1482,6 +1482,7 @@ function RulesMatrixModal({
 /* ------------------------------------------------------------------ */
 
 const PAGE_SIZE = 10
+const HISTORY_PAGE_SIZE = 10
 
 export default function RulesPage() {
   const { t, i18n } = useTranslation('settings')
@@ -1524,6 +1525,7 @@ export default function RulesPage() {
   const [pageError, setPageError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [revisions, setRevisions] = useState<RuleRevision[] | null>(null)
+  const [historyPage, setHistoryPage] = useState(1)
 
   const handleExport = async () => {
     setExporting(true); setPageError('')
@@ -1535,6 +1537,9 @@ export default function RulesPage() {
   const openHistory = () => {
     setHistoryOpen(true)
     setRevisions(null)
+    // Every opening starts at the newest import, not wherever the last look
+    // left off.
+    setHistoryPage(1)
     getRuleRevisions(isAdmin ? filterSite || undefined : undefined)
       .then(setRevisions)
       .catch(() => setRevisions([]))
@@ -1610,6 +1615,16 @@ export default function RulesPage() {
   const totalPages = Math.max(1, Math.ceil(groups.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const pagedGroups = groups.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  // The history grows by a row per import and only ever gets longer; a dozen
+  // revisions of the same sheet pushed the modal past the viewport.
+  const historyTotalPages = Math.max(
+    1, Math.ceil((revisions?.length ?? 0) / HISTORY_PAGE_SIZE))
+  const historyCurrentPage = Math.min(historyPage, historyTotalPages)
+  const pagedRevisions = (revisions ?? []).slice(
+    (historyCurrentPage - 1) * HISTORY_PAGE_SIZE,
+    historyCurrentPage * HISTORY_PAGE_SIZE,
+  )
 
   // Reset to first page whenever filters change
   useEffect(() => {
@@ -1975,7 +1990,7 @@ export default function RulesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {revisions.map((r) => (
+                  {pagedRevisions.map((r) => (
                     <tr key={r.id} className="border-b border-border-light last:border-0">
                       <td className="py-2.5 pr-3">
                         <span className="bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
@@ -2001,6 +2016,32 @@ export default function RulesPage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {revisions !== null && historyTotalPages > 1 && (
+              <div className="flex items-center justify-center gap-3 pt-4">
+                <button
+                  onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  disabled={historyCurrentPage <= 1}
+                  className="px-3 py-1.5 border border-border-light text-sm text-text-secondary hover:bg-bg-page cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {t('pagination.prev')}
+                </button>
+                <span className="text-sm text-text-muted tabular-nums">
+                  {t('pagination.pageInfo', {
+                    page: historyCurrentPage,
+                    total: historyTotalPages,
+                  })}
+                </span>
+                <button
+                  onClick={() =>
+                    setHistoryPage((p) => Math.min(historyTotalPages, p + 1))
+                  }
+                  disabled={historyCurrentPage >= historyTotalPages}
+                  className="px-3 py-1.5 border border-border-light text-sm text-text-secondary hover:bg-bg-page cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {t('pagination.next')}
+                </button>
+              </div>
             )}
           </div>
         </div>
