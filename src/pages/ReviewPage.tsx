@@ -6,7 +6,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { ChevronRight, Loader2, FileText, AlertTriangle, Info, Layers, X, Check } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import InfoHint from '@/components/ui/InfoHint'
-import { getLotResults, getReviewMatrix, executeReview, executeBatchReview, type LotReviewSummary, type ReviewMatrix } from '@/services/review'
+import Tip from '@/components/ui/Tip'
+import { getLotResults, getReviewMatrix, executeReview, executeBatchReview, type LotReviewSummary, type ReviewMatrix, type ParamLimits, type MatrixCell } from '@/services/review'
 import { ApiError } from '@/services/api'
 import { getHistory, type HistoryRow, type LotFilter } from '@/services/history'
 
@@ -62,6 +63,79 @@ function matrixCellClass(
   return `font-semibold ${yieldColor(value, passMin, warnMin)}`
 }
 
+/**
+ * What a yield in the matrix was measured against, for the cell's tooltip.
+ *
+ * A column reading 39% says nothing about whether the parts drifted or the
+ * limit is wrong. 無錫's IDSS_Post_H is judged against a rule of ±400 while the
+ * CP file states ±800, and over half the parts sit between the two — the
+ * number on its own cannot tell those apart, and that is exactly the question
+ * someone asks when they see it.
+ */
+/** 8e-8 is a number nobody can check against a datasheet. Rendered with an SI
+ *  prefix it is 80 n, which is what the file said in the first place. */
+function si(v?: number | null, unit?: string): string {
+  if (v === null || v === undefined) return '—'
+  const a = Math.abs(v)
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) {
+    const steps: [number, string][] = [
+      [1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''],
+      [1e-3, 'm'], [1e-6, 'u'], [1e-9, 'n'], [1e-12, 'p'],
+    ]
+    for (const [scale, prefix] of steps) {
+      if (a >= scale) {
+        const n = v / scale
+        return `${Number(n.toPrecision(4))} ${prefix}${unit ?? ''}`.trim()
+      }
+    }
+  }
+  return `${Number(v.toPrecision(6))}${unit ? ` ${unit}` : ''}`
+}
+
+function limitTip(
+  lim: ParamLimits | undefined,
+  level: 'q1' | 'q2' | 'q3',
+  t: (k: string, o?: Record<string, unknown>) => string,
+  levelName: string,
+  cell?: MatrixCell,
+): string[] {
+  if (!lim) return []
+  const lo = lim[`${level}Lower` as const]
+  const hi = lim[`${level}Upper` as const]
+  if (lo === null && hi === undefined) return []
+  const n = (v?: number | null) => si(v, clean)
+  if (lo === null && hi === null) return [t('matrix.noLimit', { level: levelName })]
+
+  // JXW's template points its unit row at the file's Average row, so the
+  // "unit" comes through as 0.881V. A unit has no digits in it; anything
+  // that does is a value that wandered in, and printing it beside the
+  // limits makes the limits look wrong.
+  const clean = lim.unit && !/[0-9]/.test(lim.unit) ? lim.unit : ''
+  const unit = clean ? ` ${clean}` : ''
+  const lines = [`${lim.param} · ${levelName} · ${n(lo)} ~ ${n(hi)}${unit}`]
+  if (level === 'q1') {
+    lines.push(lim.q1Source === 'rule' ? t('matrix.fromRule') : t('matrix.fromFile'))
+    // The file's own figures, when the rule in force says something else.
+    const differs = lim.q1Source === 'rule'
+      && (lim.fileLower !== null || lim.fileUpper !== null)
+      && (lim.fileLower !== lo || lim.fileUpper !== hi)
+    if (differs) {
+      lines.push(t('matrix.fileSays', {
+        range: `${n(lim.fileLower)} ~ ${n(lim.fileUpper)}${unit}`,
+      }))
+    }
+  }
+  // What was measured, so the yield can be checked rather than only read.
+  if (cell && cell.avg !== null && cell.avg !== undefined) {
+    lines.push(t('matrix.measured', {
+      avg: si(cell.avg, clean),
+      min: si(cell.minVal, clean),
+      max: si(cell.maxVal, clean),
+    }))
+  }
+  return lines
+}
+
 function StatusBadge({ status }: { status: string }) {
   // HOLD is what the judgement engine actually returns for a failing lot;
   // FAIL is what the per-level compliance cards say. Both are the same news
@@ -86,13 +160,34 @@ function StatusBadge({ status }: { status: string }) {
    so they are one component: a third hand-copied block was how CP ended up
    painting "N/A" in failure red, when N/A only means the product has no rule
    at that level. */
-function QComplianceCard({ label, status, hint }: { label: string; status: string; hint?: string }) {
+/** How a compliance card was decided: every wafer at or above the site's PASS
+ *  cut-off at that grade, or it fails. */
+function complianceTip(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  levelName: string,
+  summary: LotReviewSummary,
+): string[] {
+  const pass = summary.passMin == null ? null : (summary.passMin * 100).toFixed(1)
+  if (pass === null) return []
+  return [
+    t('summary.tipCompliance', { level: levelName, pass }),
+    t('summary.tipComplianceNote'),
+  ]
+}
+
+function QComplianceCard({ label, status, hint, tip }: {
+  label: string; status: string; hint?: string
+  /** The band this PASS / FAIL was decided on. A verdict with no number
+   *  beside it cannot be checked, and this is the first place anyone looks
+   *  when a lot they expected to pass does not. */
+  tip?: string[]
+}) {
   const tone =
     status === 'PASS' ? 'text-success' :
     status === 'N/A' ? 'text-text-muted' : 'text-error'
   return (
     <div className="bg-bg-card p-4">
-      <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{label}</span>
+      <Tip lines={tip} className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{label}</Tip>
       <div className={`mt-1 font-heading text-2xl font-bold ${tone}`}>{status}</div>
       <StatusBadge status={status} />
       {status === 'N/A' && hint && (
@@ -609,9 +704,16 @@ export default function ReviewPage() {
               <div className="mt-1 font-heading text-2xl font-bold text-text-primary">{summary.waferCount}</div>
               <span className="text-[12px] text-text-secondary">{t('summary.totalDies', { total: summary.totalDies.toLocaleString() })}</span>
             </div>
-            <QComplianceCard label={t('summary.q1')} status={summary.q1Compliance} />
-            <QComplianceCard label={t('summary.q2')} status={summary.q2Compliance} hint={t('q2NotConfigured')} />
-            <QComplianceCard label={t('summary.q3')} status={summary.q3Compliance} hint={t('q3NotConfigured')} />
+            {/* Each card says what it was measured against. "FAIL" on its own
+                sends people hunting for the rule in another screen. */}
+            <QComplianceCard label={t('summary.q1')} status={summary.q1Compliance}
+                             tip={complianceTip(t, L.cp, summary)} />
+            <QComplianceCard label={t('summary.q2')} status={summary.q2Compliance}
+                             hint={t('q2NotConfigured')}
+                             tip={complianceTip(t, L.tmtt, summary)} />
+            <QComplianceCard label={t('summary.q3')} status={summary.q3Compliance}
+                             hint={t('q3NotConfigured')}
+                             tip={complianceTip(t, L.special, summary)} />
           </div>
 
           {/* Overview Table — per-wafer BIN1 + status only. Per-item Q yields
@@ -685,9 +787,12 @@ export default function ReviewPage() {
                         <td className={`px-3 py-1.5 text-right font-semibold ${yieldColor(w.bin1Yield, summary.passMin, summary.warnMin)}`}>{w.bin1Yield.toFixed(2)}%</td>
                         {w.cells.map((c, i) => (
                           <Fragment key={matrix!.params[i]}>
-                            <td className={`whitespace-nowrap border-l border-border-light px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q1, summary.passMin, summary.warnMin)}`}>{formatYield(c.q1)}</td>
-                            <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q2, summary.passMin, summary.warnMin)}`}>{formatYield(c.q2)}</td>
-                            <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q3, summary.passMin, summary.warnMin)}`}>{formatYield(c.q3)}</td>
+                            <Tip as="td" lines={limitTip(matrix!.limits?.[i], 'q1', t, L.cp, c)}
+                                 className={`whitespace-nowrap border-l border-border-light px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q1, summary.passMin, summary.warnMin)}`}>{formatYield(c.q1)}</Tip>
+                            <Tip as="td" lines={limitTip(matrix!.limits?.[i], 'q2', t, L.tmtt, c)}
+                                 className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q2, summary.passMin, summary.warnMin)}`}>{formatYield(c.q2)}</Tip>
+                            <Tip as="td" lines={limitTip(matrix!.limits?.[i], 'q3', t, L.special, c)}
+                                 className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${matrixCellClass(c.q3, summary.passMin, summary.warnMin)}`}>{formatYield(c.q3)}</Tip>
                           </Fragment>
                         ))}
                       </tr>

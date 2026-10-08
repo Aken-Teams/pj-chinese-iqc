@@ -10,6 +10,7 @@ import { siteLabel } from '@/config/sites'
 import { useLevelNames } from '@/i18n/levels'
 import InfoHint from '@/components/ui/InfoHint'
 import Select from '@/components/ui/Select'
+import Tip from '@/components/ui/Tip'
 
 /**
  * The PASS / WARN cut-offs, one line per site.
@@ -198,36 +199,7 @@ export default function ThresholdSettings({ open, onClose }: {
             {r.domain ? siteLabel(r.domain) : t('thresholds.allSites')}
           </span>
 
-          {/* Which grade the verdict reads. The column was always there and
-              always "q1"; 徐州 accept on 特規, so leaving it fixed meant their
-              lots were judged on CP and 特規 could only ever be an extra bar
-              bolted on top. */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-text-secondary">{t('thresholds.basis')}</span>
-            <Select
-              size="field"
-              className="w-[84px]"
-              ariaLabel={t('thresholds.basis')}
-              options={LEVELS.map((lv) => ({ value: lv.value, label: lv.label }))}
-              value={r.basis ?? 'q1'}
-              onChange={(v) => setBasis(r, v)}
-            />
-          </div>
 
-          <Field
-            label={t('thresholds.passMin')}
-            value={r.passMin}
-            onChange={(v) => edit(r, 'passMin', v)}
-          />
-          <Field
-            label={t('thresholds.warnMin')}
-            value={r.warnMin}
-            onChange={(v) => edit(r, 'warnMin', v)}
-          />
-
-          <span className="text-[12px] text-text-muted">
-            {t('thresholds.holdBelow', { warn: (r.warnMin * 100).toFixed(1) })}
-          </span>
 
           <div className="ml-auto flex items-center gap-2">
             {saved === key(r) && (
@@ -251,17 +223,63 @@ export default function ThresholdSettings({ open, onClose }: {
 
         {/* This site's vendor bars, indented under the judgement they modify. */}
         <div className="flex flex-col gap-px border-b border-border-light bg-bg-page/60 px-4 py-2 pl-10">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+          <span className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
             {t('thresholds.gatesTitle')}
             <InfoHint
               title={t('thresholds.gatesTitle')}
-              lines={[t('thresholds.gatesDesc'), `— ${t('thresholds.gateNoLimits')}`]}
+              lines={[t('thresholds.gatesDesc'),
+                      t('thresholds.gateWins'),
+                      `— ${t('thresholds.gateNoLimits')}`]}
             />
           </span>
 
-          {gatesFor(r.domain).length === 0 && (
-            <span className="py-1 text-[12px] text-text-muted">{t('thresholds.gateNone')}</span>
-          )}
+          {/* The site's own bar, as the first row of the same list. It is the
+              same kind of thing as the ones under it — a grade and a pair of
+              cut-offs — and keeping it in a separate row above made the two
+              look unrelated, so "判定基準 特規, PASS ≥ 90" over "捷捷微 特規
+              PASS ≥ 97" read as a contradiction rather than as a default and
+              an exception to it. */}
+          {/* The default row reads as the baseline the others are exceptions
+              to: a shade behind it and a firmer rule under it, while the
+              columns stay aligned with the rows below so the three bands can
+              still be compared down the page. */}
+          <div className="-mx-2 mb-1 flex items-center gap-x-3 border-l-2 border-accent/50
+                          border-b border-b-border-light bg-bg-page px-2 py-2">
+            {/* Fixed, unlike the rows below: this is the row every vendor
+                without a bar of its own falls back to, so the site cannot be
+                left without it. A bar for one vendor is added below. */}
+            <Tip lines={[t('thresholds.tipDefaultRow')]}
+                 className="w-[150px] shrink-0 text-[13px] font-semibold text-text-primary">
+              {t('thresholds.allVendors')}
+            </Tip>
+            {/* The grade this row's band is measured on, in the same column
+                and the same control as every row below it. */}
+            <Select
+              size="field"
+              className="w-[84px] shrink-0"
+              ariaLabel={t('thresholds.basis')}
+              options={LEVELS.map((lv) => ({ value: lv.value, label: lv.label }))}
+              value={r.basis ?? 'q1'}
+              onChange={(v) => setBasis(r, v)}
+            />
+            <Field
+              label={t('thresholds.passMin')}
+              value={r.passMin}
+              onChange={(v) => edit(r, 'passMin', v)}
+              tip={[t('thresholds.tipPass', { level: LEVELS.find((lv) => lv.value === (r.basis ?? 'q1'))?.label ?? '' }),
+                    t('thresholds.tipScope')]}
+            />
+            <Field
+              label={t('thresholds.warnMin')}
+              value={r.warnMin}
+              onChange={(v) => edit(r, 'warnMin', v)}
+              tip={[t('thresholds.tipWarn', { level: LEVELS.find((lv) => lv.value === (r.basis ?? 'q1'))?.label ?? '' }),
+                    t('thresholds.tipScope')]}
+            />
+            <span className="truncate text-[12px] text-text-muted">
+              {t('thresholds.holdBelow', { warn: (r.warnMin * 100).toFixed(1) })}
+            </span>
+          </div>
 
           {/* One line that reads as a sentence, like the site row above it:
               捷捷微 的 特規 PASS ≥ 97 % WARN ≥ 95 % 低於 95.0% 判 HOLD.
@@ -283,10 +301,19 @@ export default function ThresholdSettings({ open, onClose }: {
                 size="field"
                 ariaLabel={t('thresholds.gateVendor')}
                 className="w-[150px] shrink-0"
-                options={vendors.map((v) => ({
-                  value: v.code,
-                  label: v.name && v.name !== v.code ? `${v.code} ${v.name}` : v.code,
-                }))}
+                options={[
+                  // A bar can apply to the whole site at a chosen grade, not
+                  // only to one vendor: 徐州 may want 特規 held to one number
+                  // across every supplier and then tighten it for two of them.
+                  // The server has always stored it that way — a row naming no
+                  // vendor applies to all of them — but there was no way to
+                  // say so here.
+                  { value: '', label: t('thresholds.allVendors') },
+                  ...vendors.map((v) => ({
+                    value: v.code,
+                    label: v.name && v.name !== v.code ? `${v.code} ${v.name}` : v.code,
+                  })),
+                ]}
                 value={g.vendorCode ?? ''}
                 onChange={(v) => editGate(g, { vendorCode: v })}
               />
@@ -303,11 +330,15 @@ export default function ThresholdSettings({ open, onClose }: {
                 label={t('thresholds.passMin')}
                 value={g.passMin}
                 onChange={(v) => editGate(g, { passMin: Number(v) / 100 })}
+                tip={[t('thresholds.tipPass', { level: LEVELS.find((lv) => lv.value === (g.level ?? 'q3'))?.label ?? '' }),
+                      t('thresholds.tipGateScope')]}
               />
               <Field
                 label={t('thresholds.warnMin')}
                 value={g.warnMin}
                 onChange={(v) => editGate(g, { warnMin: Number(v) / 100 })}
+                tip={[t('thresholds.tipWarn', { level: LEVELS.find((lv) => lv.value === (g.level ?? 'q3'))?.label ?? '' }),
+                      t('thresholds.tipGateScope')]}
               />
 
               <span className="truncate text-[12px] text-text-muted">
@@ -366,14 +397,16 @@ export default function ThresholdSettings({ open, onClose }: {
   )
 }
 
-function Field({ label, value, onChange }: {
+function Field({ label, value, onChange, tip }: {
   label: string
   value: number
   onChange: (pct: string) => void
+  /** What this cut-off means, for the label's hover. */
+  tip?: string[]
 }) {
   return (
     <label className="flex items-center gap-1.5">
-      <span className="text-[12px] text-text-secondary">{label}</span>
+      <Tip lines={tip} className="text-[12px] text-text-secondary">{label}</Tip>
       <input
         type="number" min={0} max={100} step={0.1}
         value={(value * 100).toFixed(1)}

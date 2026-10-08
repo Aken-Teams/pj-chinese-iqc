@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, Check } from 'lucide-react'
 
 export interface SelectOption {
@@ -44,9 +45,18 @@ export default function Select({
   const [open, setOpen] = useState(false)
   // Placement is computed on open so the menu never spills past the viewport:
   // it flips upward when there isn't room below, and caps its height to fit.
-  const [placement, setPlacement] = useState({ up: false, maxH: 260 })
+  // Where the menu goes on screen. In viewport coordinates, because the menu
+  // is rendered into document.body rather than next to the button: inside a
+  // panel that scrolls — 判定門檻 is one — an absolutely positioned menu is
+  // clipped by that panel, and no z-index helps, because overflow clipping is
+  // not a stacking question.
+  const [placement, setPlacement] = useState(
+    { up: false, maxH: 260, top: 0, left: 0, width: 0 })
   const ref = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
+  // The menu is no longer inside `ref`, so closing on an outside click has to
+  // ask it too — otherwise choosing an option counted as clicking outside.
+  const menuRef = useRef<HTMLUListElement>(null)
 
   const selected = options.find((o) => o.value === value)
   const dense = size === 'sm'
@@ -66,7 +76,9 @@ export default function Select({
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+      const t = e.target as Node
+      if (ref.current?.contains(t) || menuRef.current?.contains(t)) return
+      setOpen(false)
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
@@ -82,7 +94,13 @@ export default function Select({
         const below = window.innerHeight - rect.bottom - margin
         const above = rect.top - margin
         const up = below < desired && above > below
-        setPlacement({ up, maxH: Math.max(120, Math.min(260, up ? above : below)) })
+        const maxH = Math.max(120, Math.min(260, up ? above : below))
+        setPlacement({
+          up, maxH,
+          top: up ? rect.top - 4 : rect.bottom + 4,
+          left: align === 'right' ? rect.right : rect.left,
+          width: rect.width,
+        })
       }
     }
     setOpen((v) => !v)
@@ -115,10 +133,19 @@ export default function Select({
         />
       </button>
 
-      {open && (
+      {open && createPortal(
         <ul
-          style={{ maxHeight: placement.maxH }}
-          className={`absolute z-50 ${placement.up ? 'bottom-full mb-1' : 'top-full mt-1'} ${align === 'right' ? 'right-0' : 'left-0'} w-full min-w-[160px] overflow-y-auto bg-white border border-border-light shadow-md py-1`}
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            top: placement.up ? undefined : placement.top,
+            bottom: placement.up ? window.innerHeight - placement.top : undefined,
+            left: align === 'right' ? undefined : placement.left,
+            right: align === 'right' ? window.innerWidth - placement.left : undefined,
+            minWidth: Math.max(160, placement.width),
+            maxHeight: placement.maxH,
+          }}
+          className="z-[60] overflow-y-auto border border-border-light bg-white py-1 shadow-md"
         >
           {options.map((o) => {
             const active = o.value === value
@@ -137,7 +164,8 @@ export default function Select({
               </li>
             )
           })}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   )

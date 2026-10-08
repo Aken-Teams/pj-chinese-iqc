@@ -190,6 +190,13 @@ class MatrixCell(BaseModel):
     q1: float | None = None
     q2: float | None = None
     q3: float | None = None
+    # What was actually measured. A yield without the readings behind it can be
+    # read but not checked: 99.43% against a limit says nothing about whether
+    # the parts sit comfortably inside it or hard against one edge.
+    avg: float | None = None
+    minVal: float | None = None
+    maxVal: float | None = None
+    stdev: float | None = None
 
 
 class MatrixWaferRow(BaseModel):
@@ -198,8 +205,36 @@ class MatrixWaferRow(BaseModel):
     cells: list[MatrixCell]  # aligned index-for-index with ReviewMatrix.params
 
 
+class ParamLimits(BaseModel):
+    """The limits one parameter was judged against, and where they came from.
+
+    A column reading 39% tells nobody whether the parts drifted or the limit is
+    wrong. 無錫's IDSS_Post_H is the case in point: the rule on file says ±400,
+    the CP file says ±800, and over half the parts sit between the two. The
+    number alone cannot distinguish "these are bad" from "this limit is not the
+    one the supplier tests to".
+    """
+    param: str
+    q1Lower: float | None = None
+    q1Upper: float | None = None
+    q2Lower: float | None = None
+    q2Upper: float | None = None
+    q3Lower: float | None = None
+    q3Upper: float | None = None
+    # "rule" — the site's own 審核規則; "file" — the limits the CP file prints
+    # for itself, used for CP when no rule exists.
+    q1Source: str | None = None
+    # What the CP file states, always, so a rule that differs from it is
+    # visible as a difference rather than having to be looked up elsewhere.
+    fileLower: float | None = None
+    fileUpper: float | None = None
+    unit: str | None = None
+
+
 class ReviewMatrix(BaseModel):
     # Per-electrical-item yield matrix (每片 × 每參數 × Q1/Q2/Q3), no combined
     # yield — the layout the 徐州 spec asks for, so a drifting item is pinpointed.
     params: list[str]
     wafers: list[MatrixWaferRow]
+    # Aligned index-for-index with `params`.
+    limits: list[ParamLimits] = []

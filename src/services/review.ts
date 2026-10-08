@@ -131,6 +131,11 @@ export interface WaferDetail {
 }
 
 export interface MatrixCell {
+  /** What was measured, so a yield can be checked rather than only read. */
+  avg?: number | null
+  minVal?: number | null
+  maxVal?: number | null
+  stdev?: number | null
   q1: number | null
   q2: number | null
   q3: number | null
@@ -142,9 +147,29 @@ export interface MatrixWaferRow {
   cells: MatrixCell[] // aligned index-for-index with ReviewMatrix.params
 }
 
+/** The limits one column was judged against, and where they came from. */
+export interface ParamLimits {
+  param: string
+  q1Lower?: number | null
+  q1Upper?: number | null
+  q2Lower?: number | null
+  q2Upper?: number | null
+  q3Lower?: number | null
+  q3Upper?: number | null
+  /** 'rule' — the site's own 審核規則; 'file' — the CP file's own limits. */
+  q1Source?: string | null
+  /** What the CP file states, whichever was used, so a rule that differs from
+   *  it can be seen to differ. */
+  fileLower?: number | null
+  fileUpper?: number | null
+  unit?: string | null
+}
+
 export interface ReviewMatrix {
   params: string[]
   wafers: MatrixWaferRow[]
+  /** Aligned index-for-index with `params`. */
+  limits?: ParamLimits[]
 }
 
 export interface ExecuteReviewResult {

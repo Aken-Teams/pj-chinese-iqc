@@ -13,7 +13,9 @@
     "q2": "TMTT 合规",
     "q3": "特规合规",
     "totalDies": "共 {{total}} 颗 Die",
-    "wafersPassed": "{{count}} 片通过"
+    "wafersPassed": "{{count}} 片通过",
+    "tipCompliance": "这一批每一片的 {{level}} 良率都 ≥ {{pass}}% 才算 PASS，任何一片低于就是 FAIL。",
+    "tipComplianceNote": "这张卡只是呈现，不参与上方的判定；判定看的是「判定门槛」设定的那一层。"
   },
   "table": {
     "title": "逐片审核结果",
@@ -28,7 +30,12 @@
   },
   "matrix": {
     "title": "逐电性项目良率",
-    "hint": "每片 Wafer × 每个电性项目的 CP / TMTT / 特规 良率，可横向滚动。红色代表该项目良率偏低，可直接指出偏移的电性项目。"
+    "hint": "每片 Wafer × 每个电性项目的 CP / TMTT / 特规 良率，可横向滚动。红色代表该项目良率偏低，可直接指出偏移的电性项目。",
+    "noLimit": "{{level}} 没有设定上下限",
+    "fromRule": "来自「设定 › 审核规则」",
+    "fromFile": "来自 CP 文件自带的上下限",
+    "fileSays": "CP 文件自己写的是 {{range}}",
+    "measured": "实测 平均 {{avg}}，范围 {{min}} ~ {{max}}"
   },
   "batch": {
     "button": "批量审核",

@@ -16,9 +16,11 @@ from app.models.wafer import Wafer
 from app.models.product import Product
 from app.models.vendor import Vendor
 from app.models.review import ReviewResult, ReviewRule
+from app.models.spec import CpSpec
 from app.models.die_data import DieData, ElectricalValue
 from app.schemas.review import (
     GateOutcome,
+    ParamLimits,
     ReviewExecuteRequest,
     LotReviewSummary,
     WaferReviewRow,
@@ -405,6 +407,36 @@ def get_review_matrix(lot_id: int, db: Session = Depends(get_db), user: User = D
     def pct(v):
         return round(float(v) * 100, 2) if v is not None else None
 
+    # The limits behind every column: the site's rule where there is one, the
+    # CP file's own where there is not, and the file's figures either way so a
+    # rule that disagrees with the file can be seen to disagree.
+    product_id = lot.product_id
+    rule_map = {r.param_name: r for r in
+                db.query(ReviewRule).filter(ReviewRule.product_id == product_id).all()}
+    spec_map = {s.param_name: s for s in
+                db.query(CpSpec).filter(CpSpec.lot_id == lot_id).all()}
+
+    def num(v):
+        return float(v) if v is not None else None
+
+    limits = []
+    for p in params:
+        rule, spec = rule_map.get(p), spec_map.get(p)
+        has_rule_q1 = bool(rule and (rule.q1_lower is not None or rule.q1_upper is not None))
+        limits.append(ParamLimits(
+            param=p,
+            q1Lower=num(rule.q1_lower) if has_rule_q1 else num(spec.lower_limit if spec else None),
+            q1Upper=num(rule.q1_upper) if has_rule_q1 else num(spec.upper_limit if spec else None),
+            q2Lower=num(rule.q2_lower) if rule else None,
+            q2Upper=num(rule.q2_upper) if rule else None,
+            q3Lower=num(rule.q3_lower) if rule else None,
+            q3Upper=num(rule.q3_upper) if rule else None,
+            q1Source=("rule" if has_rule_q1 else ("file" if spec else None)),
+            fileLower=num(spec.lower_limit) if spec else None,
+            fileUpper=num(spec.upper_limit) if spec else None,
+            unit=(spec.unit if spec else None),
+        ))
+
     rows = []
     for w in wafers:
         pmap = by_wafer.get(w.id, {})
@@ -415,6 +447,10 @@ def get_review_matrix(lot_id: int, db: Session = Depends(get_db), user: User = D
                 q1=pct(rr.q1_yield) if rr else None,
                 q2=pct(rr.q2_yield) if rr else None,
                 q3=pct(rr.q3_yield) if rr else None,
+                avg=float(rr.average) if rr and rr.average is not None else None,
+                minVal=float(rr.min_val) if rr and rr.min_val is not None else None,
+                maxVal=float(rr.max_val) if rr and rr.max_val is not None else None,
+                stdev=float(rr.stdev) if rr and rr.stdev is not None else None,
             ))
         rows.append(MatrixWaferRow(
             waferId=w.wafer_id,
@@ -422,7 +458,7 @@ def get_review_matrix(lot_id: int, db: Session = Depends(get_db), user: User = D
             cells=cells,
         ))
 
-    return ReviewMatrix(params=params, wafers=rows)
+    return ReviewMatrix(params=params, wafers=rows, limits=limits)
 
 
 @router.post("/confirm")

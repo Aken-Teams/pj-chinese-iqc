@@ -13,7 +13,9 @@
     "q2": "TMTT",
     "q3": "Special",
     "totalDies": "{{total}} Dies Total",
-    "wafersPassed": "{{count}} Wafers Passed"
+    "wafersPassed": "{{count}} Wafers Passed",
+    "tipCompliance": "PASS means every wafer reached {{pass}}% at {{level}}; one below it makes the lot FAIL.",
+    "tipComplianceNote": "This card reports only. The verdict above reads the grade set in 判定門檻."
   },
   "table": {
     "title": "Per-Wafer Review Results",
@@ -28,7 +30,12 @@
   },
   "matrix": {
     "title": "Per-Item Yield",
-    "hint": "CP / TMTT / Special yield for each wafer × electrical item; scroll horizontally. Red marks a low-yield item, so a drifting parameter is pinpointed."
+    "hint": "CP / TMTT / Special yield for each wafer × electrical item; scroll horizontally. Red marks a low-yield item, so a drifting parameter is pinpointed.",
+    "noLimit": "No {{level}} limits set",
+    "fromRule": "From Settings › Review rules",
+    "fromFile": "From the CP file's own limits",
+    "fileSays": "The CP file itself states {{range}}",
+    "measured": "Measured: mean {{avg}}, range {{min}} ~ {{max}}"
   },
   "batch": {
     "button": "Batch Review",
