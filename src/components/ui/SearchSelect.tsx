@@ -26,6 +26,8 @@ interface SearchSelectProps {
   allowCustom?: boolean
   /** Rendered on the create row; receives the typed text. */
   customLabel?: (query: string) => string
+  /** Placeholder for the type-ahead box inside the dropdown. */
+  searchPlaceholder?: string
 }
 
 export default function SearchSelect({
@@ -39,6 +41,7 @@ export default function SearchSelect({
   unavailable = {},
   allowCustom = false,
   customLabel = (q) => `使用「${q}」`,
+  searchPlaceholder = '搜尋參數...',
 }: SearchSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -94,7 +97,7 @@ export default function SearchSelect({
               value={query}
               onChange={e => setQuery(e.target.value)}
               onKeyDown={e => e.key === 'Escape' && setOpen(false)}
-              placeholder="搜尋參數..."
+              placeholder={searchPlaceholder}
               className="flex-1 text-[13px] outline-none bg-transparent text-text-primary placeholder:text-text-muted"
             />
           </div>

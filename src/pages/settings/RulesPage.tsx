@@ -1100,14 +1100,65 @@ function RulesMatrixModal({
   onClose: () => void
 }) {
   const { t } = useTranslation('settings')
+  // Both axes run off-screen here: 189 rules is a wide grid and a tall one, so
+  // scrolling to one product or one parameter is the slow way to answer "what
+  // is the limit for X". These two pickers cut the grid down to it instead.
+  const [selProduct, setSelProduct] = useState('')
+  const [selParam, setSelParam] = useState('')
 
-  const { params, rows } = useMemo(() => {
-    const paramSet = new Set<string>()
+  // "All" has to be an entry in the list, not a separate clear button: the
+  // picker shows what is currently chosen, so undoing a choice belongs in the
+  // same place the choice was made.
+  const allProductsLabel = t('rules.matrixAllProducts')
+  const allParamsLabel = t('rules.matrixAllParams')
+
+  const productOptions = useMemo(() => {
+    const seen = new Set<string>()
+    for (const g of groups) seen.add(g.productCode)
+    return [allProductsLabel, ...Array.from(seen).sort()]
+  }, [groups, allProductsLabel])
+
+  // Narrowed to the chosen product: offering a parameter it has no limits for
+  // would only ever land on an empty table.
+  const paramOptions = useMemo(() => {
+    const seen = new Set<string>()
     for (const g of groups) {
+      if (selProduct && g.productCode !== selProduct) continue
+      for (const r of g.rules) seen.add(r.param_name)
+    }
+    return [allParamsLabel, ...Array.from(seen).sort()]
+  }, [groups, selProduct, allParamsLabel])
+
+  function pickProduct(v: string) {
+    const next = v === allProductsLabel ? '' : v
+    setSelProduct(next)
+    // The parameter already chosen may not exist for the new product. Dropping
+    // it beats showing an empty grid and making them work out why.
+    if (
+      selParam &&
+      !groups.some(
+        (g) =>
+          (!next || g.productCode === next) &&
+          g.rules.some((r) => r.param_name === selParam),
+      )
+    ) {
+      setSelParam('')
+    }
+  }
+
+  const { params, rows, totalParams } = useMemo(() => {
+    const matched = selProduct
+      ? groups.filter((g) => g.productCode === selProduct)
+      : groups
+    const paramSet = new Set<string>()
+    for (const g of matched) {
       for (const r of g.rules) paramSet.add(r.param_name)
     }
-    const paramsArr = Array.from(paramSet).sort()
-    const rowsArr = groups.map((g) => {
+    const allParams = Array.from(paramSet).sort()
+    const paramsArr = selParam
+      ? allParams.filter((p) => p === selParam)
+      : allParams
+    const rowsArr = matched.map((g) => {
       const byName = new Map<string, ReviewRule>()
       g.rules.forEach((r) => byName.set(r.param_name, r))
       return {
@@ -1118,8 +1169,13 @@ function RulesMatrixModal({
         cells: paramsArr.map((p) => byName.get(p) ?? null),
       }
     })
-    return { params: paramsArr, rows: rowsArr }
-  }, [groups])
+    // Picking a parameter is asking who has limits for it; a product with none
+    // of them would just be a row of slashes.
+    const visible = selParam
+      ? rowsArr.filter((r) => r.cells.some((c) => c !== null))
+      : rowsArr
+    return { params: paramsArr, rows: visible, totalParams: allParams.length }
+  }, [groups, selProduct, selParam])
 
   const noValue = t('rules.matrixNoValue')
 
@@ -1187,6 +1243,16 @@ function RulesMatrixModal({
     'q1_lower', 'q1_upper', 'q2_lower', 'q2_upper', 'q3_lower', 'q3_upper',
   ]
 
+  // One source of truth for the frozen columns. Each sticky offset is the
+  // running sum of the widths before it; when the two disagree the frozen
+  // block stops short of where the parameter columns begin and eats the left
+  // edge of the first "CP lower" column.
+  const W_VENDOR = 48
+  const W_SITE = 92
+  const W_PRODUCT = 168
+  const LEFT_SITE = W_VENDOR
+  const LEFT_PRODUCT = W_VENDOR + W_SITE
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6"
@@ -1203,6 +1269,22 @@ function RulesMatrixModal({
               {t('rules.matrixTitle')}
             </h3>
             <p className="text-xs text-text-muted mt-0.5">{t('rules.matrixDesc')}</p>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <SearchSelect
+              className="w-52"
+              items={productOptions}
+              value={selProduct || allProductsLabel}
+              onChange={pickProduct}
+              searchPlaceholder={t('rules.filterProduct')}
+            />
+            <SearchSelect
+              className="w-52"
+              items={paramOptions}
+              value={selParam || allParamsLabel}
+              onChange={(v) => setSelParam(v === allParamsLabel ? '' : v)}
+              searchPlaceholder={t('rules.filterParam')}
+            />
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1226,13 +1308,16 @@ function RulesMatrixModal({
         <div className="flex-1 overflow-auto min-h-0">
           {rows.length === 0 || params.length === 0 ? (
             <div className="p-12 text-center text-sm text-text-muted">
-              {t('rules.matrixNoRules')}
+              {selProduct || selParam
+                ? t('rules.matrixNoMatch')
+                : t('rules.matrixNoRules')}
             </div>
           ) : (
             <table className="text-xs border-collapse" style={{ tableLayout: 'fixed' }}>
               <colgroup>
-                <col style={{ width: '48px' }} />
-                <col style={{ width: '104px' }} />
+                <col style={{ width: `${W_VENDOR}px` }} />
+                <col style={{ width: `${W_SITE}px` }} />
+                <col style={{ width: `${W_PRODUCT}px` }} />
                 {params.map((p) => (
                   <Fragment key={`cg-${p}`}>
                     <col style={{ width: '60px' }} />
@@ -1248,24 +1333,28 @@ function RulesMatrixModal({
                 {/* Row 1: param names (span 6 sub-cols each) */}
                 <tr className="bg-bg-page">
                   <th
-                    className="sticky left-0 z-30 bg-bg-page px-1.5 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left overflow-hidden"
+                    className="sticky z-30 bg-bg-page px-1.5 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left overflow-hidden"
                     rowSpan={2}
-                    style={{ boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
+                    style={{ left: 0, boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
                   >
                     {t('rules.matrixColVendor')}
                   </th>
                   {/* Whose limits these are. A matrix spanning sites is
                       unreadable without it, and the CSV leaves the screen. */}
                   <th
-                    className="sticky left-[48px] z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
+                    className="sticky z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
                     rowSpan={2}
+                    style={{ left: LEFT_SITE }}
                   >
                     {t('rules.revisionSite')}
                   </th>
                   <th
-                    className="sticky left-[122px] z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
+                    className="sticky z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
                     rowSpan={2}
-                    style={{ boxShadow: 'inset -2px 0 0 var(--color-border-light)' }}
+                    style={{
+                      left: LEFT_PRODUCT,
+                      boxShadow: 'inset -2px 0 0 var(--color-border-light)',
+                    }}
                   >
                     {t('rules.matrixColProduct')}
                   </th>
@@ -1308,8 +1397,8 @@ function RulesMatrixModal({
                     className="border-b border-border-light hover:bg-bg-page/50"
                   >
                     <td
-                      className="sticky left-0 z-10 bg-bg-card px-1.5 py-1.5 whitespace-nowrap overflow-hidden"
-                      style={{ boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
+                      className="sticky z-10 bg-bg-card px-1.5 py-1.5 whitespace-nowrap overflow-hidden"
+                      style={{ left: 0, boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
                     >
                       {row.vendorCode ? (
                         <span className="px-1 py-0.5 bg-accent/10 text-accent text-[10px] font-semibold rounded">
@@ -1319,7 +1408,10 @@ function RulesMatrixModal({
                         <span className="text-text-muted">—</span>
                       )}
                     </td>
-                    <td className="sticky left-[48px] z-10 bg-bg-card px-2 py-1.5 whitespace-nowrap">
+                    <td
+                      className="sticky z-10 bg-bg-card px-2 py-1.5 whitespace-nowrap"
+                      style={{ left: LEFT_SITE }}
+                    >
                       <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${
                         row.domain ? siteTone(row.domain) : 'bg-badge-warn text-warning'
                       }`}>
@@ -1327,8 +1419,11 @@ function RulesMatrixModal({
                       </span>
                     </td>
                     <td
-                      className="sticky left-[122px] z-10 bg-bg-card px-2 py-1.5 font-mono text-[11px] font-semibold text-text-primary whitespace-nowrap overflow-hidden text-ellipsis"
-                      style={{ boxShadow: 'inset -2px 0 0 var(--color-border-light)' }}
+                      className="sticky z-10 bg-bg-card px-2 py-1.5 font-mono text-[11px] font-semibold text-text-primary whitespace-nowrap overflow-hidden text-ellipsis"
+                      style={{
+                        left: LEFT_PRODUCT,
+                        boxShadow: 'inset -2px 0 0 var(--color-border-light)',
+                      }}
                     >
                       {row.productCode}
                     </td>
@@ -1368,6 +1463,11 @@ function RulesMatrixModal({
               (s, r) => s + r.cells.filter((c) => c !== null).length,
               0,
             ),
+          })}
+          {' · '}
+          {t('rules.matrixParamsShown', {
+            shown: params.length,
+            total: totalParams,
           })}
         </div>
       </div>
