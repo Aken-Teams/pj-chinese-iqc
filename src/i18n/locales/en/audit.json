@@ -52,7 +52,9 @@
     "delete_threshold": "Threshold removed",
     "create_format": "Template added",
     "update_format": "Template changed",
-    "delete_format": "Template deleted"
+    "delete_format": "Template deleted",
+    "create_product": "Create product",
+    "restore_rules": "Restore ruleset"
   },
   "detailEmpty": "No detail was recorded for this entry.",
   "itemCount": "{{count}} items",
@@ -109,7 +111,9 @@
     "note": "Note: {{v}}",
     "epoch": "Token epoch {{v}}",
     "limits": "Limits {{v}}",
-    "rules": "Rules ({{v}})"
+    "rules": "Rules ({{v}})",
+    "restoredFrom": "Restored from v{{v}}",
+    "missingProducts": "These products no longer exist: {{v}}"
   },
   "field": {
     "param": "Parameter",

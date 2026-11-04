@@ -103,3 +103,15 @@ class RuleRevision(Base):
     rules_before = Column(Integer)
     rules_after = Column(Integer)
     changes = Column(JSON)
+    # The site's complete ruleset as it stood AFTER this revision, so a later
+    # "restore to v12" is a copy rather than a replay.
+    #
+    # `changes` cannot do that job: it is a diff for a human to read, and the
+    # import branch records only the values it wrote, never the ones it
+    # overwrote. Replaying backwards through an import is therefore impossible
+    # — the old limits are simply not in there. A snapshot is a few KB per
+    # revision and makes restore exact regardless of what happened in between.
+    #
+    # Null on every revision written before migration 029; those cannot be
+    # restored to, and the UI says so rather than pretending.
+    snapshot = Column(JSON)

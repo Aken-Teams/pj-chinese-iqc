@@ -20,6 +20,7 @@ from app.models.vendor_score import VendorScore
 from app.services.format_health import check_format
 from app.services.site_copy import CopyError, copy_format_to_site
 from app.schemas.vendor import (
+    ProductCreate,
     ProductDomainUpdate,
     VendorCreate,
     VendorUpdate, VendorResponse,
@@ -208,6 +209,73 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db),
             "deletedProducts": removed_products}
 
 
+@router.post("/products", response_model=ProductResponse)
+def create_product(req: ProductCreate, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """Create a 型號 by hand, so its limits can be recorded before its first lot.
+
+    Idempotent on (product_code, 廠區), which is the pair the table is unique
+    on: asked for a product that already exists under the same vendor, it hands
+    back that one. The caller is a form where someone types a code, and typing
+    one that already exists means "this one", not "make a second".
+    """
+    code = (req.product_code or "").strip()
+    if not code:
+        raise HTTPException(400, "請輸入型號")
+
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    if not vendor:
+        raise HTTPException(404, "找不到廠商")
+
+    admin = can_see_all_domains(user)
+    if admin:
+        # An administrator has no site of their own, so there is nothing to
+        # fall back to. Guessing here is what strands a product: NULL is not
+        # "shared", it is "nobody can see this".
+        if not req.domain:
+            raise HTTPException(400, "請選擇廠區：未指定廠區的型號各廠區都看不到")
+        domain = req.domain
+    else:
+        # A site user's product is their site's, whatever the form claims.
+        if req.domain and req.domain != user.domain:
+            raise HTTPException(403, "無法在其他廠區建立型號")
+        if not user.domain:
+            raise HTTPException(400, "此帳號沒有所屬廠區，無法建立型號")
+        domain = user.domain
+
+    # A site user may only hang a product off a vendor their site can see —
+    # the same rule list_vendors applies, including "no links means shared".
+    if not admin:
+        links = [d.domain for d in
+                 db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor.id).all()]
+        if links and user.domain not in links:
+            raise HTTPException(404, "找不到廠商")
+
+    existing = (db.query(Product)
+                .filter(Product.product_code == code, Product.domain == domain)
+                .first())
+    if existing is not None:
+        if existing.vendor_id != vendor.id:
+            other = existing.vendor.code if existing.vendor else "—"
+            raise HTTPException(
+                400,
+                f"{_site_name(domain)} 已有型號 {code}，隸屬廠商 {other}。"
+                "請改用該型號，或先在廠商管理調整。",
+            )
+        return _product_response(existing)
+
+    product = Product(product_code=code, vendor_id=vendor.id, domain=domain)
+    db.add(product)
+    db.flush()
+    audit.record(db, user, "create_product", audit.PRODUCT, product.id,
+                 summary="%s / %s 建立型號" % (vendor.code, code),
+                 domain=domain,
+                 detail={"productCode": code, "vendor": vendor.code, "domain": domain})
+    db.commit()
+    db.refresh(product)
+    return _product_response(product)
+
+
 @router.put("/products/{product_id}/domain", response_model=ProductResponse)
 def update_product_domain(product_id: int, req: ProductDomainUpdate,
                           db: Session = Depends(get_db),
@@ -278,6 +346,25 @@ def copy_format(vendor_id: int, fmt_id: int, req: ProductDomainUpdate,
         raise HTTPException(400, str(e))
     db.commit()
     return db.query(VendorFormat).filter(VendorFormat.id == result.new_id).first()
+
+
+def _site_name(domain: str | None) -> str:
+    """The readable 廠區 name, for an error someone has to act on."""
+    from app.services.ad_auth import AD_DOMAINS
+    if not domain:
+        return "未分廠"
+    return {d["code"]: d["name"] for d in AD_DOMAINS}.get(domain, domain)
+
+
+def _product_response(p: Product) -> ProductResponse:
+    return ProductResponse(
+        id=p.id,
+        product_code=p.product_code,
+        vendor_id=p.vendor_id,
+        vendor_code=p.vendor.code if p.vendor else "",
+        vendor_name=p.vendor.name if p.vendor else "",
+        domain=p.domain,
+    )
 
 
 @router.get("/products", response_model=list[ProductResponse])

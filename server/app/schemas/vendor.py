@@ -189,6 +189,26 @@ class ProductDomainUpdate(BaseModel):
     domain: str | None = None
 
 
+class ProductCreate(BaseModel):
+    """A 型號 created by hand, rather than by a CP upload or a rules import.
+
+    Until now the only ways to get a product into the system were to upload a
+    CP file for it or to import a rules sheet that names it. So a 型號 whose
+    limits are known before its first delivery could not be entered at all —
+    which is what 徐州 ran into, and why they asked for the limits screen to
+    stop depending on Excel.
+
+    `domain` is the 廠區 the product belongs to. It is deliberately not
+    optional for an administrator: a product created with no site is invisible
+    to every site user (scope_products_by_domain matches on equality), which is
+    how 無錫's PJ0074N600F1R3 and its 16 rules ended up stranded. See
+    ProductDomainUpdate for the clean-up that cost.
+    """
+    product_code: str
+    vendor_id: int
+    domain: str | None = None
+
+
 class ProductResponse(BaseModel):
     id: int
     product_code: str

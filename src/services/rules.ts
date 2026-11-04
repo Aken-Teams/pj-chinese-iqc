@@ -228,6 +228,36 @@ export interface RuleRevision {
   rulesBefore: number | null
   rulesAfter: number | null
   changeCount: number
+  /** False for revisions written before snapshots existed: there is nothing
+   *  to put back, so the restore button has to say so rather than fail. */
+  canRestore?: boolean
+  /** How many rules the snapshot holds; null when there is no snapshot. */
+  ruleCount?: number | null
+}
+
+export interface RuleRestoreResult {
+  success: boolean
+  /** The new version the restore itself was recorded as. */
+  version: number
+  restoredFrom: number
+  created: number
+  updated: number
+  deleted: number
+  /** Products the snapshot names that the site no longer has. Their limits
+   *  could not be put back — a product cannot be rebuilt from limits alone. */
+  missingProducts: string[]
+}
+
+/**
+ * Put the site's rules back to how a version left them.
+ *
+ * Applied from that version's stored snapshot, so it works across an import —
+ * which records what it wrote and not what it replaced, and so cannot be
+ * replayed backwards. The restore is itself recorded as a new version, so
+ * nothing is rewritten and the restore can be undone in turn.
+ */
+export async function restoreRuleRevision(id: number): Promise<RuleRestoreResult> {
+  return apiFetch(`/rules/revisions/${id}/restore`, { method: 'POST' })
 }
 
 export async function getRuleRevisions(site?: string): Promise<RuleRevision[]> {

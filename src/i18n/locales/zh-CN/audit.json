@@ -52,7 +52,9 @@
     "delete_threshold": "移除门槛",
     "create_format": "新增模板",
     "update_format": "修改模板",
-    "delete_format": "删除模板"
+    "delete_format": "删除模板",
+    "create_product": "建立型号",
+    "restore_rules": "还原规则版次"
   },
   "detailEmpty": "这笔没有附带明细。",
   "itemCount": "共 {{count}} 笔",
@@ -109,7 +111,9 @@
     "note": "备注：{{v}}",
     "epoch": "凭证版次 {{v}}",
     "limits": "限值 {{v}}",
-    "rules": "规则内容（{{v}}）"
+    "rules": "规则内容（{{v}}）",
+    "restoredFrom": "还原自 v{{v}}",
+    "missingProducts": "这些型号已不存在：{{v}}"
   },
   "field": {
     "param": "电性项目",

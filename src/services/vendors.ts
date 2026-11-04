@@ -195,6 +195,28 @@ export async function deleteVendorFormat(vendorId: number, fmtId: number): Promi
   return apiFetch(`/vendors/${vendorId}/formats/${fmtId}`, { method: 'DELETE' })
 }
 
+/**
+ * Create a 型號 by hand.
+ *
+ * Idempotent on (code, 廠區): a code that already exists under the same vendor
+ * comes back as that product, because a form where someone types a code means
+ * "this one" when the code is already taken, not "make a second".
+ *
+ * `site` is required of an administrator — the server rejects the call without
+ * it. A product with no 廠區 is invisible to every site user, so letting it
+ * default would quietly strand the rules that follow.
+ */
+export async function createProduct(data: {
+  product_code: string
+  vendor_id: number
+  domain?: string | null
+}): Promise<Product> {
+  return apiFetch('/vendors/products', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
 export async function getProducts(site?: string): Promise<Product[]> {
   const qs = site ? `?site=${encodeURIComponent(site)}` : ''
   return apiFetch(`/vendors/products${qs}`)

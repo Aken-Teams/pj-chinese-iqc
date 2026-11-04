@@ -52,7 +52,9 @@
     "delete_threshold": "移除門檻",
     "create_format": "新增模板",
     "update_format": "修改模板",
-    "delete_format": "刪除模板"
+    "delete_format": "刪除模板",
+    "create_product": "建立型號",
+    "restore_rules": "還原規則版次"
   },
   "detailEmpty": "這筆沒有附帶明細。",
   "itemCount": "共 {{count}} 筆",
@@ -109,7 +111,9 @@
     "note": "備註：{{v}}",
     "epoch": "憑證版次 {{v}}",
     "limits": "限值 {{v}}",
-    "rules": "規則內容（{{v}}）"
+    "rules": "規則內容（{{v}}）",
+    "restoredFrom": "還原自 v{{v}}",
+    "missingProducts": "這些型號已不存在：{{v}}"
   },
   "field": {
     "param": "電性項目",

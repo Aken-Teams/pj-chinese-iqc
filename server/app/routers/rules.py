@@ -215,6 +215,27 @@ def _snapshot(rule: ReviewRule) -> dict:
     return {f: getattr(rule, f) for f in _LIMIT_FIELDS}
 
 
+def _ruleset_snapshot(db: Session, domain) -> list[dict]:
+    """Every rule in the site, flat, keyed by the names a restore can find.
+
+    Product id is deliberately not the key: a restore may run after a product
+    was deleted and recreated by an import, and the code is what both ends of
+    that call the same thing.
+
+    Taken inside the caller's transaction and after its changes are flushed, so
+    it describes the ruleset the revision leaves behind, not the one it found.
+    """
+    rows = (db.query(ReviewRule, Product.product_code)
+            .join(Product, ReviewRule.product_id == Product.id)
+            .filter(Product.domain == domain)
+            .all())
+    return audit.jsonable([
+        {"product_code": code,
+         **{f: getattr(r, f) for f in _LIMIT_FIELDS}}
+        for r, code in rows
+    ])
+
+
 def _file_revision(db: Session, user: User, domain, action: str,
                    before: int, after: int, note: str, changes) -> int:
     """Record a manual edit as a new ruleset version, and return that version.
@@ -224,6 +245,10 @@ def _file_revision(db: Session, user: User, domain, action: str,
     edit would both claim to have used the same V.
     """
     version = current_version(db, domain) + 1
+    # The session is autoflush=False, so a rule added or removed by the caller
+    # is still pending and a query would not see it. The snapshot has to
+    # describe the ruleset this revision leaves behind, so flush first.
+    db.flush()
     db.add(RuleRevision(
         domain=domain, version=version, action=action,
         file_name=None, note=note, changed_by=user.id,
@@ -232,6 +257,7 @@ def _file_revision(db: Session, user: User, domain, action: str,
         # are Decimal, and this column is JSON too. Missing it here made every
         # rule deletion fail at commit.
         changes=audit.jsonable(changes),
+        snapshot=_ruleset_snapshot(db, domain),
     ))
     return version
 
@@ -314,17 +340,25 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db),
     # Captured before the delete: afterwards there is nothing left to describe.
     limits = _snapshot(rule)
     count = _rules_count(db, product.domain)
-    summary = "%s / %s 刪除規則" % (product.product_code, rule.param_name)
+    rule_id, param = rule.id, rule.param_name
+    summary = "%s / %s 刪除規則" % (product.product_code, param)
+
+    # Gone before the revision is written, not after. The revision now carries
+    # a snapshot of the ruleset it leaves behind, and one taken while this row
+    # still existed would record the very rule this revision removes — making
+    # a restore to it put the rule back.
+    db.delete(rule)
+    db.flush()
+
     version = _file_revision(
         db, user, product.domain, "edit", count, count - 1, summary,
-        [{"product": product.product_code, "param": rule.param_name,
+        [{"product": product.product_code, "param": param,
           "action": "delete", "limits": limits}],
     )
-    audit.record(db, user, "delete_rule", audit.RULE, rule.id,
+    audit.record(db, user, "delete_rule", audit.RULE, rule_id,
                  summary=summary, domain=product.domain,
                  detail={"productId": product.id, "ruleVersion": version,
                          "limits": limits})
-    db.delete(rule)
     db.commit()
     return {"success": True}
 
@@ -415,12 +449,26 @@ def copy_product(product_id: int, req: ProductCopyRequest,
     except CopyError as e:
         db.rollback()
         raise HTTPException(400, str(e))
+    summary = ("%s 自 %s 複製到 %s，含 %d 筆規則"
+               % (result.product_code, result.from_domain or "未分廠區",
+                  result.to_domain, result.rules_copied))
+    # The receiving site's ruleset just grew, so it earns a version like any
+    # other change to it. Without this a copy was the one way rules moved with
+    # no revision behind them: two lots judged either side of it both claimed
+    # the same V, and the newest revision's snapshot described a ruleset that
+    # no longer existed — which would make a restore quietly drop the copy.
+    after = _rules_count(db, result.to_domain)
+    version = _file_revision(
+        db, user, result.to_domain, "copy",
+        after - result.rules_copied, after, summary,
+        [{"product": result.product_code, "action": "copy",
+          "from": result.from_domain, "rules": result.rules_copied}],
+    )
     audit.record(db, user, "copy_product_to_site", audit.PRODUCT, result.new_id,
                  domain=result.to_domain,
-                 summary="%s 自 %s 複製到 %s，含 %d 筆規則"
-                         % (result.product_code, result.from_domain or "未分廠區",
-                            result.to_domain, result.rules_copied),
+                 summary=summary,
                  detail={"sourceProductId": product_id, "rulesCopied": result.rules_copied,
+                         "ruleVersion": version,
                          "fromDomain": result.from_domain, "toDomain": result.to_domain})
     db.commit()
     return {"productId": result.new_id, "productCode": result.product_code,
@@ -774,6 +822,9 @@ def import_confirm(
     # together — a ruleset with no revision has no identity. Filed under the
     # site the products went to, not the importer's own.
     domain = target_domain
+    # Same reason as in _file_revision: the rules just added are pending, and
+    # autoflush is off, so the snapshot would be taken without them.
+    db.flush()
     revision = RuleRevision(
         domain=domain,
         version=current_version(db, domain) + 1,
@@ -791,6 +842,10 @@ def import_confirm(
             "q1": [r.q1_lower, r.q1_upper], "q2": [r.q2_lower, r.q2_upper],
             "q3": [r.q3_lower, r.q3_upper],
         } for r in req.rules[:500]]),
+        # `changes` above is capped and records only what the sheet wrote. The
+        # snapshot is neither: a restore has to be able to put back limits this
+        # import replaced, and those appear nowhere else.
+        snapshot=_ruleset_snapshot(db, domain),
     )
     db.add(revision)
     db.flush()
@@ -977,7 +1032,111 @@ def list_rule_revisions(
         "rulesBefore": r.rules_before,
         "rulesAfter": r.rules_after,
         "changeCount": len(r.changes or []),
+        # Revisions written before migration 029 have nothing to restore from.
+        # Saying so here keeps the button honest rather than letting it fail.
+        "canRestore": r.snapshot is not None,
+        "ruleCount": len(r.snapshot) if r.snapshot is not None else None,
     } for r in rows]
+
+
+@router.post("/revisions/{revision_id}/restore")
+def restore_rule_revision(revision_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """Put the site's rules back to how this version left them.
+
+    Applied as a copy of that version's snapshot, not as a replay of the
+    revisions in between: replaying cannot undo an import, which records the
+    limits it wrote and not the ones it replaced.
+
+    History is never rewritten. The restore is itself a new version, with its
+    own snapshot, so the thing being undone stays on the record and the restore
+    can in turn be undone.
+    """
+    rev = db.query(RuleRevision).filter(RuleRevision.id == revision_id).first()
+    if not rev:
+        raise HTTPException(404, "找不到版次")
+    if not can_see_all_domains(user) and rev.domain != user.domain:
+        raise HTTPException(404, "找不到版次")
+    if rev.snapshot is None:
+        raise HTTPException(
+            400, "此版次早於快照功能，沒有留下完整規則內容，無法還原。")
+
+    domain = rev.domain
+    # Products are per site and keyed on their code, which is what the snapshot
+    # carries. A product the snapshot names but the site no longer has cannot
+    # be rebuilt from limits alone, so it is reported rather than guessed at.
+    products = {p.product_code: p for p in
+                db.query(Product).filter(Product.domain == domain).all()}
+    current = {(r.product_id, r.param_name): r for r in
+               db.query(ReviewRule)
+               .join(Product, ReviewRule.product_id == Product.id)
+               .filter(Product.domain == domain).all()}
+
+    before_count = len(current)
+    created = updated = 0
+    missing: list[str] = []
+    keep: set[tuple[int, str]] = set()
+
+    for row in rev.snapshot:
+        code = row.get("product_code")
+        param = row.get("param_name")
+        product = products.get(code)
+        if product is None or not param:
+            if code and code not in missing:
+                missing.append(code)
+            continue
+        key = (product.id, param)
+        keep.add(key)
+        limits = {f: row.get(f) for f in _LIMIT_FIELDS if f != "param_name"}
+        rule = current.get(key)
+        if rule is None:
+            db.add(ReviewRule(product_id=product.id, param_name=param,
+                              created_by=user.id, **limits))
+            created += 1
+        else:
+            if any(getattr(rule, f) != v for f, v in limits.items()):
+                for f, v in limits.items():
+                    setattr(rule, f, v)
+                updated += 1
+
+    # Anything added since that version goes, or this would be a merge rather
+    # than a restore — and a merge would leave limits nobody chose.
+    removed = 0
+    for key, rule in current.items():
+        if key not in keep:
+            db.delete(rule)
+            removed += 1
+    db.flush()
+
+    after_count = before_count + created - removed
+    summary = "還原至 v%d：%d 筆規則（新增 %d、修改 %d、刪除 %d）" % (
+        rev.version, len(keep), created, updated, removed)
+    version = current_version(db, domain) + 1
+    db.add(RuleRevision(
+        domain=domain, version=version, action="restore",
+        file_name=None, note=summary, changed_by=user.id,
+        rules_before=before_count, rules_after=after_count,
+        changes=audit.jsonable([{"restoredFrom": rev.version,
+                                 "created": created, "updated": updated,
+                                 "deleted": removed, "missing": missing}]),
+        snapshot=_ruleset_snapshot(db, domain),
+    ))
+    audit.record(db, user, "restore_rules", audit.RULE, rev.id,
+                 summary=summary, domain=domain,
+                 detail={"restoredFrom": rev.version, "ruleVersion": version,
+                         "created": created, "updated": updated,
+                         "deletedRules": removed,
+                         "missingProducts": missing or None})
+    db.commit()
+    return {
+        "success": True,
+        "version": version,
+        "restoredFrom": rev.version,
+        "created": created,
+        "updated": updated,
+        "deleted": removed,
+        "missingProducts": missing,
+    }
 
 
 @router.get("/products/{product_id}/params", response_model=list[str])

@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo, useRef, Fragment, useCallback } from 'rea
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
-import { getProducts, type Product } from '@/services/vendors'
+import { createProduct, getProducts, getVendors, type Product, type Vendor } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
+  restoreRuleRevision,
   importRulesPreview, importRulesPreviewSaved, getImportPending,
   confirmRulesImport, exportRules,
   getRuleRevisions, copyProductToSite,
@@ -340,6 +341,7 @@ function ImportPanel({
   const [preview, setPreview] = useState<RulesImportPreview | null>(null)
   const [uploading, setUploading] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   // How many rows the last confirm left behind, so the banner can say so.
@@ -567,6 +569,16 @@ function ImportPanel({
       .map((r) => [`${r.product_id}|${r.param_name_excel}`, r]),
   ).values())
 
+  // Keyed on the panel's own target rather than the page's 廠區 filter: the
+  // template carries each product's real parameter names and CP limits, so the
+  // one worth filling in is the one for the site this import is going to.
+  const exportTemplate = async () => {
+    setExporting(true); setError('')
+    const res = await exportRules(isAdmin ? target || undefined : undefined, i18n.language)
+    setExporting(false)
+    if (!res.ok) setError(t('rules.exportFailed', { error: res.error }))
+  }
+
   return (
     <div className="bg-bg-card border border-border-light p-6 mb-6">
       {/* Header */}
@@ -629,6 +641,22 @@ function ImportPanel({
             className="hidden"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
+          {/* The sheet that goes out is the one that comes back, so the way
+              to get it belongs on the row where the sheet is chosen — not in
+              the page header, where it read as a fourth unrelated action. */}
+          <button
+            onClick={exportTemplate}
+            disabled={exporting || (isAdmin && !target)}
+            title={t('rules.exportHint')}
+            className="flex items-center gap-1.5 px-3 py-2 text-sm text-text-secondary
+                       hover:text-accent cursor-pointer disabled:opacity-40
+                       disabled:cursor-not-allowed"
+          >
+            {exporting
+              ? <Loader2 size={14} className="animate-spin" />
+              : <Download size={14} />}
+            {t('rules.exportExcel')}
+          </button>
           <button
             onClick={() => fileRef.current?.click()}
             className="px-4 py-2 border border-border-light text-sm text-text-secondary hover:bg-bg-page cursor-pointer"
@@ -1092,14 +1120,207 @@ function RuleGroupCard({
 /* Matrix (pivot) view modal                                           */
 /* ------------------------------------------------------------------ */
 
+/** Where a cell editor is anchored, and what it is editing. */
+interface MatrixTarget {
+  productId: number
+  productCode: string
+  param: string
+  /** Null when the grid shows a slash there: this product has no rule for
+   *  that parameter yet, and saving creates one. */
+  rule: ReviewRule | null
+  x: number
+  y: number
+}
+
+/* Roughly what the panel measures. Only used to keep it on screen — being a
+   few pixels out moves it a few pixels, which nobody notices. */
+const EDITOR_W = 340
+const EDITOR_H = 290
+
+/**
+ * One rule's six limits, edited where they are read.
+ *
+ * A cell is 60px wide, so the obvious thing — turn the cell into an input —
+ * would have people typing a limit into a box narrower than the number. The
+ * unit that actually makes sense is the rule: one product, one parameter, six
+ * limits, which is exactly what the row editor in the list below edits and
+ * exactly what `PUT /rules/{id}` takes. So a cell opens that, in place.
+ *
+ * Saving goes through the same endpoint as every other edit, so the ruleset
+ * version bump and both audit records happen without this screen knowing
+ * anything about them.
+ */
+function MatrixCellEditor({
+  target,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  target: MatrixTarget
+  onClose: () => void
+  onSaved: (r: ReviewRule) => void
+  onDeleted: (id: number) => void
+}) {
+  const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
+  const { rule } = target
+  const [draft, setDraft] = useState<Record<LimitKey, number | null>>(() => ({
+    q1_lower: rule?.q1_lower ?? null, q1_upper: rule?.q1_upper ?? null,
+    q2_lower: rule?.q2_lower ?? null, q2_upper: rule?.q2_upper ?? null,
+    q3_lower: rule?.q3_lower ?? null, q3_upper: rule?.q3_upper ?? null,
+  }))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const left = Math.max(8, Math.min(target.x, window.innerWidth - EDITOR_W - 8))
+  const top = Math.max(8, Math.min(target.y, window.innerHeight - EDITOR_H - 8))
+
+  function setLimit(key: LimitKey, raw: string) {
+    setDraft((d) => ({ ...d, [key]: raw === '' ? null : Number(raw) }))
+  }
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    try {
+      const saved = rule
+        ? await updateRule(rule.id, { ...rule, ...draft })
+        : await createRule({
+            product_id: target.productId,
+            param_name: target.param,
+            ...draft,
+          })
+      onSaved(saved)
+      onClose()
+    } catch (e) {
+      // Kept open with the message: closing would throw away what they typed,
+      // and the usual cause is a limit the server rejected, not a lost cause.
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function remove() {
+    if (!rule) return
+    ask({ title: t('rules.confirmDelete'), subject: rule.param_name,
+          confirmLabel: tc('actions.delete'), danger: true },
+        async () => {
+          await deleteRule(rule.id)
+          onDeleted(rule.id)
+          onClose()
+        })
+  }
+
+  return (
+    <>
+      {dialog}
+      {/* Clicking anywhere else closes it. Sits under the panel and over the
+          grid, so a click meant for another cell does not also open that one.
+          Both stay below ConfirmDialog's z-60: the delete confirmation has to
+          come out on top of this, or its buttons are behind a transparent
+          sheet that closes the editor instead. */}
+      <div className="fixed inset-0 z-[55]" onClick={onClose} />
+      <div
+        className="fixed z-[56] w-[340px] border border-border-light bg-bg-card shadow-lg"
+        style={{ left, top }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2 border-b border-border-light px-3 py-2">
+          <div className="min-w-0">
+            <div className="truncate font-mono text-[12px] font-bold text-text-primary">
+              {target.productCode}
+            </div>
+            <div className="truncate font-mono text-[11px] text-text-muted">
+              {target.param}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="shrink-0 p-0.5 text-text-muted hover:text-text-primary cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 px-3 py-3">
+          {LIMIT_KEYS.map(({ key, labelKey }) => (
+            <label key={key} className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+                {t(`rules.${labelKey}`)}
+              </span>
+              <input
+                type="number"
+                step="any"
+                value={draft[key] ?? ''}
+                onChange={(e) => setLimit(key, e.target.value)}
+                className="w-full border border-border-light bg-bg-page px-2 py-1 text-right text-[12px] tabular-nums text-text-primary outline-none focus:border-accent"
+              />
+            </label>
+          ))}
+        </div>
+
+        {error && (
+          <p className="px-3 pb-2 text-[11px] text-error">{error}</p>
+        )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-border-light px-3 py-2">
+          {rule ? (
+            <button
+              onClick={remove}
+              className="flex items-center gap-1 text-[11px] text-text-muted hover:text-error cursor-pointer"
+            >
+              <Trash2 size={12} /> {tc('actions.delete')}
+            </button>
+          ) : (
+            <span className="text-[11px] text-text-muted">{t('rules.matrixCellNew')}</span>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              className="px-2.5 py-1 text-[12px] text-text-secondary hover:text-text-primary cursor-pointer"
+            >
+              {tc('actions.cancel')}
+            </button>
+            <button
+              onClick={save}
+              disabled={saving}
+              className="flex items-center gap-1.5 bg-accent px-3 py-1 text-[12px] font-medium text-white hover:bg-accent/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {saving && <Loader2 size={12} className="animate-spin" />}
+              {tc('actions.save')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
 function RulesMatrixModal({
   groups,
   onClose,
+  onSaved,
+  onDeleted,
 }: {
   groups: RuleGroup[]
   onClose: () => void
+  onSaved: (r: ReviewRule) => void
+  onDeleted: (id: number) => void
 }) {
   const { t } = useTranslation('settings')
+  // 徐州 read limits here and then went to the list below to change them. The
+  // grid is where they already are, so it is where the change belongs.
+  const [target, setTarget] = useState<MatrixTarget | null>(null)
+  // Which product × parameter the pointer is over. Six cells make up one rule,
+  // and highlighting all six says that one click edits the lot.
+  // A crosshair, not a cell tint. The matrix is 108 parameters wide and the
+  // 型號 is frozen a hundred columns away from whatever is under the pointer,
+  // so the two questions it has to keep answering are "which 型號 is this row"
+  // and "which 參數 is this column" — one highlight each, lit together.
+  const [hoverRow, setHoverRow] = useState<number | null>(null)
+  const [hoverCol, setHoverCol] = useState<number | null>(null)
   // Both axes run off-screen here: 189 rules is a wide grid and a tall one, so
   // scrolling to one product or one parameter is the slow way to answer "what
   // is the limit for X". These two pickers cut the grid down to it instead.
@@ -1181,6 +1402,25 @@ function RulesMatrixModal({
 
   function fmt(v: number | null | undefined): string {
     return v == null ? noValue : String(v)
+  }
+
+  /** Anchored under the cell that was clicked, so the panel appears where the
+   *  eye already is rather than in the middle of the screen. */
+  function openCell(
+    e: React.MouseEvent<HTMLTableCellElement>,
+    row: { productId: number; productCode: string },
+    paramIndex: number,
+    rule: ReviewRule | null,
+  ) {
+    const r = e.currentTarget.getBoundingClientRect()
+    setTarget({
+      productId: row.productId,
+      productCode: row.productCode,
+      param: params[paramIndex],
+      rule,
+      x: r.left,
+      y: r.bottom + 4,
+    })
   }
 
   function exportCsv() {
@@ -1362,7 +1602,9 @@ function RulesMatrixModal({
                     <th
                       key={p}
                       colSpan={6}
-                      className={`px-3 py-2 text-[11px] font-mono font-semibold text-text-primary text-center whitespace-nowrap border-b border-border-light ${
+                      className={`px-3 py-2 text-[11px] font-mono font-semibold text-center whitespace-nowrap border-b border-border-light ${
+                        hoverCol === pi ? 'bg-accent text-white' : 'text-text-primary'
+                      } ${
                         pi < params.length - 1 ? 'border-r-2 border-border-light' : ''
                       }`}
                     >
@@ -1377,7 +1619,11 @@ function RulesMatrixModal({
                       {subColLabels.map((lbl, si) => (
                         <th
                           key={`${p}-sub-${si}`}
-                          className={`px-2 py-1.5 text-[10px] font-semibold text-text-muted tracking-wide whitespace-nowrap text-right border-b-2 border-border-light ${
+                          className={`px-2 py-1.5 text-[10px] font-semibold tracking-wide whitespace-nowrap text-right border-b-2 border-border-light ${
+                            hoverCol === pi
+                              ? 'bg-accent/20 text-accent'
+                              : 'text-text-muted'
+                          } ${
                             si === 5 && pi < params.length - 1
                               ? 'border-r-2 border-border-light'
                               : ''
@@ -1390,15 +1636,31 @@ function RulesMatrixModal({
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((row) => (
+              {/* Cleared here rather than per cell: leaving one cell for the
+                  next fires leave after enter, so a per-cell handler puts the
+                  crosshair out on every move across the row. */}
+              <tbody onMouseLeave={() => { setHoverRow(null); setHoverCol(null) }}>
+                {rows.map((row) => {
+                  const rowLit = hoverRow === row.productId
+                  // The frozen columns are opaque, so a background on the <tr>
+                  // never reaches them — they have to be told themselves, and
+                  // they are the half of the crosshair that matters most.
+                  const frozenBg = rowLit ? 'bg-accent/20' : 'bg-bg-card'
+                  const litRow = () => { setHoverRow(row.productId); setHoverCol(null) }
+                  return (
                   <tr
                     key={row.productId}
-                    className="border-b border-border-light hover:bg-bg-page/50"
+                    className={`border-b border-border-light ${rowLit ? 'bg-accent/10' : ''}`}
                   >
                     <td
-                      className="sticky z-10 bg-bg-card px-1.5 py-1.5 whitespace-nowrap overflow-hidden"
-                      style={{ left: 0, boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
+                      onMouseEnter={litRow}
+                      className={`sticky z-10 ${frozenBg} px-1.5 py-1.5 whitespace-nowrap overflow-hidden`}
+                      style={{
+                        left: 0,
+                        boxShadow: rowLit
+                          ? 'inset 3px 0 0 var(--color-accent), inset -1px 0 0 var(--color-border-light)'
+                          : 'inset -1px 0 0 var(--color-border-light)',
+                      }}
                     >
                       {row.vendorCode ? (
                         <span className="px-1 py-0.5 bg-accent/10 text-accent text-[10px] font-semibold rounded">
@@ -1409,7 +1671,8 @@ function RulesMatrixModal({
                       )}
                     </td>
                     <td
-                      className="sticky z-10 bg-bg-card px-2 py-1.5 whitespace-nowrap"
+                      onMouseEnter={litRow}
+                      className={`sticky z-10 ${frozenBg} px-2 py-1.5 whitespace-nowrap`}
                       style={{ left: LEFT_SITE }}
                     >
                       <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -1419,7 +1682,10 @@ function RulesMatrixModal({
                       </span>
                     </td>
                     <td
-                      className="sticky z-10 bg-bg-card px-2 py-1.5 font-mono text-[11px] font-semibold text-text-primary whitespace-nowrap overflow-hidden text-ellipsis"
+                      onMouseEnter={litRow}
+                      className={`sticky z-10 ${frozenBg} px-2 py-1.5 font-mono text-[11px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis ${
+                        rowLit ? 'text-accent' : 'text-text-primary'
+                      }`}
                       style={{
                         left: LEFT_PRODUCT,
                         boxShadow: 'inset -2px 0 0 var(--color-border-light)',
@@ -1427,29 +1693,43 @@ function RulesMatrixModal({
                     >
                       {row.productCode}
                     </td>
-                    {row.cells.map((rule, pi) => (
-                      <Fragment key={`cell-${row.productId}-${pi}`}>
-                        {subColKeys.map((k, si) => {
-                          const v = rule?.[k] as number | null | undefined
-                          return (
-                            <td
-                              key={`cell-${row.productId}-${pi}-${si}`}
-                              className={`px-2 py-1.5 text-right tabular-nums whitespace-nowrap ${
-                                v == null ? 'text-text-muted' : 'text-text-primary'
-                              } ${
-                                si === 5 && pi < params.length - 1
-                                  ? 'border-r-2 border-border-light'
-                                  : ''
-                              }`}
-                            >
-                              {fmt(v)}
-                            </td>
-                          )
-                        })}
-                      </Fragment>
-                    ))}
+                    {row.cells.map((rule, pi) => {
+                      const colLit = hoverCol === pi
+                      // The rule the click would edit. Darkest, because it is
+                      // one rule and not the arm of the cross it sits on.
+                      const cellLit = rowLit && colLit
+                      return (
+                        <Fragment key={`cell-${row.productId}-${pi}`}>
+                          {subColKeys.map((k, si) => {
+                            const v = rule?.[k] as number | null | undefined
+                            return (
+                              <td
+                                key={`cell-${row.productId}-${pi}-${si}`}
+                                onMouseEnter={() => { setHoverRow(row.productId); setHoverCol(pi) }}
+                                onClick={(e) => openCell(e, row, pi, rule)}
+                                title={t('rules.matrixCellHint')}
+                                className={`cursor-pointer px-2 py-1.5 text-right tabular-nums whitespace-nowrap ${
+                                  cellLit
+                                    ? 'bg-accent/30 font-semibold text-text-primary'
+                                    : colLit ? 'bg-accent/10' : ''
+                                } ${
+                                  !cellLit && v == null ? 'text-text-muted' : 'text-text-primary'
+                                } ${
+                                  si === 5 && pi < params.length - 1
+                                    ? 'border-r-2 border-border-light'
+                                    : ''
+                                }`}
+                              >
+                                {fmt(v)}
+                              </td>
+                            )
+                          })}
+                        </Fragment>
+                      )
+                    })}
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -1469,10 +1749,316 @@ function RulesMatrixModal({
             shown: params.length,
             total: totalParams,
           })}
+          {' · '}
+          <span>{t('rules.matrixEditHint')}</span>
         </div>
       </div>
 
+      {target && (
+        <MatrixCellEditor
+          target={target}
+          onClose={() => setTarget(null)}
+          onSaved={onSaved}
+          onDeleted={onDeleted}
+        />
+      )}
 
+
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* New rule (and, if needed, the 型號 to hang it on)                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Add a limit for a product that has none yet.
+ *
+ * The list below only ever shows products that already have a rule, because it
+ * is built by grouping the rules. So the `+` on a group card covers "another
+ * parameter for a product already on screen" and nothing covered "a 型號 we
+ * have limits for but no data yet" — that case could only be done by importing
+ * a sheet, which is what 徐州 asked us to stop requiring.
+ *
+ * The 型號 box takes a code that does not exist yet and creates it on save.
+ * 廠區 is the thing to get right: a product created without one is invisible
+ * to every site user, so an administrator has to choose, and a site user never
+ * gets the choice at all.
+ */
+function NewRuleModal({
+  vendors,
+  products,
+  rules,
+  isAdmin,
+  userDomain,
+  defaultSite,
+  onClose,
+  onCreated,
+}: {
+  vendors: Vendor[]
+  products: Product[]
+  rules: ReviewRule[]
+  isAdmin: boolean
+  userDomain: string | null
+  defaultSite: string
+  onClose: () => void
+  onCreated: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const [vendorCode, setVendorCode] = useState('')
+  const [site, setSite] = useState(isAdmin ? defaultSite : (userDomain ?? ''))
+  const [productCode, setProductCode] = useState('')
+  const [paramName, setParamName] = useState('')
+  const [draft, setDraft] = useState<Record<LimitKey, number | null>>({
+    q1_lower: null, q1_upper: null, q2_lower: null, q2_upper: null,
+    q3_lower: null, q3_upper: null,
+  })
+  const [knownParams, setKnownParams] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const vendor = vendors.find((v) => v.code === vendorCode) ?? null
+
+  // Products of this vendor at this 廠區 — the only ones a rule here could
+  // belong to, so offering any others would only invite a cross-site mistake.
+  const siteProducts = useMemo(
+    () => products.filter(
+      (p) => (!vendor || p.vendor_id === vendor.id) && (p.domain ?? '') === site,
+    ),
+    [products, vendor, site],
+  )
+  const existing = siteProducts.find((p) => p.product_code === productCode) ?? null
+
+  // The parameters this product's CP files actually report, so a limit can be
+  // filed under the name the data uses rather than one typed from a datasheet.
+  useEffect(() => {
+    if (!existing) { setKnownParams([]); return }
+    let stale = false
+    getProductParams(existing.id)
+      .then((ps) => { if (!stale) setKnownParams(ps) })
+      .catch(() => { if (!stale) setKnownParams([]) })
+    return () => { stale = true }
+  }, [existing])
+
+  // Names already in use at this 廠區. Offering CP data alone left a product
+  // with six rules and no uploaded lot reading "無符合結果" — backwards, since
+  // the names it is already judged on are the ones most worth offering. A new
+  // rule is also most often a test a sibling product already has and this one
+  // lacks, and that name exists nowhere but the sibling's rule.
+  const siteParams = useMemo(() => {
+    const names = new Set<string>()
+    for (const r of rules) if ((r.domain ?? '') === site) names.add(r.param_name)
+    return Array.from(names).sort((a, b) => a.localeCompare(b))
+  }, [rules, site])
+
+  // CP names first: when the data has spoken, that spelling is the one the
+  // judge will match on.
+  const paramOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const n of [...knownParams, ...siteParams]) {
+      if (n && !seen.has(n)) { seen.add(n); out.push(n) }
+    }
+    return out
+  }, [knownParams, siteParams])
+
+  // Shown greyed rather than dropped: someone looking for the name needs to
+  // see it is here and why it cannot be picked. A second rule on the same
+  // (型號, 參數) would put two values in one matrix cell with nothing deciding
+  // which one judges — the server does not refuse it, so the form must.
+  const takenParams = useMemo<Record<string, string>>(() => {
+    if (!existing) return {}
+    const out: Record<string, string> = {}
+    for (const r of rules) {
+      if (r.product_id === existing.id) out[r.param_name] = t('rules.newRuleParamTaken')
+    }
+    return out
+  }, [rules, existing, t])
+
+  function setLimit(key: LimitKey, raw: string) {
+    setDraft((d) => ({ ...d, [key]: raw === '' ? null : Number(raw) }))
+  }
+
+  const ready = !!vendor && !!productCode.trim() && !!paramName.trim()
+    && (isAdmin ? !!site : true)
+
+  async function save() {
+    if (!vendor || !ready) return
+    if (takenParams[paramName.trim()]) {
+      setError(t('rules.newRuleParamTakenError', { name: paramName.trim() }))
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      // Existing product, or one created now. The endpoint is idempotent on
+      // (code, 廠區), so a race with someone else typing the same code lands
+      // on one product rather than failing.
+      const product = existing ?? await createProduct({
+        product_code: productCode.trim(),
+        vendor_id: vendor.id,
+        domain: site || null,
+      })
+      await createRule({
+        product_id: product.id,
+        param_name: paramName.trim(),
+        ...draft,
+      })
+      onCreated()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[85vh] w-full max-w-[520px] overflow-auto bg-bg-card"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border-light px-6 py-4">
+          <div>
+            <h3 className="font-heading text-base font-bold text-text-primary">
+              {t('rules.newRuleTitle')}
+            </h3>
+            <p className="mt-0.5 text-xs text-text-muted">{t('rules.newRuleDesc')}</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 text-text-muted hover:text-text-primary cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <div className="grid grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+                {t('rules.newRuleVendor')}
+              </span>
+              <Select
+                value={vendorCode}
+                onChange={(v) => { setVendorCode(v); setProductCode('') }}
+                options={[
+                  { value: '', label: t('rules.newRulePickVendor') },
+                  ...vendors.map((v) => ({ value: v.code, label: `${v.code} — ${v.name}` })),
+                ]}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+                {t('rules.revisionSite')}
+              </span>
+              {isAdmin ? (
+                <Select
+                  value={site}
+                  onChange={(v) => { setSite(v); setProductCode('') }}
+                  options={[
+                    { value: '', label: t('rules.newRulePickSite') },
+                    ...siteOptions('').slice(1),
+                  ]}
+                />
+              ) : (
+                <span className={`flex h-[38px] items-center px-2 text-[13px] font-semibold ${siteTone(site)}`}>
+                  {siteLabel(site)}
+                </span>
+              )}
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+              {t('rules.newRuleProduct')}
+            </span>
+            <SearchSelect
+              items={siteProducts.map((p) => p.product_code)}
+              value={productCode}
+              onChange={setProductCode}
+              placeholder={t('rules.newRulePickProduct')}
+              disabled={!vendor || (isAdmin && !site)}
+              allowCustom
+              searchPlaceholder={t('rules.filterProduct')}
+              customLabel={(q) => t('rules.newRuleCreateProduct', { code: q })}
+            />
+            {/* Said before saving, not after: creating a 型號 is the part of
+                this form with consequences beyond the one rule. */}
+            {productCode && !existing && (
+              <span className="text-[11px] text-warning">
+                {t('rules.newRuleWillCreate', {
+                  code: productCode, site: siteLabel(site),
+                })}
+              </span>
+            )}
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+              {t('rules.newRuleParam')}
+            </span>
+            <SearchSelect
+              items={paramOptions}
+              value={paramName}
+              onChange={setParamName}
+              placeholder={t('rules.newRulePickParam')}
+              disabled={!productCode}
+              unavailable={takenParams}
+              allowCustom
+              searchPlaceholder={t('rules.filterParam')}
+              customLabel={(q) => t('rules.newRuleCustomParam', { name: q })}
+            />
+            <span className="text-[11px] text-text-muted">
+              {knownParams.length === 0
+                ? t('rules.newRuleNoCpParams')
+                : t('rules.newRuleParamHint')}
+            </span>
+          </label>
+
+          <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+            {LIMIT_KEYS.map(({ key, labelKey }) => (
+              <label key={key} className="flex flex-col gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+                  {t(`rules.${labelKey}`)}
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  value={draft[key] ?? ''}
+                  onChange={(e) => setLimit(key, e.target.value)}
+                  className="w-full border border-border-light bg-bg-page px-2 py-1.5 text-right text-[13px] tabular-nums text-text-primary outline-none focus:border-accent"
+                />
+              </label>
+            ))}
+          </div>
+
+          {error && <p className="text-[12px] text-error">{error}</p>}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-border-light px-6 py-3">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary cursor-pointer"
+          >
+            {tc('actions.cancel')}
+          </button>
+          <button
+            onClick={save}
+            disabled={!ready || saving}
+            className="flex items-center gap-2 bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {saving && <Loader2 size={14} className="animate-spin" />}
+            {tc('actions.save')}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -1490,8 +2076,13 @@ export default function RulesPage() {
   const { ask, dialog } = useConfirm()
   const [thresholdsOpen, setThresholdsOpen] = useState(false)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const userDomain = useAuthStore((s) => s.user?.domain ?? null)
   const [rules, setRules] = useState<ReviewRule[]>([])
-  const [, setProducts] = useState<Product[]>([])
+  // Kept, not discarded: the 新增規則 form needs every product of a site, not
+  // only the ones that already carry a rule — which is the whole point of it.
+  const [products, setProducts] = useState<Product[]>([])
+  const [vendors, setVendors] = useState<Vendor[]>([])
+  const [newRuleOpen, setNewRuleOpen] = useState(false)
   const [filterVendor, setFilterVendor] = useState('')
   // Narrow the list to rules nothing has ever measured. Reachable from the
   // header so these stay findable after the import panel is closed — before,
@@ -1519,30 +2110,66 @@ export default function RulesPage() {
   const [addingNewFor, setAddingNewFor] = useState<number | null>(null)
   const [importMode, setImportMode] = useState(false)
   const [matrixMode, setMatrixMode] = useState(false)
-  const [exporting, setExporting] = useState(false)
   // One banner for anything this page fails at — export, or moving a
   // product between 廠區.
   const [pageError, setPageError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [revisions, setRevisions] = useState<RuleRevision[] | null>(null)
   const [historyPage, setHistoryPage] = useState(1)
-
-  const handleExport = async () => {
-    setExporting(true); setPageError('')
-    const res = await exportRules(isAdmin ? filterSite || undefined : undefined, i18n.language)
-    setExporting(false)
-    if (!res.ok) setPageError(t('rules.exportFailed', { error: res.error }))
-  }
+  // Shown inside the history modal, not in the page banner behind it: the
+  // result of a restore is unreadable under its own dialog.
+  const [historyNotice, setHistoryNotice] = useState('')
+  const [restoring, setRestoring] = useState<number | null>(null)
 
   const openHistory = () => {
     setHistoryOpen(true)
     setRevisions(null)
+    setHistoryNotice('')
     // Every opening starts at the newest import, not wherever the last look
     // left off.
     setHistoryPage(1)
     getRuleRevisions(isAdmin ? filterSite || undefined : undefined)
       .then(setRevisions)
       .catch(() => setRevisions([]))
+  }
+
+  function askRestore(r: RuleRevision) {
+    ask({
+      title: t('rules.restoreTitle'),
+      subject: `v${r.version}${r.fileName ? ` — ${r.fileName}` : ''}`,
+      body: t('rules.restoreBody', { count: r.ruleCount ?? 0 }),
+      confirmLabel: t('rules.restoreConfirm'),
+      danger: true,
+    }, () => doRestore(r))
+  }
+
+  async function doRestore(r: RuleRevision) {
+    setRestoring(r.id)
+    setHistoryNotice('')
+    try {
+      const res = await restoreRuleRevision(r.id)
+      const [freshRules, freshRevisions] = await Promise.all([
+        getRules(),
+        getRuleRevisions(isAdmin ? filterSite || undefined : undefined),
+      ])
+      setRules(freshRules)
+      setRevisions(freshRevisions)
+      // The restore is itself the newest version, so the list has moved.
+      setHistoryPage(1)
+      setHistoryNotice(
+        t('rules.restoreDone', {
+          from: res.restoredFrom, version: res.version,
+          created: res.created, updated: res.updated, deleted: res.deleted,
+        })
+        + (res.missingProducts.length
+          ? ' ' + t('rules.restoreMissing', { codes: res.missingProducts.join('、') })
+          : ''),
+      )
+    } catch (e) {
+      setHistoryNotice(e instanceof Error ? e.message : String(e))
+    } finally {
+      setRestoring(null)
+    }
   }
 
   const [loading, setLoading] = useState(true)
@@ -1557,7 +2184,18 @@ export default function RulesPage() {
   useEffect(() => {
     loadRules()
     getProducts().then(setProducts)
+    getVendors().then(setVendors).catch(() => setVendors([]))
   }, [])
+
+  /** A rule created from the modal may have brought a brand-new 型號 with it,
+   *  and `handleSaved` fills in the product and vendor codes from a sibling
+   *  rule — of which a new product has none. Re-reading is the honest way to
+   *  get the row labelled. */
+  async function reloadAfterCreate() {
+    const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
+    setRules(freshRules)
+    setProducts(freshProducts)
+  }
 
   const groups = useMemo(() => {
     const map = new Map<number, RuleGroup>()
@@ -1750,9 +2388,14 @@ export default function RulesPage() {
         title={t('rules.title')}
         subtitle={t('rules.desc')}
         actions={
-          // Export and import are the workflow — the sheet that goes out is the
-          // one that comes back — so they keep their buttons. The rest are
-          // occasional, and cost less in a menu than they do in width.
+          // Three actions, not five. 匯出模板 left: it is a step of the import
+          // rather than a thing in itself, so it now sits beside 選擇檔案 in
+          // the import panel, which is the moment anyone wants it. What stays
+          // is one door per way rules get here — by hand, or by sheet — and
+          // the thresholds those rules are read against.
+          //
+          // The 需確認 badges are not actions at all, so they sit before a
+          // divider: they report a state and happen to be clickable.
           <div className="flex items-center gap-2">
             {/* Limits nothing has ever checked. Counted here because the
                 question "is anything quietly not working" should be answerable
@@ -1782,20 +2425,23 @@ export default function RulesPage() {
                 {t('rules.pendingCount', { count: pendingCount })}
               </button>
             )}
+            {(pendingCount > 0
+              || (unfinishedImport && unfinishedImport.rows.length > 0 && !importMode)) && (
+              <span className="mx-1 h-5 w-px bg-border-light" />
+            )}
+            {/* Ahead of the import button on purpose: entering one limit by
+                hand is the common case, and it was the one with no door. */}
+            <button
+              onClick={() => setNewRuleOpen(true)}
+              className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap"
+            >
+              <Plus size={16} /> {t('rules.newRuleTitle')}
+            </button>
             <button
               onClick={() => setThresholdsOpen(true)}
               className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap"
             >
               <SlidersHorizontal size={16} /> {t('thresholds.title')}
-            </button>
-            <button
-              onClick={handleExport}
-              disabled={exporting}
-              title={t('rules.exportHint')}
-              className="flex items-center gap-2 px-4 py-2 border border-border-light text-text-secondary text-sm font-medium hover:bg-bg-page cursor-pointer whitespace-nowrap disabled:opacity-40"
-            >
-              {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-              {t('rules.exportExcel')}
             </button>
             <button
               onClick={() => setImportMode(true)}
@@ -1824,8 +2470,26 @@ export default function RulesPage() {
                      // someone else may have settled others meanwhile.
                      onUnfinishedChange={() => refreshPending()} />
       )}
+      {newRuleOpen && (
+        <NewRuleModal
+          vendors={vendors}
+          products={products}
+          rules={rules}
+          isAdmin={isAdmin}
+          userDomain={userDomain}
+          defaultSite={filterSite}
+          onClose={() => setNewRuleOpen(false)}
+          onCreated={reloadAfterCreate}
+        />
+      )}
+
       {matrixMode && (
-        <RulesMatrixModal groups={groups} onClose={() => setMatrixMode(false)} />
+        <RulesMatrixModal
+          groups={groups}
+          onClose={() => setMatrixMode(false)}
+          onSaved={handleSaved}
+          onDeleted={handleDeletedRule}
+        />
       )}
 
       {/* Filter bar */}
@@ -1967,6 +2631,11 @@ export default function RulesPage() {
                 <X size={18} />
               </button>
             </div>
+            {historyNotice && (
+              <div className="mb-3 bg-bg-page px-3 py-2 text-[12px] text-text-secondary">
+                {historyNotice}
+              </div>
+            )}
             {revisions === null ? (
               <div className="flex justify-center py-10">
                 <Loader2 size={22} className="animate-spin text-accent" />
@@ -1986,7 +2655,8 @@ export default function RulesPage() {
                     <th className="py-2 pr-3">{t('rules.revisionSite')}</th>
                     <th className="py-2 pr-3">{t('rules.importedFile')}</th>
                     <th className="py-2 pr-3">{t('rules.importedAt')}</th>
-                    <th className="py-2 text-right">{t('rules.ruleCount')}</th>
+                    <th className="py-2 pr-3 text-right">{t('rules.ruleCount')}</th>
+                    <th className="py-2 text-right" />
                   </tr>
                 </thead>
                 <tbody>
@@ -2009,8 +2679,29 @@ export default function RulesPage() {
                       <td className="py-2.5 pr-3 text-text-muted">
                         {r.changedAt ? r.changedAt.replace('T', ' ').slice(0, 16) : '—'}
                       </td>
-                      <td className="py-2.5 text-right tabular-nums text-text-secondary">
+                      <td className="py-2.5 pr-3 text-right tabular-nums text-text-secondary">
                         {r.rulesBefore ?? '—'} → {r.rulesAfter ?? '—'}
+                      </td>
+                      {/* Restoring is a write, so it is disabled rather than
+                          hidden when it cannot work — a missing button reads
+                          as "this screen does not do that". */}
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        <button
+                          onClick={() => askRestore(r)}
+                          disabled={!r.canRestore || restoring !== null}
+                          title={r.canRestore
+                            ? t('rules.restoreHint', { version: r.version })
+                            : t('rules.restoreUnavailable')}
+                          className="inline-flex items-center gap-1 border border-border-light px-2 py-1
+                                     text-[11px] text-text-secondary hover:bg-bg-page hover:text-accent
+                                     cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed
+                                     disabled:hover:bg-transparent disabled:hover:text-text-secondary"
+                        >
+                          {restoring === r.id
+                            ? <Loader2 size={11} className="animate-spin" />
+                            : <RotateCcw size={11} />}
+                          {t('rules.restoreAction')}
+                        </button>
                       </td>
                     </tr>
                   ))}
