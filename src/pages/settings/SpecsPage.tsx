@@ -1,11 +1,15 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfirm } from '@/components/ui/useConfirm'
 import {
-  Plus, Trash2, Check, X, ChevronDown, ChevronRight, Search,
+  Plus, Trash2, Check, Pencil, X, ChevronDown, ChevronRight, Search, Loader2, Table2, Download,
 } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
-import { getProducts, type Product } from '@/services/vendors'
+import {
+  createProduct, getProducts, getVendors,
+  type Product, type Vendor,
+} from '@/services/vendors'
+import { getProductParams } from '@/services/rules'
 import {
   getPackagingSpecs,
   createPackagingSpec,
@@ -14,8 +18,10 @@ import {
   type PackagingSpec,
 } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
-import { siteLabel, siteOptions } from '@/config/sites'
+import { siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
+import SearchSelect from '@/components/ui/SearchSelect'
+import { downloadBlob } from '@/utils/downloadBlob'
 
 type SpecDraft = Omit<PackagingSpec, 'id' | 'product_code' | 'vendor_code'>
 
@@ -97,8 +103,12 @@ function SpecRow({
         <td className="px-3 py-2.5 text-sm text-text-secondary">{spec?.test_condition ?? '—'}</td>
         <td className="px-3 py-2.5 text-right">
           <div className="flex justify-end gap-1">
+            {/* A pencil, not a tick. A tick beside a row of limits reads as
+                "approve these", and 徐州 read it that way — it has always
+                only ever opened the row for editing. The tick on the editing
+                row stays a tick: there it really does mean confirm. */}
             <button onClick={() => setEditing(true)} className="p-1 text-text-muted hover:text-accent cursor-pointer">
-              <Check size={14} />
+              <Pencil size={14} />
             </button>
             <button onClick={remove} className="p-1 text-text-muted hover:text-danger cursor-pointer">
               <Trash2 size={14} />
@@ -301,6 +311,972 @@ function SpecGroupCard({
 }
 
 /* ------------------------------------------------------------------ */
+/* Matrix view: 型號 × 參數, editable in place                          */
+/* ------------------------------------------------------------------ */
+
+interface SpecTarget {
+  productId: number
+  productCode: string
+  param: string
+  /** Null where the grid shows a slash: this product has no spec for that
+   *  parameter yet, and saving creates one. */
+  spec: PackagingSpec | null
+  x: number
+  y: number
+}
+
+/* Roughly what the panel measures; only used to keep it on screen. */
+const SPEC_EDITOR_W = 340
+const SPEC_EDITOR_H = 300
+
+/**
+ * One spec, edited where it is read.
+ *
+ * A cell is 70px wide, so turning the cell itself into an input would have
+ * people typing a limit into a box narrower than the number. The unit that
+ * makes sense is the spec — one product, one parameter, two limits, a unit
+ * and a condition — which is what the row editor edits and what the endpoint
+ * takes. Saving goes through those same endpoints, so the audit record is
+ * written without this screen knowing about it.
+ */
+function SpecCellEditor({
+  target,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  target: SpecTarget
+  onClose: () => void
+  onSaved: (s: PackagingSpec) => void
+  onDeleted: (id: number) => void
+}) {
+  const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const { ask, dialog } = useConfirm()
+  const { spec } = target
+  const [lower, setLower] = useState(spec?.lower_limit != null ? String(spec.lower_limit) : '')
+  const [upper, setUpper] = useState(spec?.upper_limit != null ? String(spec.upper_limit) : '')
+  const [unit, setUnit] = useState(spec?.unit ?? '')
+  const [condition, setCondition] = useState(spec?.test_condition ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const left = Math.max(8, Math.min(target.x, window.innerWidth - SPEC_EDITOR_W - 8))
+  const top = Math.max(8, Math.min(target.y, window.innerHeight - SPEC_EDITOR_H - 8))
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    const body = {
+      lower_limit: lower === '' ? null : Number(lower),
+      upper_limit: upper === '' ? null : Number(upper),
+      unit: unit.trim() || null,
+      test_condition: condition.trim() || null,
+    }
+    try {
+      const saved = spec
+        ? await updatePackagingSpec(spec.id, body)
+        : await createPackagingSpec({
+            product_id: target.productId,
+            param_name: target.param,
+            ...body,
+          })
+      onSaved(saved)
+      onClose()
+    } catch (e) {
+      // Kept open with the message: closing would throw away what they typed.
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function remove() {
+    if (!spec) return
+    ask({ title: t('specs.confirmDelete'), subject: spec.param_name,
+          confirmLabel: tc('actions.delete'), danger: true },
+        async () => {
+          await deletePackagingSpec(spec.id)
+          onDeleted(spec.id)
+          onClose()
+        })
+  }
+
+  return (
+    <>
+      {dialog}
+      {/* Both layers stay under ConfirmDialog's z-60, or the delete
+          confirmation's buttons end up behind a transparent sheet that closes
+          the editor instead of confirming. */}
+      <div className="fixed inset-0 z-[55]" onClick={onClose} />
+      <div
+        className="fixed z-[56] w-[340px] border border-border-light bg-bg-card shadow-lg"
+        style={{ left, top }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2 border-b border-border-light px-3 py-2">
+          <div className="min-w-0">
+            <div className="truncate font-mono text-[12px] font-bold text-text-primary">
+              {target.productCode}
+            </div>
+            <div className="truncate font-mono text-[11px] text-text-muted">
+              {target.param}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="shrink-0 p-0.5 text-text-muted hover:text-text-primary cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 px-3 py-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+              {t('specs.lowerLimit')}
+            </span>
+            <input
+              type="number"
+              step="any"
+              value={lower}
+              onChange={(e) => setLower(e.target.value)}
+              className="w-full border border-border-light bg-bg-page px-2 py-1 text-right text-[12px] tabular-nums text-text-primary outline-none focus:border-accent"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+              {t('specs.upperLimit')}
+            </span>
+            <input
+              type="number"
+              step="any"
+              value={upper}
+              onChange={(e) => setUpper(e.target.value)}
+              className="w-full border border-border-light bg-bg-page px-2 py-1 text-right text-[12px] tabular-nums text-text-primary outline-none focus:border-accent"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+              {t('specs.unit')}
+            </span>
+            <input
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="w-full border border-border-light bg-bg-page px-2 py-1 text-[12px] text-text-primary outline-none focus:border-accent"
+            />
+          </label>
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+              {t('specs.testCondition')}
+            </span>
+            <input
+              value={condition}
+              onChange={(e) => setCondition(e.target.value)}
+              className="w-full border border-border-light bg-bg-page px-2 py-1 text-[12px] text-text-primary outline-none focus:border-accent"
+            />
+          </label>
+        </div>
+
+        {error && <p className="px-3 pb-2 text-[11px] text-error">{error}</p>}
+
+        <div className="flex items-center justify-between gap-2 border-t border-border-light px-3 py-2">
+          {spec ? (
+            <button
+              onClick={remove}
+              className="flex items-center gap-1 text-[11px] text-text-muted hover:text-error cursor-pointer"
+            >
+              <Trash2 size={12} /> {tc('actions.delete')}
+            </button>
+          ) : (
+            <span className="text-[11px] text-text-muted">{t('specs.matrixCellNew')}</span>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              className="px-2.5 py-1 text-[12px] text-text-secondary hover:text-text-primary cursor-pointer"
+            >
+              {tc('actions.cancel')}
+            </button>
+            <button
+              onClick={save}
+              disabled={saving}
+              className="flex items-center gap-1.5 bg-accent px-3 py-1 text-[12px] font-medium text-white hover:bg-accent/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {saving && <Loader2 size={12} className="animate-spin" />}
+              {tc('actions.save')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/**
+ * Every spec at once: 型號 down, 參數 across, 下限/上限 under each.
+ *
+ * The card list answers "what are this product's specs". It cannot answer
+ * "which products have a limit for this test, and do they agree" without
+ * expanding every card, which is the question a spec comparison actually
+ * starts from.
+ *
+ * Deliberately a separate component from 審核規則's matrix rather than a
+ * shared one: the two differ in the sub-columns (two against six), in what a
+ * cell edits, and in the endpoints behind it. The shared part is a visual
+ * language, and parameterising a working, load-bearing grid to save a table
+ * header costs more than it returns.
+ */
+function SpecsMatrixModal({
+  groups,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  groups: SpecGroup[]
+  onClose: () => void
+  onSaved: (s: PackagingSpec) => void
+  onDeleted: (id: number) => void
+}) {
+  const { t } = useTranslation('settings')
+  const [target, setTarget] = useState<SpecTarget | null>(null)
+  // A crosshair: the 型號 is frozen far to the left of whatever is under the
+  // pointer, so the grid has to keep answering "which 型號" and "which 參數".
+  const [hoverRow, setHoverRow] = useState<number | null>(null)
+  const [hoverCol, setHoverCol] = useState<number | null>(null)
+  const [selProduct, setSelProduct] = useState('')
+  const [selParam, setSelParam] = useState('')
+
+  // "All" is an entry in the list, not a separate clear button: the picker
+  // shows what is chosen, so undoing the choice belongs where it was made.
+  const allProductsLabel = t('specs.matrixAllProducts')
+  const allParamsLabel = t('specs.matrixAllParams')
+
+  const productOptions = useMemo(() => {
+    const seen = new Set<string>()
+    for (const g of groups) seen.add(g.productCode)
+    return [allProductsLabel, ...Array.from(seen).sort()]
+  }, [groups, allProductsLabel])
+
+  const paramOptions = useMemo(() => {
+    const seen = new Set<string>()
+    for (const g of groups) {
+      if (selProduct && g.productCode !== selProduct) continue
+      for (const sp of g.specs) seen.add(sp.param_name)
+    }
+    return [allParamsLabel, ...Array.from(seen).sort()]
+  }, [groups, selProduct, allParamsLabel])
+
+  function pickProduct(v: string) {
+    const next = v === allProductsLabel ? '' : v
+    setSelProduct(next)
+    // The parameter already chosen may not exist for the new product.
+    if (
+      selParam &&
+      !groups.some(
+        (g) => (!next || g.productCode === next) &&
+               g.specs.some((sp) => sp.param_name === selParam),
+      )
+    ) {
+      setSelParam('')
+    }
+  }
+
+  const { params, rows, totalParams, units } = useMemo(() => {
+    const matched = selProduct
+      ? groups.filter((g) => g.productCode === selProduct)
+      : groups
+    const paramSet = new Set<string>()
+    for (const g of matched) for (const sp of g.specs) paramSet.add(sp.param_name)
+    const allParams = Array.from(paramSet).sort()
+    const paramsArr = selParam ? allParams.filter((x) => x === selParam) : allParams
+
+    // The unit belongs to the parameter, not to each limit, so it goes in the
+    // column header — but only where every product agrees on it. Where they
+    // disagree the header says nothing rather than picking a winner.
+    const unitMap: Record<string, string | null> = {}
+    for (const p of paramsArr) {
+      const seen = new Set<string>()
+      for (const g of matched) {
+        for (const sp of g.specs) {
+          if (sp.param_name === p && sp.unit) seen.add(sp.unit)
+        }
+      }
+      unitMap[p] = seen.size === 1 ? Array.from(seen)[0] : null
+    }
+
+    const rowsArr = matched.map((g) => {
+      const byName = new Map<string, PackagingSpec>()
+      g.specs.forEach((sp) => byName.set(sp.param_name, sp))
+      return {
+        productId: g.productId,
+        vendorCode: g.vendorCode,
+        domain: g.domain ?? null,
+        productCode: g.productCode,
+        cells: paramsArr.map((x) => byName.get(x) ?? null),
+      }
+    })
+    // Picking a parameter is asking who has a limit for it; a product with
+    // none of them would just be a row of slashes.
+    const visible = selParam
+      ? rowsArr.filter((r) => r.cells.some((c) => c !== null))
+      : rowsArr
+    return {
+      params: paramsArr, rows: visible,
+      totalParams: allParams.length, units: unitMap,
+    }
+  }, [groups, selProduct, selParam])
+
+  // What the crosshair marks while the editor is open: the spec being edited,
+  // not whatever the pointer crossed on the way to the panel.
+  const pinned = useMemo(
+    () => (target
+      ? { row: target.productId, col: params.indexOf(target.param) }
+      : null),
+    [target, params],
+  )
+
+  const noValue = t('specs.matrixNoValue')
+  const fmt = (v: number | null | undefined) => (v == null ? noValue : String(v))
+
+  /** Anchored under the clicked cell, so the panel appears where the eye is. */
+  function openCell(
+    e: React.MouseEvent<HTMLTableCellElement>,
+    row: { productId: number; productCode: string },
+    paramIndex: number,
+    spec: PackagingSpec | null,
+  ) {
+    const r = e.currentTarget.getBoundingClientRect()
+    setTarget({
+      productId: row.productId,
+      productCode: row.productCode,
+      param: params[paramIndex],
+      spec,
+      x: r.left,
+      y: r.bottom + 4,
+    })
+  }
+
+  function exportCsv() {
+    const BOM = '﻿'
+    const row1 = ['', '', '']
+    params.forEach((p) => row1.push(units[p] ? `${p} (${units[p]})` : p, ''))
+    const row2 = [t('specs.filterVendor'), t('scores.site'), t('specs.matrixColProduct')]
+    params.forEach(() => row2.push(t('specs.lowerLimit'), t('specs.upperLimit')))
+    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+    const lines = [row1, row2].map((r) => r.map(esc).join(','))
+    for (const row of rows) {
+      const cells: string[] = [
+        row.vendorCode ?? '',
+        row.domain ? siteLabel(row.domain) : '',
+        row.productCode,
+      ]
+      row.cells.forEach((sp) => {
+        cells.push(sp?.lower_limit != null ? String(sp.lower_limit) : '')
+        cells.push(sp?.upper_limit != null ? String(sp.upper_limit) : '')
+      })
+      lines.push(cells.map(esc).join(','))
+    }
+    const blob = new Blob([BOM + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    downloadBlob(
+      blob, `packaging-specs-matrix-${new Date().toISOString().slice(0, 10)}.csv`)
+  }
+
+  const subColLabels = [t('specs.lowerLimit'), t('specs.upperLimit')]
+  const subColKeys: ('lower_limit' | 'upper_limit')[] = ['lower_limit', 'upper_limit']
+
+  // One source of truth for the frozen columns: each sticky offset is the
+  // running sum of the widths before it. When the two disagree the frozen
+  // block eats the left edge of the first value column.
+  const W_VENDOR = 48
+  const W_SITE = 92
+  const W_PRODUCT = 168
+  const LEFT_SITE = W_VENDOR
+  const LEFT_PRODUCT = W_VENDOR + W_SITE
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6"
+      onClick={onClose}
+    >
+      <div
+        className="bg-bg-card w-full max-w-[95vw] max-h-[90vh] flex flex-col border border-border-light"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-border-light shrink-0">
+          <div>
+            <h3 className="text-base font-heading font-bold text-text-primary">
+              {t('specs.matrixTitle')}
+            </h3>
+            <p className="text-xs text-text-muted mt-0.5">{t('specs.matrixDesc')}</p>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <SearchSelect
+              className="w-52"
+              items={productOptions}
+              value={selProduct || allProductsLabel}
+              onChange={pickProduct}
+              searchPlaceholder={t('specs.filterProduct')}
+            />
+            <SearchSelect
+              className="w-52"
+              items={paramOptions}
+              value={selParam || allParamsLabel}
+              onChange={(v) => setSelParam(v === allParamsLabel ? '' : v)}
+              searchPlaceholder={t('specs.filterParam')}
+            />
+            <button
+              onClick={exportCsv}
+              disabled={rows.length === 0 || params.length === 0}
+              className="flex items-center gap-2 px-3 py-1.5 bg-accent text-white text-sm font-medium hover:bg-accent/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Download size={14} /> {t('specs.matrixExportCsv')}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-text-muted hover:text-text-primary cursor-pointer"
+              title={t('specs.matrixClose')}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-auto min-h-0">
+          {rows.length === 0 || params.length === 0 ? (
+            <div className="p-12 text-center text-sm text-text-muted">
+              {selProduct || selParam
+                ? t('specs.matrixNoMatch')
+                : t('specs.matrixNoSpecs')}
+            </div>
+          ) : (
+            <table className="text-xs border-collapse" style={{ tableLayout: 'fixed' }}>
+              <colgroup>
+                <col style={{ width: `${W_VENDOR}px` }} />
+                <col style={{ width: `${W_SITE}px` }} />
+                <col style={{ width: `${W_PRODUCT}px` }} />
+                {params.map((p) => (
+                  <Fragment key={`cg-${p}`}>
+                    <col style={{ width: '70px' }} />
+                    <col style={{ width: '70px' }} />
+                  </Fragment>
+                ))}
+              </colgroup>
+              <thead className="sticky top-0 z-20">
+                <tr className="bg-bg-page">
+                  <th
+                    className="sticky z-30 bg-bg-page px-1.5 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left overflow-hidden"
+                    rowSpan={2}
+                    style={{ left: 0, boxShadow: 'inset -1px 0 0 var(--color-border-light)' }}
+                  >
+                    {t('specs.filterVendor')}
+                  </th>
+                  <th
+                    className="sticky z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
+                    rowSpan={2}
+                    style={{ left: LEFT_SITE }}
+                  >
+                    {t('scores.site')}
+                  </th>
+                  <th
+                    className="sticky z-30 bg-bg-page px-2 py-2 text-[11px] font-semibold text-text-muted uppercase tracking-[1px] whitespace-nowrap text-left"
+                    rowSpan={2}
+                    style={{
+                      left: LEFT_PRODUCT,
+                      boxShadow: 'inset -2px 0 0 var(--color-border-light)',
+                    }}
+                  >
+                    {t('specs.matrixColProduct')}
+                  </th>
+                  {params.map((p, pi) => (
+                    <th
+                      key={p}
+                      colSpan={2}
+                      className={`px-3 py-2 text-[11px] font-mono font-semibold text-center whitespace-nowrap border-b border-border-light ${
+                        hoverCol === pi ? 'bg-accent text-white' : 'text-text-primary'
+                      } ${pi < params.length - 1 ? 'border-r-2 border-border-light' : ''}`}
+                    >
+                      {p}
+                      {units[p] && (
+                        <span className={hoverCol === pi ? 'text-white/70' : 'text-text-muted'}>
+                          {' '}({units[p]})
+                        </span>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+                <tr className="bg-bg-page">
+                  {params.map((p, pi) => (
+                    <Fragment key={`sub-${p}`}>
+                      {subColLabels.map((lbl, si) => (
+                        <th
+                          key={`${p}-sub-${si}`}
+                          className={`px-2 py-1.5 text-[10px] font-semibold tracking-wide whitespace-nowrap text-right border-b-2 border-border-light ${
+                            hoverCol === pi ? 'bg-accent/20 text-accent' : 'text-text-muted'
+                          } ${
+                            si === 1 && pi < params.length - 1
+                              ? 'border-r-2 border-border-light'
+                              : ''
+                          }`}
+                        >
+                          {lbl}
+                        </th>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tr>
+              </thead>
+              {/* Cleared here rather than per cell: leaving one cell for the
+                  next fires leave after enter, so a per-cell handler puts the
+                  crosshair out on every move across the row. */}
+              <tbody onMouseLeave={() => { setHoverRow(null); setHoverCol(null) }}>
+                {rows.map((row) => {
+                  const rowLit = pinned
+                    ? pinned.row === row.productId
+                    : hoverRow === row.productId
+                  // The frozen columns are opaque, so a background on the <tr>
+                  // never reaches them — and they are the half that matters.
+                  const frozenBg = rowLit ? 'bg-accent/20' : 'bg-bg-card'
+                  const litRow = () => { setHoverRow(row.productId); setHoverCol(null) }
+                  return (
+                    <tr
+                      key={row.productId}
+                      className={`border-b border-border-light ${rowLit ? 'bg-accent/10' : ''}`}
+                    >
+                      <td
+                        onMouseEnter={litRow}
+                        className={`sticky z-10 ${frozenBg} px-1.5 py-1.5 whitespace-nowrap overflow-hidden`}
+                        style={{
+                          left: 0,
+                          boxShadow: rowLit
+                            ? 'inset 3px 0 0 var(--color-accent), inset -1px 0 0 var(--color-border-light)'
+                            : 'inset -1px 0 0 var(--color-border-light)',
+                        }}
+                      >
+                        {row.vendorCode ? (
+                          <span className="px-1 py-0.5 bg-accent/10 text-accent text-[10px] font-semibold rounded">
+                            {row.vendorCode}
+                          </span>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td
+                        onMouseEnter={litRow}
+                        className={`sticky z-10 ${frozenBg} px-2 py-1.5 whitespace-nowrap`}
+                        style={{ left: LEFT_SITE }}
+                      >
+                        {row.domain ? (
+                          <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(row.domain)}`}>
+                            {siteLabel(row.domain)}
+                          </span>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td
+                        onMouseEnter={litRow}
+                        className={`sticky z-10 ${frozenBg} px-2 py-1.5 font-mono text-[11px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis ${
+                          rowLit ? 'text-accent' : 'text-text-primary'
+                        }`}
+                        style={{
+                          left: LEFT_PRODUCT,
+                          boxShadow: 'inset -2px 0 0 var(--color-border-light)',
+                        }}
+                      >
+                        {row.productCode}
+                      </td>
+                      {row.cells.map((spec, pi) => {
+                        const colLit = pinned ? pinned.col === pi : hoverCol === pi
+                        const cellLit = rowLit && colLit
+                        return (
+                          <Fragment key={`cell-${row.productId}-${pi}`}>
+                            {subColKeys.map((k, si) => {
+                              const v = spec?.[k]
+                              return (
+                                <td
+                                  key={`cell-${row.productId}-${pi}-${si}`}
+                                  onMouseEnter={() => { setHoverRow(row.productId); setHoverCol(pi) }}
+                                  onClick={(e) => openCell(e, row, pi, spec)}
+                                  title={t('specs.matrixCellHint')}
+                                  className={`cursor-pointer px-2 py-1.5 text-right tabular-nums whitespace-nowrap ${
+                                    cellLit
+                                      ? 'bg-accent/30 font-semibold text-text-primary'
+                                      : colLit ? 'bg-accent/10' : ''
+                                  } ${
+                                    !cellLit && v == null ? 'text-text-muted' : 'text-text-primary'
+                                  } ${
+                                    si === 1 && pi < params.length - 1
+                                      ? 'border-r-2 border-border-light'
+                                      : ''
+                                  }`}
+                                >
+                                  {fmt(v)}
+                                </td>
+                              )
+                            })}
+                          </Fragment>
+                        )
+                      })}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3 border-t border-border-light text-xs text-text-muted shrink-0">
+          {t('specs.summary', {
+            products: rows.length,
+            specs: rows.reduce((n, r) => n + r.cells.filter((c) => c !== null).length, 0),
+          })}
+          {' · '}
+          {t('specs.matrixParamsShown', { shown: params.length, total: totalParams })}
+          {' · '}
+          <span>{t('specs.matrixEditHint')}</span>
+        </div>
+      </div>
+
+      {target && (
+        <SpecCellEditor
+          target={target}
+          onClose={() => setTarget(null)}
+          onSaved={onSaved}
+          onDeleted={onDeleted}
+        />
+      )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* New spec (and, if needed, the 型號 to hang it on)                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Add a packaging spec without going through 審核規則.
+ *
+ * Every spec here today arrived as a side effect of a 審核規則 import — the
+ * 測試條件 column still says "由審核規則 Q2 帶入". That works only for limits
+ * that happen to exist as review rules; a packaging limit the vendor measures
+ * and nobody wrote a CP rule for has had no way in at all, and a product with
+ * no specs could only be reached through the master list's "+".
+ *
+ * Creation goes through the same endpoints the row editor uses, so the audit
+ * trail (create_product / create_spec) is written without this form knowing
+ * anything about it.
+ */
+function NewSpecModal({
+  vendors,
+  products,
+  specs,
+  isAdmin,
+  userDomain,
+  defaultSite,
+  onClose,
+  onCreated,
+}: {
+  vendors: Vendor[]
+  products: Product[]
+  specs: PackagingSpec[]
+  isAdmin: boolean
+  userDomain: string | null
+  defaultSite: string
+  onClose: () => void
+  onCreated: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const { t: tc } = useTranslation('common')
+  const [vendorCode, setVendorCode] = useState('')
+  const [site, setSite] = useState(isAdmin ? defaultSite : (userDomain ?? ''))
+  const [productCode, setProductCode] = useState('')
+  const [paramName, setParamName] = useState('')
+  const [lower, setLower] = useState('')
+  const [upper, setUpper] = useState('')
+  const [unit, setUnit] = useState('')
+  const [condition, setCondition] = useState('')
+  const [knownParams, setKnownParams] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const vendor = vendors.find((v) => v.code === vendorCode) ?? null
+
+  const siteProducts = useMemo(
+    () => products.filter(
+      (p) => (!vendor || p.vendor_id === vendor.id) && (p.domain ?? '') === site,
+    ),
+    [products, vendor, site],
+  )
+  const existing = siteProducts.find((p) => p.product_code === productCode) ?? null
+
+  // What this product's CP files actually report.
+  useEffect(() => {
+    if (!existing) { setKnownParams([]); return }
+    let stale = false
+    getProductParams(existing.id)
+      .then((ps) => { if (!stale) setKnownParams(ps) })
+      .catch(() => { if (!stale) setKnownParams([]) })
+    return () => { stale = true }
+  }, [existing])
+
+  // Names this 廠商 already has specs for. Scoped to the vendor because test
+  // names come out of that vendor's own program — a list spanning vendors
+  // offers one vendor's spelling for another vendor's part.
+  const vendorParams = useMemo(() => {
+    const ids = new Set(siteProducts.map((p) => p.id))
+    const names = new Set<string>()
+    for (const sp of specs) if (ids.has(sp.product_id)) names.add(sp.param_name)
+    return Array.from(names).sort((a, b) => a.localeCompare(b))
+  }, [specs, siteProducts])
+
+  const paramOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const n of [...knownParams, ...vendorParams]) {
+      if (n && !seen.has(n)) { seen.add(n); out.push(n) }
+    }
+    return out
+  }, [knownParams, vendorParams])
+
+  // Already specced on this product. Shown greyed rather than dropped, so
+  // someone hunting for the name learns it is here and why it is unavailable.
+  const takenParams = useMemo<Record<string, string>>(() => {
+    if (!existing) return {}
+    const out: Record<string, string> = {}
+    for (const sp of specs) {
+      if (sp.product_id === existing.id) out[sp.param_name] = t('specs.paramTaken')
+    }
+    return out
+  }, [specs, existing, t])
+
+  const ready = !!vendor && !!productCode.trim() && !!paramName.trim()
+    && (isAdmin ? !!site : true)
+
+  async function save() {
+    if (!vendor || !ready) return
+    if (takenParams[paramName.trim()]) {
+      setError(t('specs.paramTakenError', { name: paramName.trim() }))
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      // The endpoint is idempotent on (code, 廠區), so two people typing the
+      // same new code land on one product rather than one of them failing.
+      const product = existing ?? await createProduct({
+        product_code: productCode.trim(),
+        vendor_id: vendor.id,
+        domain: site || null,
+      })
+      await createPackagingSpec({
+        product_id: product.id,
+        param_name: paramName.trim(),
+        lower_limit: lower === '' ? null : Number(lower),
+        upper_limit: upper === '' ? null : Number(upper),
+        unit: unit.trim() || null,
+        test_condition: condition.trim() || null,
+      })
+      onCreated()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[85vh] w-full max-w-[520px] overflow-auto bg-bg-card"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border-light px-6 py-4">
+          <div>
+            <h3 className="font-heading text-base font-bold text-text-primary">
+              {t('specs.newSpecTitle')}
+            </h3>
+            <p className="mt-0.5 text-xs text-text-muted">{t('specs.newSpecDesc')}</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 text-text-muted hover:text-text-primary cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* <div>, not <label>: a <label> forwards a click anywhere inside it to
+            the first labelable control it contains — the dropdown's own trigger
+            button — so choosing an item closed the menu and the forwarded click
+            reopened it. */}
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+                {t('specs.filterVendor')}
+              </span>
+              <Select
+                value={vendorCode}
+                onChange={(v) => { setVendorCode(v); setProductCode('') }}
+                options={[
+                  { value: '', label: t('specs.newSpecPickVendor') },
+                  ...vendors.map((v) => ({ value: v.code, label: `${v.code} — ${v.name}` })),
+                ]}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+                {t('scores.site')}
+              </span>
+              {isAdmin ? (
+                <Select
+                  value={site}
+                  onChange={(v) => { setSite(v); setProductCode('') }}
+                  options={[
+                    { value: '', label: t('specs.newSpecPickSite') },
+                    ...siteOptions('').slice(1),
+                  ]}
+                />
+              ) : (
+                <span className={`flex h-[38px] items-center px-2 text-[13px] font-semibold ${siteTone(site)}`}>
+                  {siteLabel(site)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+              {t('specs.newSpecProduct')}
+            </span>
+            <SearchSelect
+              items={siteProducts.map((p) => p.product_code)}
+              value={productCode}
+              onChange={setProductCode}
+              placeholder={t('specs.newSpecPickProduct')}
+              disabled={!vendor || (isAdmin && !site)}
+              allowCustom
+              searchPlaceholder={t('specs.filterProduct')}
+              customLabel={(q) => t('specs.newSpecCreateProduct', { code: q })}
+            />
+            {/* Said before saving, not after: creating a 型號 is the part of
+                this form with consequences beyond the one spec. */}
+            {productCode && !existing && (
+              <span className="text-[11px] text-warning">
+                {t('specs.newSpecWillCreate', {
+                  code: productCode, site: siteLabel(site),
+                })}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
+              {t('specs.paramName')}
+            </span>
+            <SearchSelect
+              items={paramOptions}
+              value={paramName}
+              onChange={setParamName}
+              placeholder={t('specs.newSpecPickParam')}
+              disabled={!productCode}
+              unavailable={takenParams}
+              allowCustom
+              searchPlaceholder={t('specs.filterParam')}
+              customLabel={(q) => t('specs.newSpecCustomParam', { name: q })}
+            />
+            <span className="text-[11px] text-text-muted">
+              {knownParams.length === 0
+                ? t('specs.newSpecNoCpParams')
+                : t('specs.newSpecParamHint')}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+                {t('specs.lowerLimit')}
+              </span>
+              <input
+                type="number"
+                step="any"
+                value={lower}
+                onChange={(e) => setLower(e.target.value)}
+                className="w-full border border-border-light bg-bg-page px-2 py-1.5 text-right text-[13px] tabular-nums text-text-primary outline-none focus:border-accent"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+                {t('specs.upperLimit')}
+              </span>
+              <input
+                type="number"
+                step="any"
+                value={upper}
+                onChange={(e) => setUpper(e.target.value)}
+                className="w-full border border-border-light bg-bg-page px-2 py-1.5 text-right text-[13px] tabular-nums text-text-primary outline-none focus:border-accent"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+                {t('specs.unit')}
+              </span>
+              <input
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-full border border-border-light bg-bg-page px-2 py-1.5 text-[13px] text-text-primary outline-none focus:border-accent"
+              />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-text-muted">
+              {t('specs.testCondition')}
+            </span>
+            <input
+              value={condition}
+              onChange={(e) => setCondition(e.target.value)}
+              className="w-full border border-border-light bg-bg-page px-2 py-1.5 text-[13px] text-text-primary outline-none focus:border-accent"
+            />
+          </label>
+
+          {error && (
+            <div className="bg-badge-fail px-3 py-2 text-[12px] font-medium text-error">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-border-light px-6 py-3">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 text-sm text-text-secondary hover:text-text-primary cursor-pointer"
+          >
+            {tc('actions.cancel')}
+          </button>
+          <button
+            onClick={save}
+            disabled={!ready || saving}
+            className="flex items-center gap-2 bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {saving && <Loader2 size={14} className="animate-spin" />}
+            {tc('actions.save')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /* Main page                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -318,6 +1294,10 @@ export default function SpecsPage() {
   const [showEmpty, setShowEmpty] = useState(false)
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [addingNewFor, setAddingNewFor] = useState<number | null>(null)
+  const [vendors, setVendors] = useState<Vendor[]>([])
+  const [newSpecOpen, setNewSpecOpen] = useState(false)
+  const [matrixMode, setMatrixMode] = useState(false)
+  const userDomain = useAuthStore((s) => s.user?.domain ?? null)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
 
@@ -330,7 +1310,18 @@ export default function SpecsPage() {
   useEffect(() => {
     loadSpecs()
     getProducts().then(setProducts)
+    getVendors().then(setVendors).catch(() => setVendors([]))
   }, [])
+
+  /** A spec created from the modal may have brought a brand-new 型號 with it,
+   *  which nothing on this page knows the code or 廠商 of yet. */
+  async function reloadAfterCreate() {
+    const [fresh, freshProducts] = await Promise.all([
+      getPackagingSpecs(), getProducts(),
+    ])
+    setSpecs(fresh)
+    setProducts(freshProducts)
+  }
 
   // Group: all products with packaging specs, plus every product without specs
   // so users can still add specs for them via the master list.
@@ -458,7 +1449,40 @@ export default function SpecsPage() {
 
   return (
     <div className="p-9 pl-11 flex flex-col gap-6">
-      <PageHeader title={t('specs.title')} subtitle={t('specs.desc')} />
+      <PageHeader
+        title={t('specs.title')}
+        subtitle={t('specs.desc')}
+        actions={
+          <button
+            onClick={() => setNewSpecOpen(true)}
+            className="flex items-center gap-2 whitespace-nowrap bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 cursor-pointer"
+          >
+            <Plus size={16} /> {t('specs.newSpecTitle')}
+          </button>
+        }
+      />
+
+      {matrixMode && (
+        <SpecsMatrixModal
+          groups={groups}
+          onClose={() => setMatrixMode(false)}
+          onSaved={handleSaved}
+          onDeleted={handleDeletedSpec}
+        />
+      )}
+
+      {newSpecOpen && (
+        <NewSpecModal
+          vendors={vendors}
+          products={products}
+          specs={specs}
+          isAdmin={isAdmin}
+          userDomain={userDomain}
+          defaultSite={filterSite}
+          onClose={() => setNewSpecOpen(false)}
+          onCreated={reloadAfterCreate}
+        />
+      )}
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-4 bg-bg-card border border-border-light px-4 py-3">
@@ -515,8 +1539,19 @@ export default function SpecsPage() {
           />
           {t('specs.showEmpty', { count: emptyCount })}
         </label>
-        <div className="ml-auto text-xs text-text-muted">
-          {t('specs.summary', { products: groups.length, specs: totalSpecsShown })}
+        {/* A view mode belongs with the list it switches, not up in the page
+            header beside the action that creates things. */}
+        <div className="ml-auto flex items-center gap-3 text-xs text-text-muted">
+          <button
+            onClick={() => setMatrixMode(true)}
+            disabled={groups.length === 0}
+            className="flex items-center gap-1.5 border border-border-light bg-bg-card
+                       px-2.5 py-1 text-text-secondary hover:bg-bg-page
+                       disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Table2 size={13} /> {t('specs.matrixView')}
+          </button>
+          <span>{t('specs.summary', { products: groups.length, specs: totalSpecsShown })}</span>
         </div>
       </div>
 

@@ -60,8 +60,11 @@ export default function SearchSelect({
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const handleOpen = () => {
+  // A toggle, not an open. It was open-only, so the one gesture everybody
+  // tries to dismiss a menu — clicking the thing that opened it — did nothing.
+  const handleToggle = () => {
     if (disabled) return
+    if (open) { setOpen(false); return }
     setOpen(true)
     setQuery('')
     setTimeout(() => inputRef.current?.focus(), 0)
@@ -77,7 +80,7 @@ export default function SearchSelect({
     <div className={`relative ${className}`} ref={ref}>
       <button
         type="button"
-        onClick={handleOpen}
+        onClick={handleToggle}
         disabled={disabled}
         className="w-full flex items-center justify-between border border-border-light bg-white px-3 py-2 text-[13px] text-text-primary hover:border-accent/60 disabled:opacity-40 disabled:cursor-not-allowed"
       >

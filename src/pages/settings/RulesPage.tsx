@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef, Fragment, useCallback } from 'rea
 import { useTranslation } from 'react-i18next'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -228,8 +228,12 @@ function RuleRow({
         ))}
         <td className="px-3 py-2.5 text-right">
           <div className="flex justify-end gap-1">
+            {/* A pencil, not a tick. A tick beside a row of limits reads as
+                "approve these", and 徐州 read it that way — it has always
+                only ever opened the row for editing. The tick on the editing
+                row stays a tick: there it really does mean confirm. */}
             <button onClick={() => setEditing(true)} className="p-1 text-text-muted hover:text-accent cursor-pointer">
-              <Check size={14} />
+              <Pencil size={14} />
             </button>
             <button onClick={remove} className="p-1 text-text-muted hover:text-danger cursor-pointer">
               <Trash2 size={14} />
@@ -1398,6 +1402,15 @@ function RulesMatrixModal({
     return { params: paramsArr, rows: visible, totalParams: allParams.length }
   }, [groups, selProduct, selParam])
 
+  // What the crosshair marks while the editor is open: the rule being
+  // edited, not whatever the pointer wandered onto on the way to the panel.
+  const pinned = useMemo(
+    () => (target
+      ? { row: target.productId, col: params.indexOf(target.param) }
+      : null),
+    [target, params],
+  )
+
   const noValue = t('rules.matrixNoValue')
 
   function fmt(v: number | null | undefined): string {
@@ -1641,7 +1654,14 @@ function RulesMatrixModal({
                   crosshair out on every move across the row. */}
               <tbody onMouseLeave={() => { setHoverRow(null); setHoverCol(null) }}>
                 {rows.map((row) => {
-                  const rowLit = hoverRow === row.productId
+                  // While the editor is open the cross is pinned to what it
+                  // edits and stops following the pointer: reaching the panel
+                  // means leaving the table, and a cross that went out on the
+                  // way there would be out for the whole edit — which is when
+                  // "which 型號, which 參數" is worth most.
+                  const rowLit = pinned
+                    ? pinned.row === row.productId
+                    : hoverRow === row.productId
                   // The frozen columns are opaque, so a background on the <tr>
                   // never reaches them — they have to be told themselves, and
                   // they are the half of the crosshair that matters most.
@@ -1694,7 +1714,7 @@ function RulesMatrixModal({
                       {row.productCode}
                     </td>
                     {row.cells.map((rule, pi) => {
-                      const colLit = hoverCol === pi
+                      const colLit = pinned ? pinned.col === pi : hoverCol === pi
                       // The rule the click would edit. Darkest, because it is
                       // one rule and not the arm of the cross it sits on.
                       const cellLit = rowLit && colLit
@@ -1842,16 +1862,25 @@ function NewRuleModal({
     return () => { stale = true }
   }, [existing])
 
-  // Names already in use at this 廠區. Offering CP data alone left a product
-  // with six rules and no uploaded lot reading "無符合結果" — backwards, since
-  // the names it is already judged on are the ones most worth offering. A new
-  // rule is also most often a test a sibling product already has and this one
-  // lacks, and that name exists nowhere but the sibling's rule.
+  // Names already in use by this 廠商 at this 廠區. Offering CP data alone
+  // left a product with six rules and no uploaded lot reading "無符合結果" —
+  // backwards, since the names it is already judged on are the ones most worth
+  // offering. A new rule is also most often a test a sibling product already
+  // has and this one lacks, and that name exists nowhere but the sibling.
+  //
+  // Scoped to the 廠商 and not the whole 廠區: test names come out of that
+  // vendor's own CP program, so a site-wide list offered JJW's A033A things
+  // like "2 VFBE" and "29 K", which are JXW's names for JXW's tests. Anything
+  // genuinely new can still be typed.
   const siteParams = useMemo(() => {
     const names = new Set<string>()
-    for (const r of rules) if ((r.domain ?? '') === site) names.add(r.param_name)
+    for (const r of rules) {
+      if ((r.domain ?? '') !== site) continue
+      if (vendorCode && r.vendor_code !== vendorCode) continue
+      names.add(r.param_name)
+    }
     return Array.from(names).sort((a, b) => a.localeCompare(b))
-  }, [rules, site])
+  }, [rules, site, vendorCode])
 
   // CP names first: when the data has spoken, that spelling is the one the
   // judge will match on.
@@ -1940,8 +1969,14 @@ function NewRuleModal({
         </div>
 
         <div className="flex flex-col gap-4 px-6 py-5">
+          {/* <div>, not <label>: a <label> forwards a click anywhere inside it
+              to the first labelable control it contains — here the dropdown's
+              own trigger button. Choosing an item closed the menu, and the
+              forwarded click immediately reopened it, which read as "selecting
+              does nothing". These spans label by position, not by htmlFor, so
+              nothing is lost. */}
           <div className="grid grid-cols-2 gap-4">
-            <label className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
                 {t('rules.newRuleVendor')}
               </span>
@@ -1953,8 +1988,8 @@ function NewRuleModal({
                   ...vendors.map((v) => ({ value: v.code, label: `${v.code} — ${v.name}` })),
                 ]}
               />
-            </label>
-            <label className="flex flex-col gap-1.5">
+            </div>
+            <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
                 {t('rules.revisionSite')}
               </span>
@@ -1972,10 +2007,10 @@ function NewRuleModal({
                   {siteLabel(site)}
                 </span>
               )}
-            </label>
+            </div>
           </div>
 
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
               {t('rules.newRuleProduct')}
             </span>
@@ -1998,9 +2033,9 @@ function NewRuleModal({
                 })}
               </span>
             )}
-          </label>
+          </div>
 
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">
               {t('rules.newRuleParam')}
             </span>
@@ -2020,7 +2055,7 @@ function NewRuleModal({
                 ? t('rules.newRuleNoCpParams')
                 : t('rules.newRuleParamHint')}
             </span>
-          </label>
+          </div>
 
           <div className="grid grid-cols-3 gap-x-4 gap-y-3">
             {LIMIT_KEYS.map(({ key, labelKey }) => (
@@ -2083,6 +2118,7 @@ export default function RulesPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [newRuleOpen, setNewRuleOpen] = useState(false)
+  const [showEmpty, setShowEmpty] = useState(false)
   const [filterVendor, setFilterVendor] = useState('')
   // Narrow the list to rules nothing has ever measured. Reachable from the
   // header so these stay findable after the import panel is closed — before,
@@ -2199,6 +2235,24 @@ export default function RulesPage() {
 
   const groups = useMemo(() => {
     const map = new Map<number, RuleGroup>()
+    // Seeded from every product, not only the ones a rule mentions. The list
+    // was built by grouping rules, so a 型號 we hold CP data for but have
+    // never written a limit against did not exist as far as this page was
+    // concerned — which is the one case where someone needs to be told.
+    //
+    // Products only ever arrive here from a CP upload or from an import that
+    // also wrote rules, so "no rules" does mean "has data, has no limits".
+    if (showEmpty) {
+      for (const p of products) {
+        map.set(p.id, {
+          productId: p.id,
+          productCode: p.product_code,
+          vendorCode: p.vendor_code ?? null,
+          domain: p.domain ?? null,
+          rules: [],
+        })
+      }
+    }
     for (const r of rules) {
       let g = map.get(r.product_id)
       if (!g) {
@@ -2237,7 +2291,15 @@ export default function RulesPage() {
         .filter((g) => g.rules.length > 0)
     }
     return arr
-  }, [rules, filterVendor, filterSite, filterProduct, filterParam, onlyPending])
+  }, [rules, products, showEmpty, filterVendor, filterSite, filterProduct,
+      filterParam, onlyPending])
+
+  // What the toggle would reveal, counted before it is switched on: the point
+  // of the number is to say whether switching it on is worth doing.
+  const emptyCount = useMemo(
+    () => products.filter((p) => !rules.some((r) => r.product_id === p.id)).length,
+    [products, rules],
+  )
 
   // Only what someone can act on. "This recipe does not run that test" is
   // worth showing on the row and worth nothing in a count of problems.
@@ -2538,6 +2600,15 @@ export default function RulesPage() {
             className="bg-bg-card border border-border-light px-2 py-1 text-sm text-text-primary outline-none focus:border-accent w-44"
           />
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showEmpty}
+            onChange={(e) => setShowEmpty(e.target.checked)}
+            className="accent-accent"
+          />
+          {t('rules.showEmpty', { count: emptyCount })}
+        </label>
         {/* A view mode belongs with the list it switches, not in the page
             header beside the import/export actions; the import log belongs
             beside the count it explains. */}
