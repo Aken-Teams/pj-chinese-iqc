@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
+import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
   getVendors,
   createVendor,
@@ -1002,6 +1003,28 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
   )
 }
 
+/* ------------------------------------------------------------------ */
+/* Page help                                                           */
+/* ------------------------------------------------------------------ */
+
+/** Reads one page's help steps out of the locale file.
+ *
+ *  Steps are numbered keys rather than an array: i18next hands back the key
+ *  itself for anything missing, so the end of the list is something to detect
+ *  rather than to trust a stored count about. */
+function pageHelp(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  page: string,
+): HelpStep[] {
+  const out: HelpStep[] = []
+  for (let i = 1; i <= 12; i++) {
+    const heading = t(`help.${page}.s${i}_h`)
+    if (!heading || heading.startsWith(`help.${page}`)) break
+    out.push({ heading, lines: t(`help.${page}.s${i}_b`).split('\n') })
+  }
+  return out
+}
+
 export default function VendorsPage() {
   const { t } = useTranslation('settings')
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
@@ -1048,7 +1071,17 @@ export default function VendorsPage() {
   return (
     <div className="p-9 pl-11 flex flex-col gap-5">
       <div className="flex items-center justify-between">
-        <PageHeader title={t('vendors.title')} subtitle={t('vendors.desc')} />
+        <PageHeader
+          title={t('vendors.title')}
+          subtitle={t('vendors.desc')}
+          titleAfter={
+            <HelpButton
+              title={t('help.vendors.title')}
+              label={t('help.vendors.label')}
+              steps={pageHelp(t, 'vendors')}
+            />
+          }
+        />
         <div className="flex items-center gap-3">
           {isAdmin && (
             <Select

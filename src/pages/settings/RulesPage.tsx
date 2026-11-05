@@ -13,10 +13,11 @@ import {
   importRulesPreview, importRulesPreviewSaved, getImportPending,
   confirmRulesImport, exportRules,
   getRuleRevisions, copyProductToSite,
-  getProductParams,
+  getProductParams, getAllProductParams,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
   type RuleRevision,
 } from '@/services/rules'
+import { getPackagingSpecs } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
 import { useConfirm } from '@/components/ui/useConfirm'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
@@ -24,6 +25,29 @@ import { updateProductDomain } from '@/services/vendors'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import SearchSelect from '@/components/ui/SearchSelect'
+import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
+
+/* ------------------------------------------------------------------ */
+/* Page help                                                           */
+/* ------------------------------------------------------------------ */
+
+/** Reads one page's help steps out of the locale file.
+ *
+ *  Steps are numbered keys rather than an array: i18next hands back the key
+ *  itself for anything missing, so the end of the list is something to detect
+ *  rather than to trust a stored count about. */
+function pageHelp(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  page: string,
+): HelpStep[] {
+  const out: HelpStep[] = []
+  for (let i = 1; i <= 12; i++) {
+    const heading = t(`help.${page}.s${i}_h`)
+    if (!heading || heading.startsWith(`help.${page}`)) break
+    out.push({ heading, lines: t(`help.${page}.s${i}_b`).split('\n') })
+  }
+  return out
+}
 
 type LimitKey = 'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper'
 
@@ -117,11 +141,16 @@ type RuleDraft = Omit<ReviewRule, 'id'>
 function RuleRow({
   rule,
   productId,
+  presetParam,
   onSaved,
   onDeleted,
 }: {
   rule: ReviewRule | null
   productId: number
+  /** Seeds the name of a brand-new row. Filling in a limit for a test the CP
+   *  files already report should not mean retyping a string like
+   *  RDS2_-4.5V&Bin7 — and a typo there creates a rule nothing ever matches. */
+  presetParam?: string
   onSaved: (r: ReviewRule) => void
   onDeleted?: () => void
 }) {
@@ -132,7 +161,7 @@ function RuleRow({
   const [draft, setDraft] = useState<RuleDraft>(
     rule ?? {
       product_id: productId,
-      param_name: '',
+      param_name: presetParam ?? '',
       q1_lower: null, q1_upper: null,
       q2_lower: null, q2_upper: null,
       q3_lower: null, q3_upper: null,
@@ -985,9 +1014,23 @@ function RuleGroupCard({
   onDeleteGroup,
   onSiteChange,
   onCopyToSite,
+  unset,
+  cpCount,
+  ready,
 }: {
   group: RuleGroup
   expanded: boolean
+  /** Parameters this product is known to measure that carry no rule. Worked
+   *  out once for the page rather than per card: the badge has to be legible
+   *  without opening anything. */
+  unset: string[]
+  /** How many tests its CP files report. Zero is its own situation — the
+   *  rules on screen have nothing to be checked against — and reads very
+   *  differently from "everything is covered". */
+  cpCount: number
+  /** Whether both sources behind `unset` have arrived. Until they have there
+   *  is no number worth showing, only one worth getting wrong. */
+  ready: boolean
   onToggle: () => void
   addingNew: boolean
   onAddClick: () => void
@@ -1001,6 +1044,13 @@ function RuleGroupCard({
   const { t } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // Every parameter this product is known by, from both places that can name
+  // one: the tests its CP files report, and the packaging specs recorded for
+  // it. Asked for only once the card is open — one request per expanded
+  // product, not per product on the page.
+  // Which unset parameter is being filled in. One at a time, because the row
+  // it opens is the same editor the rest of the table uses.
+  const [filling, setFilling] = useState<string | null>(null)
 
   return (
     <div className="bg-bg-card border border-border-light">
@@ -1046,6 +1096,17 @@ function RuleGroupCard({
         <span className="text-xs text-text-muted">
           {t('rules.rulesCount', { count: group.rules.length })}
         </span>
+        {/* Beside the rule count, not over by the delete button: it qualifies
+            that number — "6 rules, and 21 things with none" — and read from
+            the far right it was just another control. */}
+        {ready && unset.length > 0 && (
+          <span
+            title={t('rules.unsetHint', { count: unset.length })}
+            className="whitespace-nowrap bg-badge-warn px-1.5 py-0.5 text-[10px] font-semibold text-warning"
+          >
+            {t('rules.unsetBadge', { count: unset.length })}
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <CopyToSiteButton
             currentDomain={group.domain}
@@ -1112,6 +1173,50 @@ function RuleGroupCard({
                   onDeleted={onAddCancel}
                 />
               )}
+              {/* Always says where this product stands, because an empty
+                  result and a broken feature look identical. "Nothing to add"
+                  and "nothing is known yet" are different answers and both
+                  are worth more than a blank space. */}
+              <tr className="border-t-2 border-border-light bg-bg-page/60">
+                <td colSpan={8} className="px-4 py-1.5 text-[11px] text-text-muted">
+                  {!ready
+                    ? t('rules.unsetLoading')
+                    : unset.length > 0
+                      ? t('rules.unsetHint', { count: unset.length })
+                      : cpCount === 0
+                        ? t('rules.unsetNoCp', { rules: group.rules.length })
+                        : t('rules.unsetAllCovered', { count: cpCount })}
+                </td>
+              </tr>
+              {unset.map((name) => (
+                filling === name ? (
+                  <RuleRow
+                    key={`fill-${name}`}
+                    rule={null}
+                    productId={group.productId}
+                    presetParam={name}
+                    onSaved={(r) => { onSaved(r); setFilling(null) }}
+                    onDeleted={() => setFilling(null)}
+                  />
+                ) : (
+                  <tr key={`unset-${name}`} className="border-b border-border-light bg-bg-page/30">
+                    <td className="px-4 py-2 text-sm text-text-muted">{name}</td>
+                    {LIMIT_KEYS.map(({ key }) => (
+                      <td key={key} className="px-3 py-2 text-right text-sm text-text-muted">—</td>
+                    ))}
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        onClick={() => setFilling(name)}
+                        className="whitespace-nowrap border border-border-light px-2 py-0.5
+                                   text-[11px] text-text-secondary hover:bg-bg-card
+                                   hover:text-accent cursor-pointer"
+                      >
+                        {t('rules.unsetSet')}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              ))}
             </tbody>
           </table>
         </div>
@@ -1862,36 +1967,31 @@ function NewRuleModal({
     return () => { stale = true }
   }, [existing])
 
-  // Names already in use by this 廠商 at this 廠區. Offering CP data alone
-  // left a product with six rules and no uploaded lot reading "無符合結果" —
-  // backwards, since the names it is already judged on are the ones most worth
-  // offering. A new rule is also most often a test a sibling product already
-  // has and this one lacks, and that name exists nowhere but the sibling.
+  // Only names that belong to the 型號 chosen above: what its CP files report,
+  // and what it already has a rule for.
   //
-  // Scoped to the 廠商 and not the whole 廠區: test names come out of that
-  // vendor's own CP program, so a site-wide list offered JJW's A033A things
-  // like "2 VFBE" and "29 K", which are JXW's names for JXW's tests. Anything
-  // genuinely new can still be typed.
-  const siteParams = useMemo(() => {
+  // Sibling products used to be a source too, scoped to the 廠商. That was a
+  // mistake. 廠商 + 型號 + 電性 is the key, so "another JJW model measures
+  // RDS1_10V" says nothing about whether A033A does — and a list mixing the
+  // two cannot be read as a requirement or as a convenience, only as a
+  // question nobody can answer. Anything genuinely new is still typed.
+  const ownRuleParams = useMemo(() => {
+    if (!existing) return []
     const names = new Set<string>()
-    for (const r of rules) {
-      if ((r.domain ?? '') !== site) continue
-      if (vendorCode && r.vendor_code !== vendorCode) continue
-      names.add(r.param_name)
-    }
+    for (const r of rules) if (r.product_id === existing.id) names.add(r.param_name)
     return Array.from(names).sort((a, b) => a.localeCompare(b))
-  }, [rules, site, vendorCode])
+  }, [rules, existing])
 
   // CP names first: when the data has spoken, that spelling is the one the
   // judge will match on.
   const paramOptions = useMemo(() => {
     const seen = new Set<string>()
     const out: string[] = []
-    for (const n of [...knownParams, ...siteParams]) {
+    for (const n of [...knownParams, ...ownRuleParams]) {
       if (n && !seen.has(n)) { seen.add(n); out.push(n) }
     }
     return out
-  }, [knownParams, siteParams])
+  }, [knownParams, ownRuleParams])
 
   // Shown greyed rather than dropped: someone looking for the name needs to
   // see it is here and why it cannot be picked. A second rule on the same
@@ -2119,6 +2219,17 @@ export default function RulesPage() {
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [newRuleOpen, setNewRuleOpen] = useState(false)
   const [showEmpty, setShowEmpty] = useState(false)
+  // Both keyed by product id. Fetched once for the page: a badge that only
+  // appears after a card is opened cannot answer "which of these am I not
+  // checking?", which is the only reason it exists.
+  //
+  // null until each arrives, and nothing is counted until both have. They are
+  // two requests that finish at different times, and counting as they landed
+  // showed "2 項未設" and then "21 項未設" for the same product a moment later —
+  // a number that moves on its own is worse than one that appears late.
+  const [cpParams, setCpParams] = useState<Record<string, string[]> | null>(null)
+  const [specParams, setSpecParams] = useState<Record<number, string[]> | null>(null)
+  const sourcesReady = cpParams !== null && specParams !== null
   const [filterVendor, setFilterVendor] = useState('')
   // Narrow the list to rules nothing has ever measured. Reachable from the
   // header so these stay findable after the import panel is closed — before,
@@ -2221,6 +2332,17 @@ export default function RulesPage() {
     loadRules()
     getProducts().then(setProducts)
     getVendors().then(setVendors).catch(() => setVendors([]))
+    getAllProductParams().then(setCpParams).catch(() => setCpParams({}))
+    // Both catch into {} rather than staying null: a source that failed is
+    // still a source that finished, and leaving it null would hold the badge
+    // back for ever.
+    getPackagingSpecs()
+      .then((sps) => {
+        const by: Record<number, string[]> = {}
+        for (const sp of sps) (by[sp.product_id] ??= []).push(sp.param_name)
+        setSpecParams(by)
+      })
+      .catch(() => setSpecParams({}))
   }, [])
 
   /** A rule created from the modal may have brought a brand-new 型號 with it,
@@ -2300,6 +2422,24 @@ export default function RulesPage() {
     () => products.filter((p) => !rules.some((r) => r.product_id === p.id)).length,
     [products, rules],
   )
+
+  // Known to be measured, carrying no rule. Nothing checks these, and every
+  // lot passes them by default without ever saying so.
+  const unsetByProduct = useMemo(() => {
+    const out: Record<number, string[]> = {}
+    if (!cpParams || !specParams) return out
+    for (const g of groups) {
+      const have = new Set(g.rules.map((r) => r.param_name))
+      const seen = new Set<string>()
+      const list: string[] = []
+      for (const n of [...(cpParams[String(g.productId)] ?? []),
+                       ...(specParams[g.productId] ?? [])]) {
+        if (n && !have.has(n) && !seen.has(n)) { seen.add(n); list.push(n) }
+      }
+      out[g.productId] = list
+    }
+    return out
+  }, [groups, cpParams, specParams])
 
   // Only what someone can act on. "This recipe does not run that test" is
   // worth showing on the row and worth nothing in a count of problems.
@@ -2449,6 +2589,13 @@ export default function RulesPage() {
       <PageHeader
         title={t('rules.title')}
         subtitle={t('rules.desc')}
+        titleAfter={
+          <HelpButton
+            title={t('help.rules.title')}
+            label={t('help.rules.label')}
+            steps={pageHelp(t, 'rules')}
+          />
+        }
         actions={
           // Three actions, not five. 匯出模板 left: it is a step of the import
           // rather than a thing in itself, so it now sits beside 選擇檔案 in
@@ -2654,6 +2801,9 @@ export default function RulesPage() {
               }}
               onAddCancel={() => setAddingNewFor(null)}
               onSaved={handleSaved}
+              unset={unsetByProduct[group.productId] ?? []}
+              cpCount={(cpParams?.[String(group.productId)] ?? []).length}
+              ready={sourcesReady}
               onDeletedRule={handleDeletedRule}
               onDeleteGroup={() => handleDeleteGroup(group)}
               onSiteChange={(d) => handleSiteChange(group, d)}

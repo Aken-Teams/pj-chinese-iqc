@@ -254,10 +254,10 @@
     "newRuleParam": "Parameter",
     "newRulePickParam": "Pick or type a parameter",
     "newRuleCustomParam": "Use \"{{name}}\"",
-    "newRuleParamHint": "Tests this product's CP files report, plus parameters already used at this site. Type any other name.",
+    "newRuleParamHint": "Tests this product's CP files report, plus the rules it already has. Type any other name.",
     "newRuleParamTaken": "Has a rule",
     "newRuleParamTakenError": "\"{{name}}\" already has a rule on this product — edit that one instead.",
-    "newRuleNoCpParams": "No CP file for this product yet — the list is parameters other products at this site use. Type any other name.",
+    "newRuleNoCpParams": "No CP file for this product yet — just type the parameter name. The list is a convenience, not a restriction.",
     "restoreAction": "Restore",
     "restoreTitle": "Restore review rules to this version",
     "restoreBody": "This replaces the site’s rules with the {{count}} in this version: rules added since are deleted, rules changed since are put back. The restore is recorded as a new version, so it can be undone in turn.",
@@ -265,7 +265,13 @@
     "restoreHint": "Put the rules back to how v{{version}} left them",
     "restoreUnavailable": "This version predates snapshots, so there is nothing to restore from",
     "restoreDone": "Restored to v{{from}}, recorded as v{{version}}: {{created}} created, {{updated}} updated, {{deleted}} deleted.",
-    "restoreMissing": "These products no longer exist, so their limits were not restored: {{codes}}."
+    "restoreMissing": "These products no longer exist, so their limits were not restored: {{codes}}.",
+    "unsetBadge": "{{count}} unset",
+    "unsetHint": "{{count}} more parameters have no rule — they carry no TMTT or 特規 limit, and their CP check falls back to whatever the lot’s own CP file carried",
+    "unsetSet": "Set",
+    "unsetLoading": "Checking which parameters have no rule…",
+    "unsetAllCovered": "Every one of the {{count}} tests the CP files report already has a rule.",
+    "unsetNoCp": "No CP file has been uploaded for this product, so none of these {{rules}} rules has any data to check against. Upload one and the review starts — and this line will say which parameters are still missing."
   },
   "specs": {
     "title": "Packaging Specs",
@@ -299,8 +305,8 @@
     "newSpecWillCreate": "This product does not exist yet; saving creates it at {{site}}.",
     "newSpecPickParam": "Choose or type a parameter",
     "newSpecCustomParam": "Use \"{{name}}\"",
-    "newSpecParamHint": "Tests this product's CP files report, plus parameters this vendor already uses. Type any other name.",
-    "newSpecNoCpParams": "No CP file for this product yet — the list is parameters this vendor uses elsewhere. Type any other name.",
+    "newSpecParamHint": "Tests this product's CP files report, plus the review rules it already has. Type any other name.",
+    "newSpecNoCpParams": "No CP file for this product yet — just type the parameter name. The list is a convenience, not a restriction.",
     "paramTaken": "Has a spec",
     "paramTakenError": "\"{{name}}\" already has a spec on this product — edit that one instead.",
     "matrixView": "Matrix view",
@@ -317,7 +323,13 @@
     "matrixParamsShown": "{{shown}} of {{total}} parameters",
     "matrixEditHint": "Click a cell to edit it",
     "matrixCellHint": "Click to edit this spec",
-    "matrixCellNew": "This product has no such spec yet; saving creates it."
+    "matrixCellNew": "This product has no such spec yet; saving creates it.",
+    "unsetHint": "{{count}} more CP tests could be given a spec",
+    "unsetSet": "Set",
+    "unsetLoading": "Checking which parameters have no spec…",
+    "unsetNoSource": "No CP data and no review rules for this product yet, so there is nothing to compare against",
+    "unsetAllCovered": "All {{count}} known parameters on this product already have a spec.",
+    "unsetWhy": "Spec comparison only covers parameters both sides have, so a packaging spec need not cover every CP test. These are listed for convenience, not as a gap."
   },
   "scores": {
     "title": "Vendor Scores",
@@ -541,5 +553,45 @@
     "confirmTo": "Copy to {{to}}",
     "confirmPlain": "Copy",
     "note": "Creates an independent copy. The original is untouched; the two diverge from here."
+  },
+  "help": {
+    "rules": {
+      "title": "About review rules",
+      "label": "About this page",
+      "s1_h": "What this page does",
+      "s1_b": "Sets the acceptable range for each **product × parameter**\nA CP review measures every die against these limits\n! A parameter with no rule carries **no TMTT and no 特規 limit**; its CP check falls back to whatever the lot’s own CP file happened to carry, so nobody here is holding it to anything",
+      "s2_h": "The three levels",
+      "s2_b": "**CP**, **TMTT** and **特規**, loosest to strictest\nWhich one applies is decided by the **judgement thresholds**\nAny of the six may be empty; empty means **no limit at that level**",
+      "s3_h": "How an Excel import behaves",
+      "s3_b": "Rows are matched on **product + parameter**\nA match is **replaced** with the sheet’s values; anything new is **added**\nParameters the sheet omits are **left alone** — an import never deletes a rule\n! The match **ignores the level**. Once a parameter appears, all six limits are replaced — and a blank cell **clears** the limit that was there\n— A row with all six blank is ignored, so it cannot wipe a rule\n— To change one or two numbers, editing the row here is safer than re-uploading",
+      "s4_h": "Versions, history and restore",
+      "s4_b": "Every change bumps that site’s version by **+1** and leaves a history entry\nEach lot records the **version in force when it was reviewed**, so later edits never alter a finished review\n**Import history** restores any version; the restore is itself a version, so it can be undone\n— Versions from before snapshots existed kept no contents and cannot be restored",
+      "s5_h": "Sites",
+      "s5_b": "Products and rules both **belong to a site**\n! A product with no site is **invisible to everyone** — choose carefully when creating one",
+      "s6_h": "What the badges mean",
+      "s6_b": "**需確認 N 項** — an imported sheet still has unanswered questions\n**N 條沒在檢查** — the rule exists, but no CP file reports a parameter by that name\n**N 項未設** — CP files report these tests and no rule covers them, so they have no TMTT or 特規 limit"
+    },
+    "specs": {
+      "title": "About packaging specs",
+      "label": "About this page",
+      "s1_h": "What this page does",
+      "s1_b": "Packaging-end test limits, used by **spec comparison** against the wafer-end review rules\n! It takes **no part in CP review**. A review reads review rules only",
+      "s2_h": "Where the data comes from",
+      "s2_b": "Most specs were **carried over from review rules**; those rows say so in their test condition\nThey can also be **added, edited and deleted here** directly",
+      "s3_h": "Adding a spec",
+      "s3_b": "The product code and parameter name can be **typed in directly** — no CP data needed first\nThe dropdowns are a **convenience, not a restriction**\nA product that does not exist is created with it — **choose the right site**\n— Every addition, edit and deletion is written to the audit log",
+      "s4_h": "What the badges mean",
+      "s4_b": "! A packaging spec **need not cover every CP test**. Spec comparison only covers parameters both sides have and skips the rest\n\"N more CP tests could be given a spec\" inside a card is an **offer, not a warning**\n**Show products with no specs** — the list is built from specs, so products with none are hidden until ticked"
+    },
+    "vendors": {
+      "title": "About vendors",
+      "label": "About this page",
+      "s1_h": "What this page does",
+      "s1_b": "Manages wafer vendors and each one’s **data format template**\nA template tells the system how to read that vendor’s CP files: **which column holds what, and where the data starts**",
+      "s2_h": "Why templates matter",
+      "s2_b": "Every vendor lays its CP file out differently\n! Without a matching template an **uploaded file cannot be parsed**\nTemplates accumulate versions; editing one **does not affect data already parsed**",
+      "s3_h": "Sites",
+      "s3_b": "A template can be **assigned to a site** or left **shared**\nA shared template is readable everywhere; an assigned one only at that site\n— Products always belong to a site; there is no shared option"
+    }
   }
 }

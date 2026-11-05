@@ -32,8 +32,12 @@ from app.models.product import Product
 from app.models.review import ReviewRule, RuleRevision
 from app.models.user import User
 from app.models.vendor import Vendor, VendorDomain
+from app.models.die_data import DieData, ElectricalValue
+from app.models.lot import Lot
+from app.models.wafer import Wafer
 from app.routers.rules import (
     create_rule, delete_rule, restore_rule_revision, update_rule,
+    list_all_product_params,
 )
 from app.routers.vendors import create_product
 from app.schemas.rules import ReviewRuleCreate, ReviewRuleUpdate
@@ -397,3 +401,87 @@ def test_copying_a_product_to_a_site_versions_that_sites_ruleset(db):
     assert rev is not None and rev.action == "copy"
     assert [(r["product_code"], r["param_name"]) for r in rev.snapshot] \
         == [("J018A", "RDS1")]
+
+
+# ---------------------------------------------------------------------------
+# which parameters a product measures, for every product at once
+# ---------------------------------------------------------------------------
+
+def _measured(db, product, *params):
+    """Give a product CP data reporting these test names."""
+    lot = Lot(lot_id=f"L{product.id}", product_id=product.id, domain=product.domain)
+    db.add(lot)
+    db.flush()
+    wafer = Wafer(lot_id=lot.id, wafer_id="01")
+    db.add(wafer)
+    db.flush()
+    # Ids given by hand: die_data and electrical_values use BigInteger keys,
+    # which SQLite does not treat as its auto-incrementing rowid alias.
+    die_id = (db.query(DieData).count() or 0) + 1
+    db.add(DieData(id=die_id, wafer_id=wafer.id, bin=1))
+    db.flush()
+    next_ev = (db.query(ElectricalValue).count() or 0) + 1
+    for i, name in enumerate(params):
+        db.add(ElectricalValue(id=next_ev + i, die_id=die_id,
+                               param_name=name, value=1.0))
+    db.flush()
+
+
+def test_the_bulk_param_list_covers_every_product_in_one_call(db):
+    """The badge is read before anything is opened, so one request has to
+    answer for the whole page."""
+    user = _user(db, "PJXZ")
+    a = _product(db, "A033A", "PJXZ")
+    b = _product(db, "A040A", "PJXZ")
+    _measured(db, a, "VTH1", "BVDSS")
+    _measured(db, b, "RDSON")
+
+    out = list_all_product_params(db=db, user=user)
+
+    assert out[str(a.id)] == ["BVDSS", "VTH1"]   # sorted
+    assert out[str(b.id)] == ["RDSON"]
+
+
+def test_a_product_with_no_cp_data_is_simply_absent(db):
+    """Absent rather than an empty list: the page treats "no key" and "no
+    names" the same, and an empty entry would only be noise."""
+    user = _user(db, "PJXZ")
+    p = _product(db, "A061A", "PJXZ")
+    _rule(db, p, "VTH1", q1_lower=0.75)
+
+    assert str(p.id) not in list_all_product_params(db=db, user=user)
+
+
+def test_a_site_user_never_sees_another_sites_parameters(db):
+    """Same scoping as every other product read. A parameter name is not
+    secret, but a product code in the key is."""
+    mine = _product(db, "A033A", "PJXZ")
+    theirs = _product(db, "W001A", "WXPJ")
+    _measured(db, mine, "VTH1")
+    _measured(db, theirs, "RDSON")
+
+    out = list_all_product_params(db=db, user=_user(db, "PJXZ"))
+
+    assert str(mine.id) in out
+    assert str(theirs.id) not in out
+
+
+def test_an_admin_sees_every_site(db):
+    mine = _product(db, "A033A", "PJXZ")
+    theirs = _product(db, "W001A", "WXPJ")
+    _measured(db, mine, "VTH1")
+    _measured(db, theirs, "RDSON")
+
+    out = list_all_product_params(db=db, user=_user(db, "PJXZ", role="admin"))
+
+    assert str(mine.id) in out and str(theirs.id) in out
+
+
+def test_a_name_reported_by_several_dies_is_listed_once(db):
+    """DISTINCT, not a count: the page diffs these against the rule names."""
+    user = _user(db, "PJXZ")
+    p = _product(db, "A033A", "PJXZ")
+    _measured(db, p, "VTH1")
+    _measured(db, p, "VTH1", "RDSON")
+
+    assert list_all_product_params(db=db, user=user)[str(p.id)] == ["RDSON", "VTH1"]

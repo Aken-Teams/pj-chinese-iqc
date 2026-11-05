@@ -107,6 +107,15 @@ export async function getProductParams(productId: number): Promise<string[]> {
   return apiFetch(`/rules/products/${productId}/params`)
 }
 
+/** The same thing for every visible product at once, keyed by product id.
+ *
+ *  One request for the page rather than one per card: the "N 項未設" badge has
+ *  to be readable without opening anything, which is the whole reason it is a
+ *  badge and not a line inside the card. */
+export async function getAllProductParams(): Promise<Record<string, string[]>> {
+  return apiFetch('/rules/products/params')
+}
+
 export interface RuleImportItem {
   product_id: number | null
   vendor_code: string | null

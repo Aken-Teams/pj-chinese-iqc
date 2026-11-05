@@ -9,7 +9,7 @@ import {
   createProduct, getProducts, getVendors,
   type Product, type Vendor,
 } from '@/services/vendors'
-import { getProductParams } from '@/services/rules'
+import { getProductParams, getAllProductParams, getRules } from '@/services/rules'
 import {
   getPackagingSpecs,
   createPackagingSpec,
@@ -21,7 +21,30 @@ import { useAuthStore } from '@/store/authStore'
 import { siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import SearchSelect from '@/components/ui/SearchSelect'
+import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import { downloadBlob } from '@/utils/downloadBlob'
+
+/* ------------------------------------------------------------------ */
+/* Page help                                                           */
+/* ------------------------------------------------------------------ */
+
+/** Reads one page's help steps out of the locale file.
+ *
+ *  Steps are numbered keys rather than an array: i18next hands back the key
+ *  itself for anything missing, so the end of the list is something to detect
+ *  rather than to trust a stored count about. */
+function pageHelp(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  page: string,
+): HelpStep[] {
+  const out: HelpStep[] = []
+  for (let i = 1; i <= 12; i++) {
+    const heading = t(`help.${page}.s${i}_h`)
+    if (!heading || heading.startsWith(`help.${page}`)) break
+    out.push({ heading, lines: t(`help.${page}.s${i}_b`).split('\n') })
+  }
+  return out
+}
 
 type SpecDraft = Omit<PackagingSpec, 'id' | 'product_code' | 'vendor_code'>
 
@@ -32,11 +55,15 @@ type SpecDraft = Omit<PackagingSpec, 'id' | 'product_code' | 'vendor_code'>
 function SpecRow({
   spec,
   productId,
+  presetParam,
   onSaved,
   onDeleted,
 }: {
   spec: PackagingSpec | null
   productId: number
+  /** Seeds the name of a brand-new row, so filling in a spec for a test the
+   *  CP files already report does not mean retyping its name. */
+  presetParam?: string
   onSaved: (s: PackagingSpec) => void
   onDeleted?: () => void
 }) {
@@ -47,7 +74,7 @@ function SpecRow({
   const [draft, setDraft] = useState<SpecDraft>(
     spec ?? {
       product_id: productId,
-      param_name: '',
+      param_name: presetParam ?? '',
       lower_limit: null,
       upper_limit: null,
       unit: null,
@@ -206,6 +233,9 @@ function SpecGroupCard({
   onAddCancel,
   onSaved,
   onDeletedSpec,
+  unset,
+  knownCount,
+  ready,
 }: {
   group: SpecGroup
   expanded: boolean
@@ -215,8 +245,24 @@ function SpecGroupCard({
   onAddCancel: () => void
   onSaved: (s: PackagingSpec) => void
   onDeletedSpec: (id: number) => void
+  /** Parameters this product is known to measure that carry no spec. Worked
+   *  out once for the page: the badge has to be legible without opening the
+   *  card it sits on. */
+  unset: string[]
+  /** How many names are known for it at all. Zero is its own situation. */
+  knownCount: number
+  /** Whether both sources behind `unset` have arrived. */
+  ready: boolean
 }) {
   const { t } = useTranslation('settings')
+  // Two sources, both asked for only once the card is open: the tests this
+  // product's CP files report, and the parameters it already has a 審核規則
+  // for. CP data alone showed nothing for products whose limits arrived by
+  // rules import and never by an uploaded lot — which is most of them.
+  const [filling, setFilling] = useState<string | null>(null)
+  // Collapsed: these are an offer, and 23 grey rows under 2 real ones reads
+  // as a problem rather than as a convenience.
+  const [showUnset, setShowUnset] = useState(false)
 
   return (
     <div className="bg-bg-card border border-border-light">
@@ -241,6 +287,12 @@ function SpecGroupCard({
         <span className="text-xs text-text-muted">
           {t('specs.specsCount', { count: group.specs.length })}
         </span>
+        {/* No warning badge here, unlike 審核規則. compare_specs skips a CP
+            parameter with no packaging spec rather than reporting it, so a
+            packaging spec covering only some parameters is the design, not a
+            gap — and an orange "23 項未設" on a product with two specs was
+            raising an alarm about nothing. The names stay available inside
+            the card, as an offer. */}
         <div className="ml-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <button
             onClick={onAddClick}
@@ -302,7 +354,61 @@ function SpecGroupCard({
                   onDeleted={onAddCancel}
                 />
               )}
-            </tbody>
+                          {/* Below the real specs and visibly lighter: these are not
+                  specs, they are the absence of one. Offered rather than only
+                  counted, because typing the name by hand is the part people
+                  get wrong. */}
+              <tr className="border-t-2 border-border-light bg-bg-page/60">
+                <td colSpan={6} className="px-4 py-1.5 text-[11px] text-text-muted">
+                  {!ready ? (
+                    t('specs.unsetLoading')
+                  ) : unset.length > 0 ? (
+                    <button
+                      onClick={() => setShowUnset((v) => !v)}
+                      title={t('specs.unsetWhy')}
+                      className="inline-flex items-center gap-1 text-[11px] text-text-muted hover:text-accent cursor-pointer"
+                    >
+                      {showUnset ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                      {t('specs.unsetHint', { count: unset.length })}
+                    </button>
+                  ) : knownCount === 0 ? (
+                    t('specs.unsetNoSource')
+                  ) : (
+                    t('specs.unsetAllCovered', { count: knownCount })
+                  )}
+                </td>
+              </tr>
+              {showUnset && unset.map((name) => (
+                filling === name ? (
+                  <SpecRow
+                    key={`fill-${name}`}
+                    spec={null}
+                    productId={group.productId}
+                    presetParam={name}
+                    onSaved={(sp) => { onSaved(sp); setFilling(null) }}
+                    onDeleted={() => setFilling(null)}
+                  />
+                ) : (
+                  <tr key={`unset-${name}`} className="border-b border-border-light bg-bg-page/30">
+                    <td className="px-4 py-2 text-sm text-text-muted">{name}</td>
+                    <td className="px-3 py-2 text-right text-sm text-text-muted">—</td>
+                    <td className="px-3 py-2 text-right text-sm text-text-muted">—</td>
+                    <td className="px-3 py-2 text-sm text-text-muted">—</td>
+                    <td className="px-3 py-2 text-sm text-text-muted">—</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        onClick={() => setFilling(name)}
+                        className="whitespace-nowrap border border-border-light px-2 py-0.5
+                                   text-[11px] text-text-secondary hover:bg-bg-card
+                                   hover:text-accent cursor-pointer"
+                      >
+                        {t('specs.unsetSet')}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              ))}
+</tbody>
           </table>
         </div>
       )}
@@ -974,6 +1080,7 @@ function NewSpecModal({
   vendors,
   products,
   specs,
+  ruleParams,
   isAdmin,
   userDomain,
   defaultSite,
@@ -983,6 +1090,9 @@ function NewSpecModal({
   vendors: Vendor[]
   products: Product[]
   specs: PackagingSpec[]
+  /** Parameter names per product id that already carry a 審核規則. A spec
+   *  mirrors a rule, so those are this 型號's own names too. */
+  ruleParams: Record<number, string[]>
   isAdmin: boolean
   userDomain: string | null
   defaultSite: string
@@ -1023,24 +1133,27 @@ function NewSpecModal({
     return () => { stale = true }
   }, [existing])
 
-  // Names this 廠商 already has specs for. Scoped to the vendor because test
-  // names come out of that vendor's own program — a list spanning vendors
-  // offers one vendor's spelling for another vendor's part.
-  const vendorParams = useMemo(() => {
-    const ids = new Set(siteProducts.map((p) => p.id))
+  // This 型號's own names only. Sibling products are deliberately not a
+  // source: 廠商 + 型號 + 電性 is the key, so another model measuring X says
+  // nothing about whether this one does — and a list mixing the two cannot be
+  // read as either a requirement or a convenience.
+  const ownParams = useMemo(() => {
     const names = new Set<string>()
-    for (const sp of specs) if (ids.has(sp.product_id)) names.add(sp.param_name)
+    if (existing) {
+      for (const sp of specs) if (sp.product_id === existing.id) names.add(sp.param_name)
+      for (const n of ruleParams[existing.id] ?? []) names.add(n)
+    }
     return Array.from(names).sort((a, b) => a.localeCompare(b))
-  }, [specs, siteProducts])
+  }, [specs, ruleParams, existing])
 
   const paramOptions = useMemo(() => {
     const seen = new Set<string>()
     const out: string[] = []
-    for (const n of [...knownParams, ...vendorParams]) {
+    for (const n of [...knownParams, ...ownParams]) {
       if (n && !seen.has(n)) { seen.add(n); out.push(n) }
     }
     return out
-  }, [knownParams, vendorParams])
+  }, [knownParams, ownParams])
 
   // Already specced on this product. Shown greyed rather than dropped, so
   // someone hunting for the name learns it is here and why it is unavailable.
@@ -1052,6 +1165,7 @@ function NewSpecModal({
     }
     return out
   }, [specs, existing, t])
+
 
   const ready = !!vendor && !!productCode.trim() && !!paramName.trim()
     && (isAdmin ? !!site : true)
@@ -1297,6 +1411,14 @@ export default function SpecsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [newSpecOpen, setNewSpecOpen] = useState(false)
   const [matrixMode, setMatrixMode] = useState(false)
+  // Both keyed by product id, fetched once for the page so the "N 項未設"
+  // badge is readable without opening a card. null until each arrives, and
+  // nothing is counted until both have: they land at different times, and a
+  // badge that says 2 and then 21 for the same product is worse than one that
+  // appears a moment late.
+  const [cpParams, setCpParams] = useState<Record<string, string[]> | null>(null)
+  const [ruleParams, setRuleParams] = useState<Record<number, string[]> | null>(null)
+  const sourcesReady = cpParams !== null && ruleParams !== null
   const userDomain = useAuthStore((s) => s.user?.domain ?? null)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
@@ -1311,6 +1433,14 @@ export default function SpecsPage() {
     loadSpecs()
     getProducts().then(setProducts)
     getVendors().then(setVendors).catch(() => setVendors([]))
+    getAllProductParams().then(setCpParams).catch(() => setCpParams({}))
+    getRules()
+      .then((rs) => {
+        const by: Record<number, string[]> = {}
+        for (const r of rs) (by[r.product_id] ??= []).push(r.param_name)
+        setRuleParams(by)
+      })
+      .catch(() => setRuleParams({}))
   }, [])
 
   /** A spec created from the modal may have brought a brand-new 型號 with it,
@@ -1384,6 +1514,33 @@ export default function SpecsPage() {
     [products, specs],
   )
 
+  // Measured at CP or already judged by a rule, with no packaging spec to
+  // compare against — exactly the gap 規格比較 exists to close.
+  const knownByProduct = useMemo(() => {
+    const out: Record<number, string[]> = {}
+    if (!cpParams || !ruleParams) return out
+    for (const g of groups) {
+      const seen = new Set<string>()
+      const list: string[] = []
+      for (const n of [...(cpParams[String(g.productId)] ?? []),
+                       ...(ruleParams[g.productId] ?? [])]) {
+        if (n && !seen.has(n)) { seen.add(n); list.push(n) }
+      }
+      out[g.productId] = list
+    }
+    return out
+  }, [groups, cpParams, ruleParams])
+
+  const unsetByProduct = useMemo(() => {
+    const out: Record<number, string[]> = {}
+    if (!sourcesReady) return out
+    for (const g of groups) {
+      const have = new Set(g.specs.map((sp) => sp.param_name))
+      out[g.productId] = (knownByProduct[g.productId] ?? []).filter((n) => !have.has(n))
+    }
+    return out
+  }, [groups, knownByProduct, sourcesReady])
+
   const totalSpecsShown = useMemo(
     () => groups.reduce((n, g) => n + g.specs.length, 0),
     [groups],
@@ -1452,6 +1609,13 @@ export default function SpecsPage() {
       <PageHeader
         title={t('specs.title')}
         subtitle={t('specs.desc')}
+        titleAfter={
+          <HelpButton
+            title={t('help.specs.title')}
+            label={t('help.specs.label')}
+            steps={pageHelp(t, 'specs')}
+          />
+        }
         actions={
           <button
             onClick={() => setNewSpecOpen(true)}
@@ -1476,6 +1640,7 @@ export default function SpecsPage() {
           vendors={vendors}
           products={products}
           specs={specs}
+          ruleParams={ruleParams ?? {}}
           isAdmin={isAdmin}
           userDomain={userDomain}
           defaultSite={filterSite}
@@ -1577,6 +1742,9 @@ export default function SpecsPage() {
               }}
               onAddCancel={() => setAddingNewFor(null)}
               onSaved={handleSaved}
+              unset={unsetByProduct[group.productId] ?? []}
+              knownCount={(knownByProduct[group.productId] ?? []).length}
+              ready={sourcesReady}
               onDeletedSpec={handleDeletedSpec}
             />
           ))}

@@ -1139,6 +1139,44 @@ def restore_rule_revision(revision_id: int, db: Session = Depends(get_db),
     }
 
 
+@router.get("/products/params", response_model=dict[str, list[str]])
+def list_all_product_params(db: Session = Depends(get_db),
+                            user: User = Depends(get_current_user)):
+    """Every visible product's CP-reported test names, keyed by product id.
+
+    The per-product endpoint below needs one request per card, so the "N 項未設"
+    badge could only appear after a card was opened — and a badge you have to
+    open the thing to see cannot answer the question it exists for, which is
+    "which of these am I not checking?".
+
+    Declared before the per-product route so "params" is not read as an id;
+    the two differ in shape anyway, but the order makes that independent of
+    how the matcher happens to work.
+    """
+    ids = [r[0] for r in scope_products_by_domain(db.query(Product.id), user).all()]
+    if not ids:
+        return {}
+    rows = db.execute(
+        text("""
+            SELECT DISTINCT l.product_id, ev.param_name
+            FROM electrical_values ev
+            JOIN die_data dd ON ev.die_id = dd.id
+            JOIN wafers w ON dd.wafer_id = w.id
+            JOIN lots l ON w.lot_id = l.id
+            WHERE l.product_id IN :pids
+        """).bindparams(bindparam("pids", expanding=True)),
+        {"pids": ids},
+    ).fetchall()
+
+    out: dict[str, list[str]] = {}
+    for pid, name in rows:
+        if name:
+            out.setdefault(str(pid), []).append(name)
+    for names in out.values():
+        names.sort()
+    return out
+
+
 @router.get("/products/{product_id}/params", response_model=list[str])
 def list_product_params(product_id: int, db: Session = Depends(get_db),
                         user: User = Depends(get_current_user)):
