@@ -271,7 +271,8 @@
     "unsetSet": "Set",
     "unsetLoading": "Checking which parameters have no rule…",
     "unsetAllCovered": "Every one of the {{count}} tests the CP files report already has a rule.",
-    "unsetNoCp": "No CP file has been uploaded for this product, so none of these {{rules}} rules has any data to check against. Upload one and the review starts — and this line will say which parameters are still missing."
+    "unsetNoCp": "No CP file has been uploaded for this product, so none of these {{rules}} rules has any data to check against. Upload one and the review starts — and this line will say which parameters are still missing.",
+    "newRuleTemplateParams": "From this vendor's CP template. No CP file has been uploaded for this product yet. Type any other name."
   },
   "specs": {
     "title": "Packaging Specs",

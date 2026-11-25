@@ -31,13 +31,15 @@ from app.database import Base
 from app.models.product import Product
 from app.models.review import ReviewRule, RuleRevision
 from app.models.user import User
-from app.models.vendor import Vendor, VendorDomain
+from app.models.vendor import (
+    Vendor, VendorDomain, VendorFormat, VendorFormatSample,
+)
 from app.models.die_data import DieData, ElectricalValue
 from app.models.lot import Lot
 from app.models.wafer import Wafer
 from app.routers.rules import (
     create_rule, delete_rule, restore_rule_revision, update_rule,
-    list_all_product_params,
+    list_all_product_params, list_vendor_template_params,
 )
 from app.routers.vendors import create_product
 from app.schemas.rules import ReviewRuleCreate, ReviewRuleUpdate
@@ -485,3 +487,77 @@ def test_a_name_reported_by_several_dies_is_listed_once(db):
     _measured(db, p, "VTH1", "RDSON")
 
     assert list_all_product_params(db=db, user=user)[str(p.id)] == ["RDSON", "VTH1"]
+
+# ---------------------------------------------------------------------------
+# the electrical items a vendor's CP template declares
+# ---------------------------------------------------------------------------
+
+def _template(db, vendor_id, domain, sample_name=None):
+    """A saved CP template, optionally with a stored sample beside it."""
+    fmt = VendorFormat(
+        vendor_id=vendor_id, format_name="T", domain=domain,
+        header_row=1, data_start_row=2, electrical_start_col=4, bin_col=2,
+        wafer_id_source="single",
+    )
+    db.add(fmt)
+    db.flush()
+    if sample_name:
+        db.add(VendorFormatSample(
+            vendor_format_id=fmt.id, file_name=sample_name,
+            stored_name=sample_name))
+        db.flush()
+    return fmt
+
+
+def test_a_vendor_with_no_template_returns_nothing(db):
+    """Not an error: the form asks on every 廠商 change, including ones that
+    have no template yet."""
+    user = _user(db, "PJXZ")
+    assert list_vendor_template_params(vendor_id=1, site="PJXZ",
+                                       db=db, user=user) == []
+
+
+def test_a_template_with_no_sample_returns_nothing(db):
+    """The names live in the sample, not in the template's own columns, so a
+    template saved without one has nothing to offer."""
+    user = _user(db, "PJXZ")
+    _template(db, 1, "PJXZ")
+    assert list_vendor_template_params(vendor_id=1, site="PJXZ",
+                                       db=db, user=user) == []
+
+
+def test_a_missing_sample_file_does_not_raise(db):
+    """A sample row whose file is gone is skipped. 徐州 opened this form to be
+    told nothing was pickable; failing outright would be worse."""
+    user = _user(db, "PJXZ")
+    _template(db, 1, "PJXZ", sample_name="gone-from-disk.xlsx")
+    assert list_vendor_template_params(vendor_id=1, site="PJXZ",
+                                       db=db, user=user) == []
+
+
+def test_an_unknown_vendor_is_refused(db):
+    user = _user(db, "PJXZ")
+    with pytest.raises(HTTPException) as e:
+        list_vendor_template_params(vendor_id=999, site="PJXZ",
+                                    db=db, user=user)
+    assert e.value.status_code == 404
+
+
+def test_a_site_user_cannot_read_another_sites_template(db):
+    """Templates are per site: the same supplier ships different formats to
+    different sites, so another site's column names are not this one's."""
+    _template(db, 1, "WXPJ", sample_name="wuxi.xlsx")
+    user = _user(db, "PJXZ")
+    # No PJXZ template exists, so nothing is returned even though the vendor
+    # has one at 無錫.
+    assert list_vendor_template_params(vendor_id=1, site="PJXZ",
+                                       db=db, user=user) == []
+
+
+def test_a_site_user_ignores_the_requested_site(db):
+    """`site` is an administrator's filter. A site user always gets their own,
+    whatever the query string says."""
+    _template(db, 1, "WXPJ", sample_name="wuxi.xlsx")
+    user = _user(db, "PJXZ")
+    assert list_vendor_template_params(vendor_id=1, site="WXPJ",
+                                       db=db, user=user) == []

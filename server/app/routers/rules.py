@@ -8,7 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, or_, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -20,7 +20,7 @@ from app.models.product import Product
 from app.models.param_alias import ParamAlias
 from app.models.review import ReviewRule, RuleRevision
 from app.models.spec import PackagingSpec
-from app.models.vendor import Vendor
+from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 from app.schemas.rules import (
     ReviewRuleCreate,
     ReviewRuleUpdate,
@@ -1137,6 +1137,109 @@ def restore_rule_revision(revision_id: int, db: Session = Depends(get_db),
         "deleted": removed,
         "missingProducts": missing,
     }
+
+
+@router.get("/vendor-params", response_model=list[str])
+def list_vendor_template_params(vendor_id: int, site: str = "",
+                                db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user)):
+    """The electrical tests a vendor's CP template says its files contain.
+
+    徐州 reported both halves of the same thing: a vendor and its CP template
+    are set up, and 新增審核規則 then offers nothing to pick. Every other source
+    we had is downstream of an upload — the tests a product's CP files have
+    actually reported, and the rules it already has — so a product that has
+    never been uploaded for has no names anywhere, which is exactly when the
+    rules are being written.
+
+    The template is the one place that knows before any data arrives: it was
+    built from a real file of that vendor's, and its header row names every
+    test the vendor ships. Read from the stored sample rather than recorded at
+    save time, so editing the template cannot leave a stale list behind.
+
+    Vendor-scoped on purpose, and only for naming. It is not a claim that any
+    particular 型號 runs all of these — the card's "N 項未設" count stays
+    product-specific.
+    """
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if not vendor:
+        raise HTTPException(404, "找不到廠商")
+
+    target = site if can_see_all_domains(user) else (user.domain or "")
+    q = db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_id)
+    # Unassigned templates are usable by everyone, same rule as upload uses.
+    if target:
+        q = q.filter(or_(VendorFormat.domain == target,
+                         VendorFormat.domain.is_(None)))
+    formats = q.all()
+    if not formats:
+        return []
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for fmt in formats:
+        sample = (db.query(VendorFormatSample)
+                  .filter(VendorFormatSample.vendor_format_id == fmt.id)
+                  .order_by(VendorFormatSample.id.desc())
+                  .first())
+        if not sample:
+            continue
+        path = os.path.join(settings.UPLOAD_DIR, sample.stored_name)
+        if not os.path.exists(path):
+            continue
+        try:
+            found = _template_param_names(fmt, path)
+        except Exception:  # noqa: BLE001
+            # One unreadable sample must not empty the whole list: the other
+            # templates of this vendor are still worth offering.
+            continue
+        for n in found:
+            if n and n not in seen:
+                seen.add(n)
+                names.append(n)
+    return names
+
+
+def _template_param_names(fmt: VendorFormat, path: str) -> list[str]:
+    """Run the template over its own sample and return the header names."""
+    from app.services.parser.dynamic_parser import DynamicParser
+
+    parser = DynamicParser(
+        vendor_code="template",
+        header_row=fmt.header_row,
+        data_start_row=fmt.data_start_row,
+        lower_limit_row=fmt.lower_limit_row or 1,
+        upper_limit_row=fmt.upper_limit_row or 1,
+        electrical_start_col=fmt.electrical_start_col,
+        bin_col=fmt.bin_col or 1,
+        wafer_id_col=fmt.wafer_id_col,
+        wafer_id_source=fmt.wafer_id_source or "column",
+        wafer_id_cell=fmt.wafer_id_cell,
+        wafer_id_label=fmt.wafer_id_label,
+        wafer_id_pattern=fmt.wafer_id_pattern,
+        x_coord_col=fmt.x_coord_col,
+        y_coord_col=fmt.y_coord_col,
+        product_id_col=fmt.product_id_col,
+        lot_id_col=fmt.lot_id_col,
+        product_id_cell=fmt.product_id_cell,
+        lot_id_cell=fmt.lot_id_cell,
+        product_id_label=fmt.product_id_label,
+        lot_id_label=fmt.lot_id_label,
+        product_id_pattern=fmt.product_id_pattern,
+        lot_id_pattern=fmt.lot_id_pattern,
+        product_id_filename_pattern=fmt.product_id_filename_pattern,
+        lot_id_filename_pattern=fmt.lot_id_filename_pattern,
+        id_header_row=fmt.id_header_row,
+        unit_row=fmt.unit_row,
+        sheet_selector=fmt.sheet_selector,
+        param_cols=fmt.param_cols,
+        text_delimiter=fmt.text_delimiter,
+        fixed_die_count=fmt.fixed_die_count,
+        pass_rule=fmt.pass_rule,
+        pass_col=fmt.pass_col,
+        pass_value=fmt.pass_value,
+    )
+    return list(parser.preview(path).get("paramNames") or [])
 
 
 @router.get("/products/params", response_model=dict[str, list[str]])

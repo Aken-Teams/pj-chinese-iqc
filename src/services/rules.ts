@@ -116,6 +116,19 @@ export async function getAllProductParams(): Promise<Record<string, string[]>> {
   return apiFetch('/rules/products/params')
 }
 
+/** The electrical tests a vendor's CP template says its files contain.
+ *
+ *  The only source that exists before anything has been uploaded — which is
+ *  exactly when the rules for a new 型號 are written. Read from the template's
+ *  stored sample, so it follows the template rather than going stale. */
+export async function getVendorTemplateParams(
+  vendorId: number, site?: string,
+): Promise<string[]> {
+  const qs = site ? `?vendor_id=${vendorId}&site=${encodeURIComponent(site)}`
+                  : `?vendor_id=${vendorId}`
+  return apiFetch(`/rules/vendor-params${qs}`)
+}
+
 export interface RuleImportItem {
   product_id: number | null
   vendor_code: string | null

@@ -13,7 +13,7 @@ import {
   importRulesPreview, importRulesPreviewSaved, getImportPending,
   confirmRulesImport, exportRules,
   getRuleRevisions, copyProductToSite,
-  getProductParams, getAllProductParams,
+  getProductParams, getAllProductParams, getVendorTemplateParams,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
   type RuleRevision,
 } from '@/services/rules'
@@ -1941,6 +1941,10 @@ function NewRuleModal({
     q3_lower: null, q3_upper: null,
   })
   const [knownParams, setKnownParams] = useState<string[]>([])
+  // The vendor's CP template's electrical items. Fetched on 廠商 + 廠區, before
+  // a 型號 is even chosen, because for a vendor that has only just been set up
+  // this is the one list that exists at all.
+  const [templateParams, setTemplateParams] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -1967,14 +1971,26 @@ function NewRuleModal({
     return () => { stale = true }
   }, [existing])
 
-  // Only names that belong to the 型號 chosen above: what its CP files report,
-  // and what it already has a rule for.
+  useEffect(() => {
+    if (!vendor) { setTemplateParams([]); return }
+    let stale = false
+    getVendorTemplateParams(vendor.id, site || undefined)
+      .then((ps) => { if (!stale) setTemplateParams(ps) })
+      .catch(() => { if (!stale) setTemplateParams([]) })
+    return () => { stale = true }
+  }, [vendor, site])
+
+  // What the 型號 chosen above already has a rule for.
   //
   // Sibling products used to be a source too, scoped to the 廠商. That was a
   // mistake. 廠商 + 型號 + 電性 is the key, so "another JJW model measures
   // RDS1_10V" says nothing about whether A033A does — and a list mixing the
   // two cannot be read as a requirement or as a convenience, only as a
-  // question nobody can answer. Anything genuinely new is still typed.
+  // question nobody can answer.
+  //
+  // The CP template (below) is vendor-scoped and is not a counterexample: it
+  // names the tests the vendor's files physically contain, which is a fact
+  // about the file being parsed, not a guess about another model's needs.
   const ownRuleParams = useMemo(() => {
     if (!existing) return []
     const names = new Set<string>()
@@ -1983,15 +1999,18 @@ function NewRuleModal({
   }, [rules, existing])
 
   // CP names first: when the data has spoken, that spelling is the one the
-  // judge will match on.
+  // judge will match on. Then this 型號's own rules, then the vendor's CP
+  // template — the template is last because it describes the vendor's file,
+  // not this product, but it is the only source that exists before the first
+  // upload, which is when a new 型號's rules get written.
   const paramOptions = useMemo(() => {
     const seen = new Set<string>()
     const out: string[] = []
-    for (const n of [...knownParams, ...ownRuleParams]) {
+    for (const n of [...knownParams, ...ownRuleParams, ...templateParams]) {
       if (n && !seen.has(n)) { seen.add(n); out.push(n) }
     }
     return out
-  }, [knownParams, ownRuleParams])
+  }, [knownParams, ownRuleParams, templateParams])
 
   // Shown greyed rather than dropped: someone looking for the name needs to
   // see it is here and why it cannot be picked. A second rule on the same
@@ -2151,9 +2170,11 @@ function NewRuleModal({
               customLabel={(q) => t('rules.newRuleCustomParam', { name: q })}
             />
             <span className="text-[11px] text-text-muted">
-              {knownParams.length === 0
-                ? t('rules.newRuleNoCpParams')
-                : t('rules.newRuleParamHint')}
+              {knownParams.length > 0
+                ? t('rules.newRuleParamHint')
+                : templateParams.length > 0
+                  ? t('rules.newRuleTemplateParams')
+                  : t('rules.newRuleNoCpParams')}
             </span>
           </div>
 
