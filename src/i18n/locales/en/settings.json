@@ -157,7 +157,6 @@
     "filterVendor": "Vendor",
     "filterProduct": "Search product",
     "filterParam": "Search parameter",
-    "showEmpty": "Show products with no rules ({{count}})",
     "allVendors": "All vendors",
     "summary": "{{products}} products / {{rules}} rules",
     "rulesCount": "{{count}} rules",
@@ -250,7 +249,7 @@
     "newRuleProduct": "Product",
     "newRulePickProduct": "Pick or type a product code",
     "newRuleCreateProduct": "Create product \"{{code}}\"",
-    "newRuleWillCreate": "This product does not exist yet — saving creates it at {{site}}",
+    "newRuleWillCreate": "\"{{code}}\" is not an existing product of this vendor at {{site}}; saving creates it. It must match the CP file's Product ID exactly, or the rule will never apply in CP review.",
     "newRuleParam": "Parameter",
     "newRulePickParam": "Pick or type a parameter",
     "newRuleCustomParam": "Use \"{{name}}\"",
@@ -293,7 +292,10 @@
     "revisionKind_removed": "Removed",
     "revisionKind_changed": "Changed",
     "revisionKind_written": "Written",
-    "revisionRestoreTo": "Restore to v{{version}}"
+    "revisionRestoreTo": "Restore to v{{version}}",
+    "onlyEmpty": "Only products with no rules ({{count}})",
+    "newRuleIsTemplate": "\"{{code}}\" is one of this vendor's CP template names, not a product. Use the Product ID from the CP file, or the rule will never apply in CP review.",
+    "newRuleTryProducts": "This vendor's products at this site: {{codes}}"
   },
   "specs": {
     "title": "Packaging Specs",

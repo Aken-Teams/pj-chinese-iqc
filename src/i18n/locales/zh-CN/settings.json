@@ -157,7 +157,6 @@
     "filterVendor": "厂商",
     "filterProduct": "搜索产品",
     "filterParam": "搜索参数",
-    "showEmpty": "显示无规则的产品（{{count}}）",
     "allVendors": "全部厂商",
     "summary": "{{products}} 个产品 / {{rules}} 条规则",
     "rulesCount": "{{count}} 条规则",
@@ -250,7 +249,7 @@
     "newRuleProduct": "型号",
     "newRulePickProduct": "选择或输入型号",
     "newRuleCreateProduct": "建立新型号「{{code}}」",
-    "newRuleWillCreate": "此型号尚未建立，保存时会在 {{site}} 建立",
+    "newRuleWillCreate": "「{{code}}」不是这家厂商在 {{site}} 已有的型号，保存时会建立新型号。型号要和 CP 档里的 Product ID 完全一样，规则才会套用到 CP 审核。",
     "newRuleParam": "电性参数",
     "newRulePickParam": "选择或输入电性参数",
     "newRuleCustomParam": "使用「{{name}}」",
@@ -293,7 +292,10 @@
     "revisionKind_removed": "删除",
     "revisionKind_changed": "修改",
     "revisionKind_written": "写入",
-    "revisionRestoreTo": "还原到 v{{version}}"
+    "revisionRestoreTo": "还原到 v{{version}}",
+    "onlyEmpty": "只看无规则的产品（{{count}}）",
+    "newRuleIsTemplate": "「{{code}}」是这家厂商的 CP 模板名称，不是型号。型号要填 CP 档里的 Product ID，规则才会套用到 CP 审核。",
+    "newRuleTryProducts": "这家厂商在此厂区现有的型号：{{codes}}"
   },
   "specs": {
     "title": "封装测规管理",

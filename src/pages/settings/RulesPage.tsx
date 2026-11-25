@@ -6,7 +6,7 @@ import {
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
-import { createProduct, getProducts, getVendors, type Product, type Vendor } from '@/services/vendors'
+import { createProduct, getProducts, getVendorFormats, getVendors, type Product, type Vendor } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
   restoreRuleRevision,
@@ -1946,6 +1946,8 @@ function NewRuleModal({
   // a 型號 is even chosen, because for a vendor that has only just been set up
   // this is the one list that exists at all.
   const [templateParams, setTemplateParams] = useState<string[]>([])
+  // This vendor's template names at this 廠區, to catch one typed as a 型號.
+  const [templateNames, setTemplateNames] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -1960,6 +1962,23 @@ function NewRuleModal({
     [products, vendor, site],
   )
   const existing = siteProducts.find((p) => p.product_code === productCode) ?? null
+
+  // A template name typed as a 型號. 徐州 filed a rule under "WAF500122" —
+  // the template their CP file was read with — when the file's 型號 was 4845.
+  // The rule saved, matched nothing, and CP 審核 never changed. Refused, not
+  // warned: no CP file will ever report a template's name as its Product ID.
+  const typed = productCode.trim().toLowerCase()
+  const isTemplateName = !existing && !!typed
+    && templateNames.some((n) => n.trim().toLowerCase() === typed)
+
+  useEffect(() => {
+    if (!vendor) { setTemplateNames([]); return }
+    let stale = false
+    getVendorFormats(vendor.id, site || undefined)
+      .then((fs) => { if (!stale) setTemplateNames(fs.map((f) => f.format_name).filter(Boolean)) })
+      .catch(() => { if (!stale) setTemplateNames([]) })
+    return () => { stale = true }
+  }, [vendor, site])
 
   // The parameters this product's CP files actually report, so a limit can be
   // filed under the name the data uses rather than one typed from a datasheet.
@@ -2031,7 +2050,7 @@ function NewRuleModal({
   }
 
   const ready = !!vendor && !!productCode.trim() && !!paramName.trim()
-    && (isAdmin ? !!site : true)
+    && (isAdmin ? !!site : true) && !isTemplateName
 
   async function save() {
     if (!vendor || !ready) return
@@ -2145,8 +2164,19 @@ function NewRuleModal({
               customLabel={(q) => t('rules.newRuleCreateProduct', { code: q })}
             />
             {/* Said before saving, not after: creating a 型號 is the part of
-                this form with consequences beyond the one rule. */}
-            {productCode && !existing && (
+                this form with consequences beyond the one rule. And it says
+                what a 型號 is, because "this will be created" was shown to
+                徐州 and did not stop a template name going in as one. */}
+            {isTemplateName ? (
+              <span className="text-[11px] text-error">
+                {t('rules.newRuleIsTemplate', { code: productCode.trim() })}
+                {siteProducts.length > 0 && (
+                  <> {t('rules.newRuleTryProducts', {
+                    codes: siteProducts.slice(0, 6).map((p) => p.product_code).join('、'),
+                  })}</>
+                )}
+              </span>
+            ) : productCode && !existing && (
               <span className="text-[11px] text-warning">
                 {t('rules.newRuleWillCreate', {
                   code: productCode, site: siteLabel(site),
@@ -2240,7 +2270,8 @@ export default function RulesPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [newRuleOpen, setNewRuleOpen] = useState(false)
-  const [showEmpty, setShowEmpty] = useState(false)
+  // Products with no rules are always listed now; this narrows to them.
+  const [onlyEmpty, setOnlyEmpty] = useState(false)
   // Both keyed by product id. Fetched once for the page: a badge that only
   // appears after a card is opened cannot answer "which of these am I not
   // checking?", which is the only reason it exists.
@@ -2388,16 +2419,19 @@ export default function RulesPage() {
     //
     // Products only ever arrive here from a CP upload or from an import that
     // also wrote rules, so "no rules" does mean "has data, has no limits".
-    if (showEmpty) {
-      for (const p of products) {
-        map.set(p.id, {
-          productId: p.id,
-          productCode: p.product_code,
-          vendorCode: p.vendor_code ?? null,
-          domain: p.domain ?? null,
-          rules: [],
-        })
-      }
+    //
+    // Always, not behind a toggle. The toggle was off by default, so the 型號 a
+    // CP upload had just created — the one that most needed rules — was the
+    // one the page did not show. 徐州 uploaded 4845, filtered to XRW, saw only
+    // 4746, and asked for 4845's tests to be listed under 4746.
+    for (const p of products) {
+      map.set(p.id, {
+        productId: p.id,
+        productCode: p.product_code,
+        vendorCode: p.vendor_code ?? null,
+        domain: p.domain ?? null,
+        rules: [],
+      })
     }
     for (const r of rules) {
       let g = map.get(r.product_id)
@@ -2425,6 +2459,7 @@ export default function RulesPage() {
       const q = filterProduct.toLowerCase()
       arr = arr.filter((g) => g.productCode.toLowerCase().includes(q))
     }
+    if (onlyEmpty) arr = arr.filter((g) => g.rules.length === 0)
     if (filterParam) {
       const q = filterParam.toLowerCase()
       arr = arr
@@ -2437,15 +2472,20 @@ export default function RulesPage() {
         .filter((g) => g.rules.length > 0)
     }
     return arr
-  }, [rules, products, showEmpty, filterVendor, filterSite, filterProduct,
+  }, [rules, products, onlyEmpty, filterVendor, filterSite, filterProduct,
       filterParam, onlyPending])
 
-  // What the toggle would reveal, counted before it is switched on: the point
-  // of the number is to say whether switching it on is worth doing.
-  const emptyCount = useMemo(
-    () => products.filter((p) => !rules.some((r) => r.product_id === p.id)).length,
-    [products, rules],
-  )
+  // How many products under the current 廠商 / 廠區 / 型號 filters have no
+  // rule at all. It used to count every product everywhere, so filtering to
+  // XRW still said (10).
+  const emptyCount = useMemo(() => {
+    const ruled = new Set(rules.map((r) => r.product_id))
+    const q = filterProduct.toLowerCase()
+    return products.filter((p) => !ruled.has(p.id)
+      && (!filterVendor || p.vendor_code === filterVendor)
+      && (!filterSite || (p.domain ?? '') === filterSite)
+      && (!q || p.product_code.toLowerCase().includes(q))).length
+  }, [products, rules, filterVendor, filterSite, filterProduct])
 
   // Known to be measured, carrying no rule. Nothing checks these, and every
   // lot passes them by default without ever saying so.
@@ -2774,11 +2814,11 @@ export default function RulesPage() {
         <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
           <input
             type="checkbox"
-            checked={showEmpty}
-            onChange={(e) => setShowEmpty(e.target.checked)}
+            checked={onlyEmpty}
+            onChange={(e) => setOnlyEmpty(e.target.checked)}
             className="accent-accent"
           />
-          {t('rules.showEmpty', { count: emptyCount })}
+          {t('rules.onlyEmpty', { count: emptyCount })}
         </label>
         {/* A view mode belongs with the list it switches, not in the page
             header beside the import/export actions; the import log belongs

@@ -157,7 +157,6 @@
     "filterVendor": "廠商",
     "filterProduct": "搜尋產品",
     "filterParam": "搜尋參數",
-    "showEmpty": "顯示無規則的產品（{{count}}）",
     "allVendors": "全部廠商",
     "summary": "{{products}} 個產品 / {{rules}} 條規則",
     "rulesCount": "{{count}} 條規則",
@@ -250,7 +249,7 @@
     "newRuleProduct": "型號",
     "newRulePickProduct": "選擇或輸入型號",
     "newRuleCreateProduct": "建立新型號「{{code}}」",
-    "newRuleWillCreate": "此型號尚未建立，儲存時會在 {{site}} 建立",
+    "newRuleWillCreate": "「{{code}}」不是這家廠商在 {{site}} 已有的型號，儲存時會建立新型號。型號要和 CP 檔裡的 Product ID 完全一樣，規則才會套用到 CP 審核。",
     "newRuleParam": "電性參數",
     "newRulePickParam": "選擇或輸入電性參數",
     "newRuleCustomParam": "使用「{{name}}」",
@@ -293,7 +292,10 @@
     "revisionKind_removed": "刪除",
     "revisionKind_changed": "修改",
     "revisionKind_written": "寫入",
-    "revisionRestoreTo": "還原到 v{{version}}"
+    "revisionRestoreTo": "還原到 v{{version}}",
+    "onlyEmpty": "只看無規則的產品（{{count}}）",
+    "newRuleIsTemplate": "「{{code}}」是這家廠商的 CP 模板名稱，不是型號。型號要填 CP 檔裡的 Product ID，規則才會套用到 CP 審核。",
+    "newRuleTryProducts": "這家廠商在此廠區現有的型號：{{codes}}"
   },
   "specs": {
     "title": "封裝測規管理",
