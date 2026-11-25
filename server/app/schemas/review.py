@@ -92,6 +92,12 @@ class LotReviewSummary(BaseModel):
     # Q columns read N/A. Said once and plainly, because three N/A cards each
     # carrying an "if you have set rules, press…" sentence reads as a fault.
     ruleCount: int = 0
+    # The ruleset version this lot stands judged on, and whether this 型號's
+    # rules have changed since. A judgement is stored, not recomputed, so new
+    # rules reach it only on the next review — and nothing used to say so.
+    # None when it cannot be told; the screen then says nothing.
+    ruleVersion: int | None = None
+    rulesChanged: bool | None = None
     # Vendor bars in force for this lot, each with the yield it was measured
     # on. Empty when the site has none.
     gates: list[GateOutcome] = []

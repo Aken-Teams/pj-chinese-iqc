@@ -554,6 +554,12 @@ export default function ReviewPage() {
                       v{lot.ruleVersion}
                     </span>
                   )}
+                  {lot.rulesChanged && (
+                    <span className="flex-shrink-0 bg-badge-warn px-1.5 py-0.5 text-[10px] font-bold text-warning"
+                          title={t('rulesChangedBadgeTip')}>
+                      {t('rulesChangedBadge')}
+                    </span>
+                  )}
                   {lot.confirmed && (
                     <span className="flex-shrink-0 border border-border-light px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
                       {t('batch.confirmedBadge')}
@@ -668,6 +674,29 @@ export default function ReviewPage() {
                              text-[12px] text-text-tertiary
                              hover:border-accent hover:text-accent">
             {t('noRulesAction')}
+          </button>
+        </div>
+      )}
+
+      {/* A verdict is stored, not recomputed. 徐州 added rules, looked at a
+          lot already reviewed, saw the same result and concluded the rules
+          did not reach CP 審核. This says what happened and leaves the
+          re-review to them — the button goes through the same confirmation
+          as the one in the header, so a signed-off lot is still asked about. */}
+      {summary && summary.reviewed && summary.rulesChanged && (
+        <div className="mt-4 flex items-start gap-2.5 border border-warning/40
+                        bg-badge-warn px-4 py-3 text-[13px] text-text-secondary">
+          <AlertTriangle size={16} className="mt-0.5 flex-shrink-0 text-warning" />
+          <span className="flex-1">
+            {t('rulesChangedHint', {
+              version: summary.ruleVersion ?? '—', product: summary.product || '—',
+            })}
+          </span>
+          <button onClick={askThenRun}
+                  disabled={reviewing}
+                  className="flex-shrink-0 border border-warning/50 px-2.5 py-1 text-[12px]
+                             text-warning hover:bg-warning/10 disabled:opacity-50">
+            {t('rulesChangedAction')}
           </button>
         </div>
       )}

@@ -300,7 +300,10 @@
     "renamePlaceholder": "Display name; leave empty to show the code",
     "renameKeyHint": "Product code: CP uploads and rules match on this, and renaming does not change it",
     "blankProductCode": "(blank product code)",
-    "revisionAction_template": "Template"
+    "revisionAction_template": "Template",
+    "importPlan": "Will add {{create}} and update {{update}} rules; {{same}} already match and stay as they are.",
+    "importBlankKeeps": "Blank or \"/\" cells keep the number on file.",
+    "importNoChange": "No change"
   },
   "specs": {
     "title": "Packaging Specs",

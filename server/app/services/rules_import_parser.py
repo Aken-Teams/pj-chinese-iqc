@@ -813,6 +813,22 @@ def build_import_preview(
             # is usually a renamed or mistyped 電性項目.
             status = "no_param_match"
 
+        # What this row would change on the rule it lands on. A blank cell
+        # leaves the number on file alone, so only the cells the sheet fills
+        # count — the same rule the confirm step writes by.
+        on_file = existing_cache[product.id]
+        target = (on_file.get(matched or "") or on_file.get(rename_from or "")
+                  or on_file.get(rule.get("param_name_excel") or ""))
+        current = ({f: _num(getattr(target, f)) for f in LIMIT_FIELDS}
+                   if target is not None else None)
+        if current is None:
+            changed = [f for f in LIMIT_FIELDS if rule.get(f) is not None]
+            change = "new"
+        else:
+            changed = [f for f in LIMIT_FIELDS
+                       if rule.get(f) is not None and not _same_number(rule[f], current[f])]
+            change = "update" if changed else "same"
+
         preview.append({
             **rule,
             "product_code": product_code,
@@ -821,6 +837,22 @@ def build_import_preview(
             "match_confidence": confidence,
             "rename_from": rename_from,
             "status": status,
+            "current": current,
+            "changed_fields": changed,
+            "change": change,
         })
 
     return preview
+
+
+LIMIT_FIELDS = ["q1_lower", "q1_upper", "q2_lower", "q2_upper", "q3_lower", "q3_upper"]
+
+
+def _num(v):
+    return float(v) if v is not None else None
+
+
+def _same_number(a, b) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    return abs(float(a) - float(b)) < 1e-9

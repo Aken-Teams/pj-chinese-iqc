@@ -282,6 +282,21 @@ def _record_package_code(db: Session, product_id: int, code: str) -> None:
         db.add(ProductPackageCode(product_id=product_id, package_code=code))
 
 
+def _refuse_duplicate(db: Session, product_id: int, param_name: str,
+                      except_id: int | None = None) -> None:
+    """One rule per (型號, 電性). Two would leave CP review applying whichever
+    it read last, an import updating one of them, and the matrix showing one
+    cell for both. The add form already refused it; renaming a rule and every
+    other caller of the API did not."""
+    name = (param_name or "").strip()
+    q = db.query(ReviewRule.id).filter(ReviewRule.product_id == product_id,
+                                       ReviewRule.param_name == name)
+    if except_id is not None:
+        q = q.filter(ReviewRule.id != except_id)
+    if q.first() is not None:
+        raise HTTPException(400, "這個型號已經有「%s」的規則，請直接修改那一條。" % name)
+
+
 def _rules_count(db: Session, domain) -> int:
     q = db.query(ReviewRule).join(Product, ReviewRule.product_id == Product.id)
     return q.filter(Product.domain == domain).count()
@@ -291,6 +306,7 @@ def _rules_count(db: Session, domain) -> int:
 def create_rule(req: ReviewRuleCreate, db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):
     product = _owned_product(db, req.product_id, user)
+    _refuse_duplicate(db, product.id, req.param_name)
     before = _rules_count(db, product.domain)
 
     rule = ReviewRule(**req.model_dump(), created_by=user.id)
@@ -321,8 +337,12 @@ def update_rule(rule_id: int, req: ReviewRuleUpdate, db: Session = Depends(get_d
         raise HTTPException(404, "Rule not found")
     product = _owned_product(db, rule.product_id, user)
 
+    fields = req.model_dump(exclude_unset=True)
+    if fields.get("param_name") and fields["param_name"] != rule.param_name:
+        _refuse_duplicate(db, rule.product_id, fields["param_name"], rule.id)
+
     before = _snapshot(rule)
-    for field, value in req.model_dump(exclude_unset=True).items():
+    for field, value in fields.items():
         setattr(rule, field, value)
     changed = audit.diff(before, _snapshot(rule), _LIMIT_FIELDS)
     if not changed:
@@ -832,13 +852,20 @@ def import_confirm(
             if existing is not None:
                 existing.param_name = item.param_name
         if existing:
-            existing.q1_lower = item.q1_lower
-            existing.q1_upper = item.q1_upper
-            existing.q2_lower = item.q2_lower
-            existing.q2_upper = item.q2_upper
-            existing.q3_lower = item.q3_lower
-            existing.q3_upper = item.q3_upper
-            updated += 1
+            # Only the cells the sheet fills. A blank — or "/" — used to be
+            # written as "no limit", so a sheet carrying CP and TMTT cleared the
+            # 特規 someone had entered by hand, and one carrying 特規 alone
+            # cleared the CP limits a template import had just brought in. Now
+            # that rules arrive three ways, a blank means "not this sheet's
+            # business". Clearing a limit is done on the screen.
+            moved = False
+            for field in _LIMIT_FIELDS[1:]:
+                value = getattr(item, field)
+                if value is not None and getattr(existing, field) != value:
+                    setattr(existing, field, value)
+                    moved = True
+            if moved or (item.rename_from and existing.param_name == item.param_name):
+                updated += 1
         else:
             db.add(ReviewRule(
                 product_id=product_id,

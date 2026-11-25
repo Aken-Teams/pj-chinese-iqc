@@ -85,6 +85,12 @@ export interface RulePreviewRow {
   q3_lower: number | null
   q3_upper: number | null
   status: string
+  /** The rule this row lands on, as it stands; null when there is none. */
+  current?: Record<string, number | null> | null
+  /** The limits this row would change. A blank cell changes nothing. */
+  changed_fields?: string[]
+  /** new | update | same — "same" has nothing to change. */
+  change?: 'new' | 'update' | 'same'
 }
 
 export interface RulesImportPreview {

@@ -154,5 +154,9 @@
   },
   "more": "More",
   "noRulesHint": "No site review rules have been set for this product ({{product}}). CP compliance is still judged — it compares against the limits the CP file prints for itself; TMTT and 特規 read only the site rules, so they show N/A.",
-  "noRulesAction": "Set rules"
+  "noRulesAction": "Set rules",
+  "rulesChangedHint": "This lot was judged on ruleset v{{version}}; the rules for \"{{product}}\" have changed since, so these are the old results. Press 重新審核 to apply the current rules.",
+  "rulesChangedAction": "Re-review",
+  "rulesChangedBadge": "Rules changed",
+  "rulesChangedBadgeTip": "This product's rules changed after the review; re-review to apply them"
 }

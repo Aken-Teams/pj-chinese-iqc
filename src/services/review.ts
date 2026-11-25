@@ -49,6 +49,11 @@ export interface LotReviewSummary {
   reviewed?: boolean
   /** Review rules on this product. Zero means there is nothing to judge against. */
   ruleCount?: number
+  /** The ruleset version this lot stands judged on. */
+  ruleVersion?: number | null
+  /** Whether this 型號's rules changed since that verdict. A reminder only:
+   *  nothing is re-judged until someone presses 重新審核. */
+  rulesChanged?: boolean | null
   /** Vendor acceptance bars in force for this lot, each with what it read. */
   gates?: GateOutcome[]
   passMin?: number | null

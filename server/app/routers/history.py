@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
 
+from app.services.rule_drift import DriftChecker
 from app.dependencies import get_db, get_current_user, scope_lots_by_domain, can_see_all_domains
 from app.models.lot import Lot
 from app.models.wafer import Wafer
@@ -194,6 +195,7 @@ def list_lots(
             _threshold_cache[domain] = get_thresholds(db, domain)
         return _threshold_cache[domain]
 
+    drift = DriftChecker(db)
     items = []
     for lot in lots:
         product_obj = lot.product
@@ -221,6 +223,8 @@ def list_lots(
             status=lot_status,
             reviewed=(lot.status == "reviewed"),
             ruleVersion=rule_versions.get(lot.id),
+            rulesChanged=(drift.changed(lot, rule_versions.get(lot.id))
+                          if lot.status == "reviewed" else None),
             confirmed=lot.confirmed_judgement,
             domain=lot.domain,
         ))

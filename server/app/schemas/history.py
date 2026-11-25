@@ -17,6 +17,9 @@ class HistoryRow(BaseModel):
     # The ruleset version this lot was last judged against. None for a lot
     # judged before the history table existed, or never judged at all.
     ruleVersion: int | None = None
+    # Whether this 型號's rules have changed since that verdict. None when it
+    # cannot be told. A reminder only — nothing is re-judged.
+    rulesChanged: bool | None = None
     # Set when a person has signed this lot off. Batch review skips those, and
     # the list has to say why rather than silently dropping them.
     confirmed: str | None = None

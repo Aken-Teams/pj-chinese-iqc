@@ -93,6 +93,13 @@ class RulePreviewRow(BaseModel):
     q2_upper: float | None = None
     q3_lower: float | None = None
     q3_upper: float | None = None
+    # The rule this row lands on, as it stands, or null when there is none.
+    current: dict[str, float | None] | None = None
+    # The limits this row would change: the cells the sheet fills that differ
+    # from what is on file. A blank cell changes nothing.
+    changed_fields: list[str] = []
+    # new | update | same — "same" is a row with nothing to change.
+    change: str = "new"
     # Importable: ready | update_existing | auto_create | new_param |
     # new_param_heading (imported, but the name is a datasheet heading no CP
     # file will ever report, so it needs renaming once data arrives).

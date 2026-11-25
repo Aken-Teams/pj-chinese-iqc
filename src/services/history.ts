@@ -14,6 +14,8 @@ export interface HistoryRow {
   reviewed: boolean
   /** The ruleset version this lot's current verdict was measured against. */
   ruleVersion?: number | null
+  /** This 型號's rules changed since that verdict. */
+  rulesChanged?: boolean | null
   /** The verdict a person signed off, if any. Batch review skips these. */
   confirmed?: string | null
   /** AD site (廠區) the lot belongs to; null for legacy/unassigned lots. */

@@ -133,6 +133,11 @@ const NEEDS_ANSWER = ['no_product_id', 'no_vendor', 'no_cp_param', 'no_param_mat
 /** The identity a row carries when nothing resolved it — the model and package
  *  codes from its sheet. Rows sharing it are the same part, so one answer
  *  settles all of them. */
+/** One row of a sheet: the part, and the column it fills. */
+function rowKey(row: RulePreviewRow): string {
+  return `${row.product_code}|${identityOf(row)}|${row.param_name_excel}`
+}
+
 function identityOf(row: RulePreviewRow): string {
   return `${row.vendor_code}|${row.external_code}|${row.product_code_pjxz}`
 }
@@ -169,6 +174,10 @@ function RuleRow({
     }
   )
   const [saving, setSaving] = useState(false)
+  // Why a save was refused. It had no catch at all, so a refusal — now
+  // including "this 型號 already has that 電性" — left the row looking as if
+  // the click had done nothing.
+  const [saveError, setSaveError] = useState('')
 
   function setLimit(key: LimitKey, val: string) {
     setDraft((d) => ({ ...d, [key]: val === '' ? null : Number(val) }))
@@ -180,8 +189,11 @@ function RuleRow({
   async function renameTo(name: string) {
     if (!rule) return
     setSaving(true)
+    setSaveError('')
     try {
       onSaved(await updateRule(rule.id, { ...rule, param_name: name }))
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(false)
     }
@@ -190,12 +202,15 @@ function RuleRow({
   async function save() {
     if (!draft.param_name.trim()) return
     setSaving(true)
+    setSaveError('')
     try {
       const saved = rule
         ? await updateRule(rule.id, draft)
         : await createRule(draft)
       onSaved(saved)
       setEditing(false)
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(false)
     }
@@ -248,6 +263,7 @@ function RuleRow({
                   {t('rules.pendingRename', { name: rule.suggested_name })}
                 </button>
               )}
+              {saveError && <span className="text-[11px] text-error">{saveError}</span>}
             </span>
           )}
         </td>
@@ -283,6 +299,7 @@ function RuleRow({
           onChange={(e) => setDraft((d) => ({ ...d, param_name: e.target.value }))}
           placeholder={t('rules.paramName')}
         />
+        {saveError && <p className="mt-1 text-[11px] text-error">{saveError}</p>}
       </td>
       {LIMIT_KEYS.map(({ key }) => (
         <td key={key} className="px-2 py-2">
@@ -394,6 +411,9 @@ function ImportPanel({
   // on confirm, where they are recorded so the next import needs no one.
   const [paramPicks, setParamPicks] = useState<Record<string, string>>({})
   const [productParams, setProductParams] = useState<Record<number, string[]>>({})
+  // Rows the person unticked. Everything with something to change starts
+  // ticked: the sheet is their own, so its numbers are what they meant.
+  const [skipped, setSkipped] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     if (!preview) return
@@ -442,6 +462,7 @@ function ImportPanel({
     try {
       setPreview(await importRulesPreviewSaved(
         unfinished.fileName, i18n.language, unfinished.site))
+      setSkipped(new Set())
     } catch {
       setPreview({
         file_path: unfinished.filePath,
@@ -470,6 +491,7 @@ function ImportPanel({
     try {
       const data = await importRulesPreview(file, i18n.language, target)
       setPreview(data)
+      setSkipped(new Set())
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -477,13 +499,20 @@ function ImportPanel({
     }
   }
 
-  /** Whether a preview row is going in on this pass. Used both to build the
-   *  payload and to work out what is left over, so the two cannot disagree. */
-  function willImport(r: RulePreviewRow): boolean {
+  /** Whether a row could go in on this pass — identified, and mapped where it
+   *  needed to be. What is not eligible is what is left over for later. */
+  function eligible(r: RulePreviewRow): boolean {
     const chosen = paramPicks[`${r.product_id}|${r.param_name_excel}`]
     if (r.status === 'no_cp_param' || r.status === 'no_param_match') return !!chosen
     if (r.status === 'no_product_id') return !!resolved[identityOf(r)]
     return IMPORTABLE_STATUSES.includes(r.status) || r.product_id !== null
+  }
+
+  /** Whether it does go in: eligible, has something to change, and ticked.
+   *  A row the person unticked, or one with nothing to change, is a decision,
+   *  not a leftover — counting it as one kept the 需確認 reminder alive. */
+  function willImport(r: RulePreviewRow): boolean {
+    return eligible(r) && r.change !== 'same' && !skipped.has(rowKey(r))
   }
 
   async function handleConfirm() {
@@ -540,7 +569,7 @@ function ImportPanel({
       // model" was a count in a sentence — and the sheet had to be uploaded
       // again to get back to them. Now the panel narrows to the leftovers and
       // the same button finishes the job.
-      const left = preview.rules.filter((r) => !willImport(r))
+      const left = preview.rules.filter((r) => !eligible(r))
       setLeftover(left.length)
       setLeftoverQuestions(countQuestions(left))
       // Survives a refresh. Only the file name and site are kept — the rows
@@ -558,6 +587,7 @@ function ImportPanel({
       onUnfinishedChange(marker)
       // Refresh parent products list so newly auto-created products appear in dropdown
       onImported(codes)
+      setSkipped(new Set())
       if (left.length) {
         setPreview({ ...preview, rules: left })
         setResolved({})
@@ -572,9 +602,16 @@ function ImportPanel({
     }
   }
 
-  const readyRows = preview?.rules.filter(
-    (r) => IMPORTABLE_STATUSES.includes(r.status) || resolved[identityOf(r)]
-      || paramPicks[`${r.product_id}|${r.param_name_excel}`]) ?? []
+  const readyRows = preview?.rules.filter(willImport) ?? []
+  // What this pass would do, said before it does it — the same three counts a
+  // template import shows.
+  const plan = {
+    create: readyRows.filter((r) => r.change !== 'update').length,
+    update: readyRows.filter((r) => r.change === 'update').length,
+    same: (preview?.rules ?? []).filter((r) => r.change === 'same').length,
+  }
+  const choosable = (preview?.rules ?? []).filter((r) => eligible(r) && r.change !== 'same')
+  const allChosen = choosable.length > 0 && choosable.every((r) => !skipped.has(rowKey(r)))
   // One entry per unidentified part, not per row: a part with five parameters
   // asks one question, not five.
   // Questions first. Ordered from the preview alone, never from the answers —
@@ -792,6 +829,10 @@ function ImportPanel({
           <p className="mb-2 text-[12px] leading-relaxed text-text-muted">
             {t('rules.importLegend')}
           </p>
+          <p className="mb-2 text-[12.5px] text-text-secondary">
+            {t('rules.importPlan', plan)}
+            <span className="ml-2 text-[12px] text-text-muted">{t('rules.importBlankKeeps')}</span>
+          </p>
 
           <div className="border border-border-light overflow-auto max-h-[400px]">
             <table className="w-full text-left text-sm">
@@ -799,6 +840,15 @@ function ImportPanel({
                   dropdown trigger slid over the column names on the way past. */}
               <thead className="bg-bg-page sticky top-0 z-20">
                 <tr className="border-b-2 border-border-light">
+                  <th className="w-10 py-2 pl-3 pr-1">
+                    <input
+                      type="checkbox"
+                      checked={allChosen}
+                      disabled={choosable.length === 0}
+                      onChange={() => setSkipped(allChosen
+                        ? new Set(choosable.map(rowKey)) : new Set())}
+                    />
+                  </th>
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]" />
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]">{t('rules.importColProduct')}</th>
                   <th className="px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[1px]">{t('rules.importColVendor')}</th>
@@ -816,6 +866,15 @@ function ImportPanel({
                     key={i}
                     row={row}
                     t={t}
+                    selectable={eligible(row) && row.change !== 'same'}
+                    checked={!skipped.has(rowKey(row))}
+                    onToggle={() => setSkipped((prev) => {
+                      const next = new Set(prev)
+                      const k = rowKey(row)
+                      if (next.has(k)) next.delete(k)
+                      else next.add(k)
+                      return next
+                    })}
                     resolvedAs={resolved[identityOf(row)]?.product_code}
                     mappedTo={paramPicks[`${row.product_id}|${row.param_name_excel}`]}
                     productOptions={candidates
@@ -882,10 +941,14 @@ function ImportPanel({
 
 function ImportPreviewRow({
   row, t, resolvedAs, mappedTo, productOptions, paramOptions,
-  onPickProduct, onPickParam,
+  onPickProduct, onPickParam, selectable, checked, onToggle,
 }: {
   row: RulePreviewRow
   t: (k: string, o?: Record<string, unknown>) => string
+  /** Has something to change and could go in now, so it can be unticked. */
+  selectable?: boolean
+  checked?: boolean
+  onToggle?: () => void
   /** Set once a person has said which product this row's 型號 is. */
   resolvedAs?: string
   /** Set once a person has said which test this row's column heading is. */
@@ -899,9 +962,30 @@ function ImportPreviewRow({
   const isGood = IMPORTABLE_STATUSES.includes(row.status) || !!resolvedAs || !!mappedTo
   const bgClass = isGood ? '' : 'bg-red-50/50'
 
-  const fmtLimits = (lo: number | null, hi: number | null) => {
-    if (lo == null && hi == null) return '—'
-    return `[${lo ?? '—'}, ${hi ?? '—'}]`
+  // One level's two bounds, as they will be after this row: a bound the sheet
+  // changes reads old → new, one it leaves blank shows the number that stays.
+  const level = (lo: 'q1_lower' | 'q2_lower' | 'q3_lower', hi: 'q1_upper' | 'q2_upper' | 'q3_upper') => {
+    const cur = row.current
+    const changed = row.changed_fields ?? []
+    const bound = (f: typeof lo | typeof hi) => {
+      const next = row[f]
+      if (!cur) return <span>{next ?? '—'}</span>
+      if (changed.includes(f)) {
+        return (
+          <span className="whitespace-nowrap">
+            <span className="text-text-muted line-through">{cur[f] ?? '—'}</span>
+            <span className="mx-0.5 text-text-muted">→</span>
+            <span className="font-semibold text-accent">{next}</span>
+          </span>
+        )
+      }
+      return <span className="text-text-muted">{cur[f] ?? '—'}</span>
+    }
+    if (!cur && row[lo] == null && row[hi] == null) return <span className="text-text-muted">—</span>
+    if (cur && cur[lo] == null && cur[hi] == null && !changed.includes(lo) && !changed.includes(hi)) {
+      return <span className="text-text-muted">—</span>
+    }
+    return <span>[{bound(lo)}, {bound(hi)}]</span>
   }
 
   // An answered row shows what it will actually do, not the problem it had
@@ -912,8 +996,15 @@ function ImportPreviewRow({
     : row.status
 
   return (
-    <tr className={`border-b border-border-light ${bgClass}`}>
-      <td className="px-3 py-2 whitespace-nowrap"><StatusBadge status={effective} t={t} /></td>
+    <tr className={`border-b border-border-light ${bgClass} ${row.change === 'same' ? 'opacity-55' : ''}`}>
+      <td className="py-2 pl-3 pr-1">
+        {selectable && <input type="checkbox" checked={!!checked} onChange={onToggle} />}
+      </td>
+      <td className="px-3 py-2 whitespace-nowrap">
+        {row.change === 'same'
+          ? <span className="text-[11px] text-text-muted">{t('rules.importNoChange')}</span>
+          : <StatusBadge status={effective} t={t} />}
+      </td>
       <td className="px-3 py-2 font-medium">
         {row.status === 'no_product_id' && onPickProduct ? (
           // Asked where the answer belongs: this cell is blank *because* the
@@ -985,9 +1076,9 @@ function ImportPreviewRow({
           <span className="text-text-muted">—</span>
         )}
       </td>
-      <td className="px-3 py-2 text-right text-xs text-text-secondary">{fmtLimits(row.q1_lower, row.q1_upper)}</td>
-      <td className="px-3 py-2 text-right text-xs text-text-secondary">{fmtLimits(row.q2_lower, row.q2_upper)}</td>
-      <td className="px-3 py-2 text-right text-xs text-text-secondary">{fmtLimits(row.q3_lower, row.q3_upper)}</td>
+      <td className="px-3 py-2 text-right text-xs text-text-secondary">{level('q1_lower', 'q1_upper')}</td>
+      <td className="px-3 py-2 text-right text-xs text-text-secondary">{level('q2_lower', 'q2_upper')}</td>
+      <td className="px-3 py-2 text-right text-xs text-text-secondary">{level('q3_lower', 'q3_upper')}</td>
     </tr>
   )
 }

@@ -39,6 +39,7 @@ from app.schemas.review import (
     ThresholdUpdate,
 )
 from app.services.review_engine import execute_review
+from app.services.rule_drift import DriftChecker, latest_rule_version
 from app.services import audit
 
 router = APIRouter(prefix="/api/review", tags=["review"])
@@ -299,6 +300,7 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         who = db.query(User).filter(User.id == lot.confirmed_by).first()
         confirmed_by = who.name if who else str(lot.confirmed_by)
 
+    judged_on = latest_rule_version(db, lot.id)
     return LotReviewSummary(
         lotId=lot.lot_id,
         vendor=vendor.code if vendor else "",
@@ -327,6 +329,9 @@ def get_lot_results(lot_id: int, db: Session = Depends(get_db), user: User = Dep
         confirmedBy=confirmed_by,
         confirmedAt=lot.confirmed_at.isoformat() if lot.confirmed_at else None,
         confirmNote=lot.confirm_note,
+        ruleVersion=judged_on,
+        rulesChanged=(DriftChecker(db).changed(lot, judged_on)
+                      if lot.status == "reviewed" else None),
     )
 
 

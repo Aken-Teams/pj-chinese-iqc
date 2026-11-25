@@ -300,7 +300,10 @@
     "renamePlaceholder": "輸入顯示名稱，留空則顯示型號代碼",
     "renameKeyHint": "型號代碼：CP 檔上傳和規則比對都用這個，不會因改名而改變",
     "blankProductCode": "（型號空白）",
-    "revisionAction_template": "模板匯入"
+    "revisionAction_template": "模板匯入",
+    "importPlan": "將新增 {{create}} 條、更新 {{update}} 條；{{same}} 條與現有規則相同，不會變動。",
+    "importBlankKeeps": "表格裡空白或「/」的欄位，會保留原本的數字。",
+    "importNoChange": "無變更"
   },
   "specs": {
     "title": "封裝測規管理",

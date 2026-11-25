@@ -154,5 +154,9 @@
   },
   "more": "更多",
   "noRulesHint": "此產品（{{product}}）尚未設定廠區審核規格。CP 合規仍然會判定 —— 它比對的是 CP 檔案自己印的上下限；TMTT 與特規只看廠區規格，所以顯示 N/A。",
-  "noRulesAction": "去設定規格"
+  "noRulesAction": "去設定規格",
+  "rulesChangedHint": "這批是用 v{{version}} 的規則審核的，之後「{{product}}」的規則已經變更過，畫面上仍是舊規則的結果。按「重新審核」才會套用目前的規則。",
+  "rulesChangedAction": "重新審核",
+  "rulesChangedBadge": "規則已更新",
+  "rulesChangedBadgeTip": "審核之後這個型號的規則有變更，重新審核才會套用"
 }

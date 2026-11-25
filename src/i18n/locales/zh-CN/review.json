@@ -154,5 +154,9 @@
   },
   "more": "更多",
   "noRulesHint": "此产品（{{product}}）尚未设定厂区审核规格。CP 合规仍然会判定 —— 它比对的是 CP 文件自己印的上下限；TMTT 与特规只看厂区规格，所以显示 N/A。",
-  "noRulesAction": "去设定规格"
+  "noRulesAction": "去设定规格",
+  "rulesChangedHint": "这批是用 v{{version}} 的规则审核的，之后「{{product}}」的规则已经变更过，画面上仍是旧规则的结果。按「重新审核」才会套用目前的规则。",
+  "rulesChangedAction": "重新审核",
+  "rulesChangedBadge": "规则已更新",
+  "rulesChangedBadgeTip": "审核之后这个型号的规则有变更，重新审核才会套用"
 }
