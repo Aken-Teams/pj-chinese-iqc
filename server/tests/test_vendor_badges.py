@@ -98,13 +98,50 @@ def test_a_site_sees_only_its_own_templates_in_the_badges(db):
     assert row.templateSites == [WX]
 
 
-def test_a_shared_template_shows_for_every_site(db):
+def test_an_unassigned_template_does_not_show_for_a_site(db):
+    """It used to show on every site's list as 不分廠區 — a row 徐州 could
+    neither correct nor delete. It belongs to no site, so a site is warned
+    exactly as if it were absent."""
     _vendor(db, "DBH", declared=(XZ, WX), templates=(None,))
     wx = _user(db, WX)
 
     row = _by_code(list_vendors("", db, wx))["DBH"]
 
+    assert row.templateSites == []
+    assert row.formatCount == 0
+
+
+def test_an_admin_still_sees_the_unassigned_template(db):
+    _vendor(db, "DBH", declared=(XZ, WX), templates=(None,))
+    admin = _user(db, None, role="admin")
+
+    row = _by_code(list_vendors("", db, admin))["DBH"]
+
     assert row.templateSites == [""]   # "" is the unassigned template
+
+
+def test_a_site_is_told_nothing_about_other_sites(db):
+    """Not the count, not where else the vendor has templates, not which
+    other sites it is linked to. 徐州 read "4 份模板" over a list of fewer."""
+    _vendor(db, "XRW", declared=(XZ, WX), templates=(XZ, XZ, WX, None))
+    xz = _user(db, XZ)
+
+    row = _by_code(list_vendors("", db, xz))["XRW"]
+
+    assert row.formatCount == 2
+    assert row.formatDomains == [XZ]
+    assert row.templateSites == [XZ]
+    assert row.domains == [XZ]
+
+
+def test_an_admin_is_told_about_every_site(db):
+    _vendor(db, "XRW", declared=(XZ, WX), templates=(XZ, XZ, WX, None))
+    admin = _user(db, None, role="admin")
+
+    row = _by_code(list_vendors("", db, admin))["XRW"]
+
+    assert row.formatCount == 4
+    assert row.domains == [XZ, WX]
 
 
 def test_the_warning_is_about_the_viewer(db):

@@ -8,11 +8,14 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import bindparam, or_, text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import get_db, get_current_user, can_see_all_domains, scope_products_by_domain
+from app.dependencies import (
+    get_db, get_current_user, can_see_all_domains, scope_formats_by_domain,
+    scope_products_by_domain,
+)
 from app.services.site_copy import CopyError, copy_product_to_site
 from app.models.user import User
 from app.models.lot import Lot
@@ -1165,12 +1168,14 @@ def list_vendor_template_params(vendor_id: int, site: str = "",
     if not vendor:
         raise HTTPException(404, "找不到廠商")
 
-    target = site if can_see_all_domains(user) else (user.domain or "")
     q = db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_id)
-    # Unassigned templates are usable by everyone, same rule as upload uses.
-    if target:
-        q = q.filter(or_(VendorFormat.domain == target,
-                         VendorFormat.domain.is_(None)))
+    if can_see_all_domains(user):
+        # An administrator may narrow to one site, or read them all.
+        if site:
+            q = q.filter(VendorFormat.domain == site)
+    else:
+        # The site's own templates only, the same rule as everywhere else.
+        q = scope_formats_by_domain(q, user)
     formats = q.all()
     if not formats:
         return []

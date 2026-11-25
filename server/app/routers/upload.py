@@ -198,13 +198,16 @@ def _site_names(domains) -> str:
 
 
 def _out_of_scope_formats(db: Session, user, vendor_obj=None) -> list:
-    """Templates this user's site may NOT use — the complement of
-    scope_formats_by_domain. Empty for an admin, who may use every template."""
+    """Other sites' templates — the ones this site may not use but another
+    site may. Empty for an admin, who may use every template.
+
+    Unassigned templates are out of scope too, but they belong to no site,
+    and naming them would tell the user to look for one at "其他廠區"."""
     q = db.query(VendorFormat)
     if vendor_obj is not None:
         q = q.filter(VendorFormat.vendor_id == vendor_obj.id)
     in_scope = {f.id for f in scope_formats_by_domain(q, user).all()}
-    return [f for f in q.all() if f.id not in in_scope]
+    return [f for f in q.all() if f.id not in in_scope and f.domain]
 
 
 def _no_format_message(err: dict, vendor: str, db: Session, user, vendor_obj) -> str:

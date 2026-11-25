@@ -22,7 +22,9 @@ from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import get_current_user, get_db
+from app.dependencies import (
+    can_see_all_domains, get_current_user, get_db, scope_formats_by_domain,
+)
 from app.models.user import User
 from app.models.vendor import (
     Vendor, VendorFormat, VendorFormatRevision, VendorFormatSample,
@@ -484,13 +486,26 @@ def save_template(req: SaveTemplateRequest,
         raise HTTPException(400, "片號來源為「欄位」時必須指定片號欄")
 
     if req.format_id:
-        fmt = db.query(VendorFormat).filter(VendorFormat.id == req.format_id).first()
+        # Scoped like every other template endpoint. Unscoped, a site user who
+        # knew an id could rewrite another site's layout — and with it how
+        # every file that site uploads afterwards is read. 404 rather than 403:
+        # a site has no business learning which ids exist elsewhere.
+        fmt = scope_formats_by_domain(
+            db.query(VendorFormat).filter(VendorFormat.id == req.format_id), user
+        ).first()
         if not fmt:
             raise HTTPException(404, "找不到模板")
         action = "update"
     else:
-        fmt = VendorFormat(vendor_id=req.vendor_id,
-                           domain=(req.site or None) or user.domain)
+        # A site user's template is their own site's, whatever the request
+        # names; the screen never offers them a choice.
+        if can_see_all_domains(user):
+            domain = (req.site or None) or user.domain
+        elif req.site in (None, "", user.domain):
+            domain = user.domain
+        else:
+            raise HTTPException(403, "無法在其他廠區建立模板")
+        fmt = VendorFormat(vendor_id=req.vendor_id, domain=domain)
         db.add(fmt)
         action = "create"
 
@@ -528,10 +543,24 @@ def save_template(req: SaveTemplateRequest,
     return {"id": fmt.id, "action": action, "changes": _diff(previous, after)}
 
 
+def _visible_format(db: Session, format_id: int, user: User) -> VendorFormat:
+    """The template, or 404 if the caller's site may not see it.
+
+    The sample list carries download tokens and the history carries every
+    edit, so both are another site's business when the template is."""
+    fmt = scope_formats_by_domain(
+        db.query(VendorFormat).filter(VendorFormat.id == format_id), user
+    ).first()
+    if not fmt:
+        raise HTTPException(404, "找不到模板")
+    return fmt
+
+
 @router.get("/samples/{format_id}", response_model=list[SampleOut])
 def list_samples(format_id: int, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
     """Sample files kept for a template — the way back into the preview."""
+    _visible_format(db, format_id, user)
     rows = (db.query(VendorFormatSample, User.name)
             .outerjoin(User, VendorFormatSample.uploaded_by == User.id)
             .filter(VendorFormatSample.vendor_format_id == format_id)
@@ -555,6 +584,7 @@ def list_samples(format_id: int, db: Session = Depends(get_db),
 def list_revisions(format_id: int, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     """Version history, each entry carrying its diff against the one before."""
+    _visible_format(db, format_id, user)
     rows = (db.query(VendorFormatRevision, User.name, VendorFormatSample)
             .outerjoin(User, VendorFormatRevision.changed_by == User.id)
             .outerjoin(VendorFormatSample,

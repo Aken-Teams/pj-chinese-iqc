@@ -29,12 +29,14 @@ async def lifespan(app: FastAPI):
     # Create tables if they don't exist
     Base.metadata.create_all(bind=engine)
 
-    # Run seed data
+    # Bootstrap the admin account. Vendors are not seeded here: doing so on
+    # every start recreated any seeded vendor or template that had been
+    # deleted or renamed, which is how `XRW Standard` kept reappearing with
+    # no 廠區 on 徐州's vendor list. Vendors and templates are created in the
+    # application.
     db = SessionLocal()
     try:
-        from app.seed.seed_vendors import seed_vendors
         from app.seed.seed_users import seed_users
-        seed_vendors(db)
         seed_users(db)
     finally:
         db.close()

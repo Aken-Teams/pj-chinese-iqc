@@ -42,13 +42,13 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
     for vd in db.query(VendorDomain).all():
         dmap[vd.vendor_id].append(vd.domain)
 
-    # Which sites each vendor actually has a template for. An unassigned
-    # template ("" here) is usable by every site, matching scope_formats_by_domain.
+    # Which sites each vendor has a template for ("" = unassigned), and how
+    # many per site, so a site user can be told about their own only.
     fmap: dict[int, list[str]] = defaultdict(list)
-    fcount: dict[int, int] = defaultdict(int)
+    fcount: dict[tuple, int] = defaultdict(int)
     for vid, fdom in db.query(VendorFormat.vendor_id, VendorFormat.domain).all():
-        fcount[vid] += 1
         tag = fdom or ""
+        fcount[(vid, tag)] += 1
         if tag not in fmap[vid]:
             fmap[vid].append(tag)
 
@@ -66,13 +66,22 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
         # What this caller can actually use. Visibility of the vendor itself is
         # unchanged above — only the badges now describe the contents.
         all_sites = sorted(fmap.get(v.id, []))
-        usable = all_sites if admin else [
-            d for d in all_sites if d == "" or d == (user.domain if user else None)
-        ]
+        if admin or user is None:
+            usable, shown_sites, declared = all_sites, all_sites, vdomains
+        else:
+            # A site account is told about its own site and nothing else —
+            # not how many templates other sites keep, not which other sites
+            # the vendor is linked to, and not the unassigned ones (see
+            # scope_formats_by_domain). The count used to include every
+            # site's, so 徐州 read "4 份模板" over a list that showed fewer.
+            own = user.domain or None
+            usable = [d for d in all_sites if own and d == own]
+            shown_sites = usable
+            declared = [d for d in vdomains if own and d == own]
         out.append(VendorResponse(
-            id=v.id, name=v.name, code=v.code, domains=vdomains,
-            formatCount=fcount.get(v.id, 0),
-            formatDomains=all_sites,
+            id=v.id, name=v.name, code=v.code, domains=declared,
+            formatCount=sum(fcount.get((v.id, d), 0) for d in usable),
+            formatDomains=shown_sites,
             templateSites=usable,
         ))
     return out
@@ -426,15 +435,14 @@ def create_format(vendor_id: int, req: VendorFormatCreate, site: str = "",
     if not vendor:
         raise HTTPException(404, "Vendor not found")
     fmt = VendorFormat(vendor_id=vendor_id, **req.model_dump())
-    # `site` is the author's own choice from the form. A site user may keep the
-    # template or share it with everyone; assigning it to a third site is an
-    # admin's call, matching update_format. Silently overwriting their choice —
-    # which is what happened before — made the "不分廠區" option a lie.
+    # An administrator files the template wherever they choose, including
+    # nowhere (不分廠區). A site user's template is their own site's: the
+    # screen never offers them anything else, and the API now agrees with it.
     chosen = site or None
     if can_see_all_domains(user):
         fmt.domain = chosen
     elif chosen in (None, user.domain):
-        fmt.domain = chosen
+        fmt.domain = user.domain
     else:
         raise HTTPException(403, "Cannot create a template for another site")
     db.add(fmt)
@@ -469,9 +477,10 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
 
     fields = req.model_dump(exclude_unset=True)
     if "domain" in fields and not can_see_all_domains(user):
-        # A site may share its template with everyone or keep it to itself.
-        # Handing it to a third site is an admin's call.
-        if fields["domain"] not in (None, user.domain):
+        # Only an administrator moves a template between sites or unassigns
+        # it. A site user's screen has no 廠區 control, so this only refuses
+        # what the screen cannot send.
+        if fields["domain"] != user.domain:
             raise HTTPException(403, "Cannot assign a template to another site")
 
     tracked = list(fields.keys())

@@ -78,15 +78,25 @@ def scope_lots_by_domain(query, user: Optional[User]):
 
 
 def scope_formats_by_domain(query, user: Optional[User]):
-    """Restrict a query selecting `VendorFormat` to templates the user's site may
-    use: its own domain plus unassigned (null) templates. Admins see all. Used
-    both to list templates and to pick which templates upload detection tries,
-    so one site's template never parses/detects another site's file."""
-    from sqlalchemy import or_
+    """Restrict a query selecting `VendorFormat` to the user's own site's
+    templates. Admins see all. Used to list templates, to pick which templates
+    upload detection tries, and to gate editing — so one site never sees,
+    edits or parses with another site's template.
+
+    Unassigned (不分廠區) templates are not included. They used to count as
+    every site's, which left 徐州 looking at a row it could neither correct
+    nor delete, and had upload detection try it on every site's files. Only
+    an administrator sees them now, and can give them a 廠區 or remove them.
+
+    A site account with no 廠區 sees nothing: comparing against None would
+    become `IS NULL` and show it exactly the unassigned templates."""
+    from sqlalchemy import false
     from app.models.vendor import VendorFormat
     if can_see_all_domains(user) or user is None:
         return query
-    return query.filter(or_(VendorFormat.domain == user.domain, VendorFormat.domain.is_(None)))
+    if not user.domain:
+        return query.filter(false())
+    return query.filter(VendorFormat.domain == user.domain)
 
 
 def scope_products_by_domain(query, user: Optional[User]):

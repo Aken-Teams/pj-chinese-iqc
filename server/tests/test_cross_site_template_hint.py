@@ -86,8 +86,10 @@ def test_an_admin_has_nothing_out_of_scope(db):
     assert up._out_of_scope_formats(db, admin, vendor) == []
 
 
-def test_unassigned_templates_are_in_scope_for_every_site(db):
-    """A template with no 廠區 is shared, not foreign."""
+def test_an_unassigned_template_is_not_called_another_sites(db):
+    """A template with no 廠區 is not this site's to use, but it is not another
+    site's either — hinting at it would send the user looking for a
+    "其他廠區" that does not exist."""
     wx = _user(db, "WXPJ")
     vendor = _vendor(db)
     _fmt(db, vendor, domain=None)
