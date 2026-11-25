@@ -12,10 +12,10 @@ import {
   restoreRuleRevision,
   importRulesPreview, importRulesPreviewSaved, getImportPending,
   confirmRulesImport, exportRules,
-  getRuleRevisions, copyProductToSite,
+  getRuleRevisions, getRuleRevisionDetail, copyProductToSite,
   getProductParams, getAllProductParams, getVendorTemplateParams,
   type ReviewRule, type RulesImportPreview, type RulePreviewRow,
-  type RuleRevision,
+  type RuleRevision, type RuleRevisionDetail,
 } from '@/services/rules'
 import { getPackagingSpecs } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
@@ -505,6 +505,7 @@ function ImportPanel({
           vendor_code: r.vendor_code,
           product_code: r.product_code,
           product_code_pjxz: r.product_code_pjxz,
+          package_codes: r.package_codes,
           external_code: r.external_code,
           status: r.status,
           param_name: paramPicks[`${r.product_id}|${r.param_name_excel}`]
@@ -2288,6 +2289,8 @@ export default function RulesPage() {
   // result of a restore is unreadable under its own dialog.
   const [historyNotice, setHistoryNotice] = useState('')
   const [restoring, setRestoring] = useState<number | null>(null)
+  // The version whose changes are open, if any.
+  const [detailId, setDetailId] = useState<number | null>(null)
 
   const openHistory = () => {
     setHistoryOpen(true)
@@ -2855,17 +2858,32 @@ export default function RulesPage() {
         </div>
       )}
 
+      {detailId !== null && (
+        <RevisionDetailModal
+          id={detailId}
+          restoring={restoring !== null}
+          onClose={() => setDetailId(null)}
+          onRestore={() => {
+            const row = revisions?.find((x) => x.id === detailId)
+            setDetailId(null)
+            if (row) askRestore(row)
+          }}
+        />
+      )}
       {historyOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
           onClick={() => setHistoryOpen(false)}
         >
           <div
-            className="max-h-[80vh] w-full max-w-[760px] overflow-auto bg-bg-card p-6"
+            className="max-h-[80vh] w-full max-w-[920px] overflow-auto bg-bg-card p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-heading text-[18px] font-bold">{t('rules.historyTitle')}</h3>
+              <div>
+                <h3 className="font-heading text-[18px] font-bold">{t('rules.historyTitle')}</h3>
+                <p className="mt-0.5 text-[12px] text-text-muted">{t('rules.revisionRowHint')}</p>
+              </div>
               <button
                 onClick={() => setHistoryOpen(false)}
                 className="text-text-muted hover:text-text-primary"
@@ -2895,7 +2913,8 @@ export default function RulesPage() {
                         site's history here, and a list of版本 with no 廠區 is
                         unreadable once more than one plant imports. */}
                     <th className="py-2 pr-3">{t('rules.revisionSite')}</th>
-                    <th className="py-2 pr-3">{t('rules.importedFile')}</th>
+                    <th className="py-2 pr-3">{t('rules.revisionContent')}</th>
+                    <th className="py-2 pr-3">{t('rules.revisionBy')}</th>
                     <th className="py-2 pr-3">{t('rules.importedAt')}</th>
                     <th className="py-2 pr-3 text-right">{t('rules.ruleCount')}</th>
                     <th className="py-2 text-right" />
@@ -2903,7 +2922,9 @@ export default function RulesPage() {
                 </thead>
                 <tbody>
                   {pagedRevisions.map((r) => (
-                    <tr key={r.id} className="border-b border-border-light last:border-0">
+                    <tr key={r.id}
+                        onClick={() => setDetailId(r.id)}
+                        className="cursor-pointer border-b border-border-light last:border-0 hover:bg-bg-page">
                       <td className="py-2.5 pr-3">
                         <span className="bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
                           v{r.version}
@@ -2915,8 +2936,25 @@ export default function RulesPage() {
                           {r.domain ? siteLabel(r.domain) : t('rules.productSiteNone')}
                         </span>
                       </td>
+                      {/* A file for an import; otherwise the summary the
+                          version was written with. "—" told nobody which of
+                          four afternoon edits was which. */}
+                      {/* A block with its own width, not max-width on the cell:
+                          table cells ignore max-width, so a long summary pushed
+                          every column after it out of place. One line here; the
+                          whole change is one click away. */}
                       <td className="py-2.5 pr-3 text-text-secondary">
-                        {r.fileName ?? '—'}
+                        <div className="flex w-[300px] min-w-0 items-center gap-1.5">
+                          <span className="shrink-0 bg-bg-page px-1.5 py-0.5 text-[10px] text-text-muted">
+                            {t(`rules.revisionAction_${r.action}`, { defaultValue: r.action })}
+                          </span>
+                          <span className="min-w-0 truncate" title={r.fileName ?? r.note ?? ''}>
+                            {r.fileName ?? r.note ?? '—'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap text-text-secondary">
+                        {r.changedByName ?? '—'}
                       </td>
                       <td className="py-2.5 pr-3 text-text-muted">
                         {r.changedAt ? r.changedAt.replace('T', ' ').slice(0, 16) : '—'}
@@ -2929,7 +2967,7 @@ export default function RulesPage() {
                           as "this screen does not do that". */}
                       <td className="py-2.5 text-right whitespace-nowrap">
                         <button
-                          onClick={() => askRestore(r)}
+                          onClick={(e) => { e.stopPropagation(); askRestore(r) }}
                           disabled={!r.canRestore || restoring !== null}
                           title={r.canRestore
                             ? t('rules.restoreHint', { version: r.version })
@@ -2979,6 +3017,175 @@ export default function RulesPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * What one rule version changed: who, when, and every rule it added, removed
+ * or moved, before and after.
+ *
+ * The history listed a version, a time and two counts. 徐州 made four manual
+ * changes in one afternoon and could not tell them apart, so could not tell
+ * which to restore — hence also the sentence on what restoring this version
+ * actually does, which is the part people get backwards.
+ */
+function RevisionDetailModal({ id, restoring, onClose, onRestore }: {
+  id: number
+  restoring: boolean
+  onClose: () => void
+  onRestore: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const [detail, setDetail] = useState<RuleRevisionDetail | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let stale = false
+    getRuleRevisionDetail(id)
+      .then((d) => { if (!stale) setDetail(d) })
+      .catch((e) => { if (!stale) setError(e instanceof Error ? e.message : String(e)) })
+    return () => { stale = true }
+  }, [id])
+
+  const fmt = (v: number | null | undefined) => (v == null ? '—' : String(v))
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-6"
+         onClick={onClose}>
+      <div className="flex max-h-[85vh] w-full max-w-[1040px] flex-col bg-bg-card"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between border-b border-border-light px-6 py-4">
+          <div className="min-w-0">
+            <h3 className="font-heading text-[17px] font-bold text-text-primary">
+              {detail ? t('rules.revisionDetailTitle', { version: detail.version })
+                      : t('rules.historyTitle')}
+            </h3>
+            {detail && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-muted">
+                {detail.domain && (
+                  <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(detail.domain)}`}>
+                    {siteLabel(detail.domain)}
+                  </span>
+                )}
+                <span>{t(`rules.revisionAction_${detail.action}`, { defaultValue: detail.action })}</span>
+                <span>{detail.changedAt ? detail.changedAt.replace('T', ' ').slice(0, 16) : '—'}</span>
+                <span>{detail.changedByName ?? '—'}</span>
+                {detail.fileName && <span>{detail.fileName}</span>}
+                <span className="tabular-nums">{fmt(detail.rulesBefore)} → {fmt(detail.rulesAfter)}</span>
+              </p>
+            )}
+          </div>
+          <button onClick={onClose} className="p-1.5 text-text-muted hover:text-text-primary cursor-pointer">
+            <X size={18} />
+          </button>
+        </div>
+
+        {error && <div className="bg-badge-fail px-6 py-3 text-sm text-error">{error}</div>}
+
+        {!detail && !error && (
+          <div className="flex justify-center py-12">
+            <Loader2 size={22} className="animate-spin text-accent" />
+          </div>
+        )}
+
+        {detail && (
+          <>
+            <div className="flex flex-col gap-2 px-6 py-3 text-[12.5px]">
+              {detail.note && <p className="text-text-primary">{detail.note}</p>}
+              {/* The part people get backwards: restoring a version keeps it.
+                  Undoing it means restoring the one before. */}
+              {detail.canRestore && (
+                <p className="bg-bg-page px-3 py-2 text-text-secondary">
+                  {t('rules.revisionRestoreExplain', {
+                    version: detail.version, count: detail.ruleCount ?? 0,
+                  })}
+                  {detail.previousVersion != null && (
+                    <> {t('rules.revisionUndoHint', { prev: detail.previousVersion })}</>
+                  )}
+                </p>
+              )}
+              {detail.diffSource === 'recorded' && (
+                <p className="text-warning">{t('rules.revisionRecordedOnly')}</p>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-auto px-6 pb-2">
+              {detail.changes.length === 0 ? (
+                <p className="py-8 text-center text-[13px] text-text-muted">
+                  {t('rules.revisionNoChanges')}
+                </p>
+              ) : (
+                <table className="w-full text-[12.5px]">
+                  <thead className="sticky top-0 bg-bg-card">
+                    <tr className="border-b border-border-light text-left text-[11px] text-text-tertiary">
+                      <th className="py-2 pr-3">{t('rules.revisionColProduct')}</th>
+                      <th className="py-2 pr-3">{t('rules.revisionColParam')}</th>
+                      <th className="py-2 pr-3">{t('rules.revisionColKind')}</th>
+                      {LIMIT_KEYS.map(({ key, labelKey }) => (
+                        <th key={key} className="py-2 pl-3 text-right whitespace-nowrap">
+                          {t(`rules.${labelKey}`)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.changes.map((c, i) => (
+                      <tr key={`${c.product}|${c.param}|${i}`} className="border-b border-border-light">
+                        <td className="py-2 pr-3 font-medium text-text-primary">{c.product}</td>
+                        <td className="py-2 pr-3 text-text-primary">{c.param}</td>
+                        <td className="py-2 pr-3">
+                          <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${
+                            c.kind === 'added' ? 'bg-badge-pass text-success'
+                            : c.kind === 'removed' ? 'bg-badge-fail text-error'
+                            : 'bg-badge-warn text-warning'}`}>
+                            {t(`rules.revisionKind_${c.kind}`)}
+                          </span>
+                        </td>
+                        {LIMIT_KEYS.map(({ key }) => {
+                          const b = c.before?.[key]
+                          const a = c.after?.[key]
+                          return (
+                            <td key={key} className="py-2 pl-3 text-right tabular-nums whitespace-nowrap">
+                              {c.kind === 'changed' && b !== a ? (
+                                <>
+                                  <span className="text-text-muted line-through">{fmt(b)}</span>
+                                  <span className="mx-1 text-text-muted">→</span>
+                                  <span className="font-semibold text-accent">{fmt(a)}</span>
+                                </>
+                              ) : c.kind === 'removed' ? (
+                                <span className="text-text-muted line-through">{fmt(b)}</span>
+                              ) : (
+                                <span className={c.kind === 'changed' ? 'text-text-muted' : 'text-text-primary'}>
+                                  {fmt(c.kind === 'changed' ? b : a)}
+                                </span>
+                              )}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-border-light px-6 py-3">
+              <button
+                onClick={onRestore}
+                disabled={!detail.canRestore || restoring}
+                title={detail.canRestore ? undefined : t('rules.restoreUnavailable')}
+                className="inline-flex items-center gap-1.5 border border-border-light px-3 py-1.5 text-[12.5px]
+                           text-text-secondary hover:bg-bg-page hover:text-accent cursor-pointer
+                           disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <RotateCcw size={12} />
+                {t('rules.revisionRestoreTo', { version: detail.version })}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   )
 }

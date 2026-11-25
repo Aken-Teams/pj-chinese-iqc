@@ -28,7 +28,7 @@ from typing import Optional
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
-from app.models.product import Product
+from app.models.product import Product, ProductPackageCode
 from app.models.review import ReviewRule
 from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 
@@ -120,9 +120,14 @@ def copy_product_to_site(db: Session, product_id: int, to_domain: Optional[str],
 
     copy = Product(product_code=source.product_code, vendor_id=source.vendor_id,
                    external_code=source.external_code,
+                   package_code=source.package_code,
                    description=source.description, domain=to_domain)
     db.add(copy)
     db.flush()
+    # The names it goes by travel with it: the receiving site's sheets name
+    # the chip by package code too, and without these could not find it.
+    for pc in source.package_codes:
+        db.add(ProductPackageCode(product_id=copy.id, package_code=pc.package_code))
 
     rules = db.query(ReviewRule).filter(ReviewRule.product_id == source.id).all()
     for r in rules:

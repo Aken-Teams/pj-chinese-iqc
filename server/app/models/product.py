@@ -36,3 +36,31 @@ class Product(Base):
     lots = relationship("Lot", back_populates="product")
     review_rules = relationship("ReviewRule", back_populates="product")
     packaging_specs = relationship("PackagingSpec", back_populates="product")
+    package_codes = relationship("ProductPackageCode", back_populates="product",
+                                 cascade="all, delete-orphan")
+
+
+class ProductPackageCode(Base):
+    """Every 封裝型號 a product is sold under.
+
+    One chip is packaged several ways: J007A ships as PJA3405, PJA3407 and
+    PJA3407E, with the same limits. `Product.package_code` holds one name, so
+    the first one imported was kept and the rest dropped — and a sheet keyed on
+    one of the dropped names could not find its chip. This holds them all.
+
+    `Product.package_code` stays as it was (the first one seen); this table is
+    what lookups read. See migration 030.
+    """
+    __tablename__ = "product_package_codes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    package_code = Column(String(100), nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("product_id", "package_code", name="uq_product_package_code"),
+    )
+
+    product = relationship("Product", back_populates="package_codes")

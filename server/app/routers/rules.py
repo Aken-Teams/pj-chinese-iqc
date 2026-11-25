@@ -19,7 +19,7 @@ from app.dependencies import (
 from app.services.site_copy import CopyError, copy_product_to_site
 from app.models.user import User
 from app.models.lot import Lot
-from app.models.product import Product
+from app.models.product import Product, ProductPackageCode
 from app.models.param_alias import ParamAlias
 from app.models.review import ReviewRule, RuleRevision
 from app.models.spec import PackagingSpec
@@ -263,6 +263,23 @@ def _file_revision(db: Session, user: User, domain, action: str,
         snapshot=_ruleset_snapshot(db, domain),
     ))
     return version
+
+
+def _record_package_code(db: Session, product_id: int, code: str) -> None:
+    code = (code or "").strip()
+    if not code:
+        return
+    # autoflush is off, so a code added earlier in this same import is pending
+    # and a query would miss it; check the session's new objects as well.
+    pending = any(isinstance(o, ProductPackageCode) and o.product_id == product_id
+                  and o.package_code == code for o in db.new)
+    if pending:
+        return
+    exists = (db.query(ProductPackageCode.id)
+              .filter(ProductPackageCode.product_id == product_id,
+                      ProductPackageCode.package_code == code).first())
+    if exists is None:
+        db.add(ProductPackageCode(product_id=product_id, package_code=code))
 
 
 def _rules_count(db: Session, domain) -> int:
@@ -727,13 +744,20 @@ def import_confirm(
         # standard carries all three on one row; recording them is what later
         # lets 徐州's 電性管控表 — which carries neither Product ID nor anything
         # else resolvable — be read at all.
-        if item.external_code or item.product_code_pjxz:
+        if item.external_code or item.product_code_pjxz or item.package_codes:
             prod = db.query(Product).filter(Product.id == product_id).first()
             if prod is not None:
                 if item.external_code and not prod.external_code:
                     prod.external_code = item.external_code
-                if item.product_code_pjxz and not prod.package_code:
-                    prod.package_code = item.product_code_pjxz
+                if item.product_code_pjxz:
+                    if not prod.package_code:
+                        prod.package_code = item.product_code_pjxz
+                    # All of them, not only the first. One chip ships under
+                    # several package codes, and keeping one left a sheet keyed
+                    # on any other unable to find its chip.
+                    _record_package_code(db, prod.id, item.product_code_pjxz)
+                for code in item.package_codes or []:
+                    _record_package_code(db, prod.id, code)
 
         # A heading resolved by hand is worth keeping. Recorded per product,
         # because the same heading means a different test on a different part.
@@ -1023,6 +1047,7 @@ def list_rule_revisions(
     elif not admin:
         q = q.filter(RuleRevision.domain == user.domain)
     rows = (q.order_by(RuleRevision.version.desc()).limit(limit).all())
+    names = _user_names(db, {r.changed_by for r in rows})
     return [{
         "id": r.id,
         "domain": r.domain,
@@ -1030,6 +1055,10 @@ def list_rule_revisions(
         "action": r.action,
         "fileName": r.file_name,
         "changedBy": r.changed_by,
+        # The list showed a version, a time and two counts — not who, and not
+        # what. 徐州 could not tell which version to restore without opening
+        # the audit log beside it.
+        "changedByName": names.get(r.changed_by),
         "changedAt": r.changed_at.isoformat() if r.changed_at else None,
         "note": r.note,
         "rulesBefore": r.rules_before,
@@ -1040,6 +1069,126 @@ def list_rule_revisions(
         "canRestore": r.snapshot is not None,
         "ruleCount": len(r.snapshot) if r.snapshot is not None else None,
     } for r in rows]
+
+
+def _user_names(db: Session, ids) -> dict:
+    ids = [i for i in ids if i]
+    if not ids:
+        return {}
+    return {u.id: u.name for u in db.query(User).filter(User.id.in_(ids)).all()}
+
+
+_Q_FIELDS = ["q1_lower", "q1_upper", "q2_lower", "q2_upper", "q3_lower", "q3_upper"]
+
+
+def _limits(row: dict | None) -> dict | None:
+    if row is None:
+        return None
+    return {f: row.get(f) for f in _Q_FIELDS}
+
+
+def _snapshot_diff(before: list, after: list) -> list[dict]:
+    """Every rule that differs between two snapshots of one site."""
+    key = lambda r: (r.get("product_code") or "", r.get("param_name") or "")  # noqa: E731
+    old = {key(r): r for r in before}
+    new = {key(r): r for r in after}
+    out = []
+    for k in sorted(set(old) | set(new)):
+        a, b = old.get(k), new.get(k)
+        if a is None:
+            kind = "added"
+        elif b is None:
+            kind = "removed"
+        elif _limits(a) != _limits(b):
+            kind = "changed"
+        else:
+            continue
+        out.append({"product": k[0], "param": k[1], "kind": kind,
+                    "before": _limits(a), "after": _limits(b)})
+    return out
+
+
+def _recorded_changes(rev: RuleRevision) -> list[dict]:
+    """The same shape, read from what the revision wrote down about itself.
+
+    Only for revisions whose neighbour has no snapshot (before migration 029).
+    Less than the snapshot diff: an import recorded the values it wrote and
+    not the ones they replaced, so its rows have no `before`."""
+    out = []
+    for c in rev.changes or []:
+        product, param, action = c.get("product"), c.get("param"), c.get("action")
+        if action == "create":
+            out.append({"product": product, "param": param, "kind": "added",
+                        "before": None, "after": _limits(c.get("limits") or {})})
+        elif action == "delete":
+            out.append({"product": product, "param": param, "kind": "removed",
+                        "before": _limits(c.get("limits") or {}), "after": None})
+        elif action == "update":
+            diff = c.get("changes") or {}
+            before = {f: (diff[f][0] if f in diff else None) for f in _Q_FIELDS}
+            after = {f: (diff[f][1] if f in diff else None) for f in _Q_FIELDS}
+            out.append({"product": product, "param": param, "kind": "changed",
+                        "before": before, "after": after})
+        elif action == "clear":
+            for r in c.get("rules") or []:
+                out.append({"product": product, "param": r.get("param"),
+                            "kind": "removed", "before": _limits(r), "after": None})
+        elif "q1" in c or "q2" in c or "q3" in c:
+            # An import row: what it wrote, with nothing on what it replaced.
+            after = {}
+            for q in ("q1", "q2", "q3"):
+                lo, hi = (c.get(q) or [None, None])[:2]
+                after["%s_lower" % q], after["%s_upper" % q] = lo, hi
+            out.append({"product": product, "param": param, "kind": "written",
+                        "before": None, "after": after})
+    return out
+
+
+@router.get("/revisions/{revision_id}")
+def get_rule_revision(revision_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """One version in full: who, what, and every rule it changed.
+
+    The change list is the difference between this version's snapshot and the
+    one before it in the same site, so every kind of version reads the same —
+    an import included, which recorded only the values it wrote. Versions from
+    before snapshots existed fall back to what they recorded about themselves.
+    """
+    rev = db.query(RuleRevision).filter(RuleRevision.id == revision_id).first()
+    # 404 for another site's, as everywhere: a site has no business learning
+    # what another site changed, or that it changed anything.
+    if rev is None or (not can_see_all_domains(user) and rev.domain != user.domain):
+        raise HTTPException(404, "找不到此版次")
+
+    prev = (db.query(RuleRevision)
+            .filter(RuleRevision.domain == rev.domain,
+                    RuleRevision.version < rev.version)
+            .order_by(RuleRevision.version.desc())
+            .first())
+    if rev.snapshot is not None and (prev is None or prev.snapshot is not None):
+        changes = _snapshot_diff(prev.snapshot if prev else [], rev.snapshot)
+        source = "snapshot"
+    else:
+        changes = _recorded_changes(rev)
+        source = "recorded"
+
+    return {
+        "id": rev.id,
+        "domain": rev.domain,
+        "version": rev.version,
+        "previousVersion": prev.version if prev else None,
+        "action": rev.action,
+        "fileName": rev.file_name,
+        "note": rev.note,
+        "changedAt": rev.changed_at.isoformat() if rev.changed_at else None,
+        "changedByName": _user_names(db, {rev.changed_by}).get(rev.changed_by),
+        "rulesBefore": rev.rules_before,
+        "rulesAfter": rev.rules_after,
+        "canRestore": rev.snapshot is not None,
+        "ruleCount": len(rev.snapshot) if rev.snapshot is not None else None,
+        "diffSource": source,
+        "changes": audit.jsonable(changes),
+    }
 
 
 @router.post("/revisions/{revision_id}/restore")

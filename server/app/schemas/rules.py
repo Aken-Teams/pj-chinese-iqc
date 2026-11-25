@@ -74,6 +74,9 @@ class RulePreviewRow(BaseModel):
     # step can record both on the product — a sheet keyed on either resolves
     # next time without the operator supplying the mapping again.
     product_code_pjxz: str = ""
+    # Every package code the chip is sold under on this sheet: this row's, and
+    # those of the variant rows merged beneath it.
+    package_codes: list[str] = []
     external_code: str = ""
     product_id: int | None = None
     vendor_code: str
@@ -122,6 +125,8 @@ class RuleImportItem(BaseModel):
     # more precise of the two: one model number can cover several packages and
     # they do not share limits.
     product_code_pjxz: str | None = None
+    # All of them, so the product records every name a later sheet may use.
+    package_codes: list[str] | None = None
     # What the preview decided about this row. Sent back so the server can
     # refuse what the preview refused, instead of trusting the client to have
     # filtered it.

@@ -9,7 +9,7 @@ import openpyxl
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.models.product import Product
+from app.models.product import Product, ProductPackageCode
 from app.models.vendor import Vendor
 from app.models.param_alias import ParamAlias
 from app.models.review import ReviewRule
@@ -203,6 +203,9 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
     # carried forward. Dropping rows with a blank first column — the old rule —
     # threw away 20 of 徐州's 22 products without a word.
     current_vendor = None
+    # The rules emitted for the last row that named its chip. A package-variant
+    # row below it adds its package code to these rather than being dropped.
+    group_rules: list[dict] = []
 
     for row_idx in range(4, len(rows)):
         row = rows[row_idx]
@@ -226,9 +229,21 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
         # A sheet keyed only on the model number leaves product_code empty for
         # the DB layer to resolve through Product.external_code. A row with
         # neither is a package variant sharing the row above's Product ID (a
-        # merged cell): its limits are already carried by that row.
+        # merged cell): its limits are already carried by that row, but its
+        # package code is not. Skipping the row whole is what left J007A
+        # knowing PJA3405 and not PJA3407 or PJA3407E, so a sheet keyed on
+        # either could not find the chip.
         if not product_id_vendor and not external_code:
+            if product_code_pjxz:
+                for r in group_rules:
+                    if product_code_pjxz not in r["package_codes"]:
+                        r["package_codes"].append(product_code_pjxz)
             continue
+
+        group_rules = []
+        # One list shared by this row's rules, so a variant row below adds its
+        # code once and every one of them carries it.
+        package_codes = [product_code_pjxz] if product_code_pjxz else []
 
         for param_info in param_columns:
             cs = param_info["col_start"]
@@ -253,14 +268,17 @@ def _parse_sheet(rows: list[tuple], vendor_code: str) -> list[dict]:
             if not has_any:
                 continue
 
-            rules.append({
+            rule = {
                 "product_code": product_id_vendor,
                 "product_code_pjxz": product_code_pjxz,
+                "package_codes": package_codes,
                 "external_code": external_code,
                 "vendor_code": row_vendor,
                 "param_name_excel": param_info["name"],
                 **limits,
-            })
+            }
+            rules.append(rule)
+            group_rules.append(rule)
 
     return rules
 
@@ -580,9 +598,13 @@ def build_import_preview(
         # number alone would hand one package's numbers to another.
         if not product_code and (external_code or package_code):
             resolved = None
+            # The package code is tried against the original column first, as
+            # it always was, and then against every recorded package code — so
+            # this only ever finds more than before, never less.
             attempts = [(Product.product_code, external_code),
                         (Product.product_code, package_code),
-                        (Product.package_code, package_code)]
+                        (Product.package_code, package_code),
+                        (ProductPackageCode.package_code, package_code)]
             # Falling back to the model number is only safe while package codes
             # mean nothing here yet. Once the site has them recorded, a package
             # code that matches none of them is an unknown package — and one
@@ -592,7 +614,12 @@ def build_import_preview(
             for column, value in attempts:
                 if not value:
                     continue
-                q = db.query(Product).filter(column == value, Product.domain == domain)
+                q = db.query(Product)
+                if column is ProductPackageCode.package_code:
+                    # Any of the product's package codes, not only the first.
+                    q = q.join(ProductPackageCode,
+                               ProductPackageCode.product_id == Product.id)
+                q = q.filter(column == value, Product.domain == domain)
                 if vendor_id:
                     q = q.filter(Product.vendor_id == vendor_id)
                 resolved = q.first()
@@ -616,9 +643,12 @@ def build_import_preview(
                     Product.domain == domain)
                 if vendor_id:
                     q = q.filter(Product.vendor_id == vendor_id)
+                def codes(c):
+                    return {pc.package_code for pc in c.package_codes} | (
+                        {c.package_code} if c.package_code else set())
                 fits = [c for c in q.all()
-                        if not package_code or package_matches(package_code, c.package_code)
-                        or not c.package_code]
+                        if not package_code or not codes(c)
+                        or any(package_matches(package_code, k) for k in codes(c))]
                 if len(fits) == 1:
                     resolved = fits[0]
             if resolved:

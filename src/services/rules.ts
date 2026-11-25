@@ -66,6 +66,9 @@ export interface RulePreviewRow {
   /** 強茂型號 and 晶片型號 as the sheet carries them; sent back on confirm so
    *  the product records both and a later sheet keyed on either resolves. */
   product_code_pjxz: string
+  /** Every package code the chip carries on the sheet, including those of the
+   *  variant rows merged beneath this one. */
+  package_codes?: string[]
   external_code: string
   product_id: number | null
   vendor_code: string
@@ -136,6 +139,7 @@ export interface RuleImportItem {
   /** 徐州's own code for the packaged part, recorded on the product so a later
    *  sheet keyed only on it resolves. */
   product_code_pjxz: string | null
+  package_codes?: string[] | null
   /** The vendor's public model number, recorded for the same reason. */
   external_code: string | null
   /** What the preview decided. Sent back so the server refuses what the
@@ -245,7 +249,11 @@ export interface RuleRevision {
   action: string
   fileName: string | null
   changedBy: number | null
+  /** Who made it. The list showed a time and two counts, so four manual
+   *  changes in one afternoon were indistinguishable. */
+  changedByName?: string | null
   changedAt: string | null
+  /** One-line summary, e.g. "4746 / VTH1_250UA 新增規則". */
   note: string | null
   rulesBefore: number | null
   rulesAfter: number | null
@@ -280,6 +288,31 @@ export interface RuleRestoreResult {
  */
 export async function restoreRuleRevision(id: number): Promise<RuleRestoreResult> {
   return apiFetch(`/rules/revisions/${id}/restore`, { method: 'POST' })
+}
+
+type Limits = Record<'q1_lower' | 'q1_upper' | 'q2_lower' | 'q2_upper' | 'q3_lower' | 'q3_upper', number | null>
+
+/** One rule a version touched. `written` is an old import's row: it recorded
+ *  the values it wrote and not the ones they replaced. */
+export interface RevisionChange {
+  product: string
+  param: string
+  kind: 'added' | 'removed' | 'changed' | 'written'
+  before: Limits | null
+  after: Limits | null
+}
+
+export interface RuleRevisionDetail extends Omit<RuleRevision, 'changedBy' | 'changeCount'> {
+  /** The version this one is compared against; null for a site's first. */
+  previousVersion: number | null
+  /** `snapshot`: exact before/after from the two versions' full rulesets.
+   *  `recorded`: an older version, read from what it wrote down. */
+  diffSource: 'snapshot' | 'recorded'
+  changes: RevisionChange[]
+}
+
+export async function getRuleRevisionDetail(id: number): Promise<RuleRevisionDetail> {
+  return apiFetch(`/rules/revisions/${id}`)
 }
 
 export async function getRuleRevisions(site?: string): Promise<RuleRevision[]> {
