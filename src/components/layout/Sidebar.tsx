@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
-  BookOpen, ChartNoAxesColumn, ChevronDown, Coins, Cpu, FileSearch, GitCompare, History, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, TrendingUp, Upload,
+  BookOpen, ChartLine, ChartNoAxesColumn, ChevronDown, ClipboardCheck, Coins, Cpu, FileSearch, GitCompare, History, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, Settings2, TrendingUp, Upload,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ROUTES } from '@/config/routes'
@@ -18,10 +18,13 @@ interface NavItem {
 
 // Grouped so users can tell which features belong together. One group is
 // expanded at a time (accordion); the group of the current page opens by default.
-const navGroups: { id: string; titleKey: string; items: NavItem[] }[] = [
+// `icon` stands for the group in the collapsed rail, where the group is one
+// icon and its pages open beside it on hover.
+const navGroups: { id: string; titleKey: string; icon: LucideIcon; items: NavItem[] }[] = [
   {
     id: 'operations',
     titleKey: 'navGroup.operations',
+    icon: ClipboardCheck,
     items: [
       { icon: LayoutGrid, labelKey: 'nav.dashboard', to: ROUTES.DASHBOARD },
       { icon: Upload, labelKey: 'nav.upload', to: ROUTES.UPLOAD },
@@ -32,6 +35,7 @@ const navGroups: { id: string; titleKey: string; items: NavItem[] }[] = [
   {
     id: 'analysis',
     titleKey: 'navGroup.analysis',
+    icon: ChartLine,
     items: [
       { icon: History, labelKey: 'nav.history', to: ROUTES.HISTORY },
       { icon: ChartNoAxesColumn, labelKey: 'nav.analytics', to: ROUTES.ANALYTICS },
@@ -43,6 +47,7 @@ const navGroups: { id: string; titleKey: string; items: NavItem[] }[] = [
   {
     id: 'system',
     titleKey: 'navGroup.system',
+    icon: Settings2,
     items: [
       { icon: BookOpen, labelKey: 'nav.manual', to: ROUTES.MANUAL },
       // Not admin-only: the log is site-scoped, and a plant tracing its own
@@ -130,8 +135,11 @@ export default function Sidebar() {
   }
 
   return (
+    // z-40 puts the whole rail — and the flyouts inside it — above the page's
+    // own layers (sticky filter bars sit at z-30), and below dialogs (z-50) so
+    // a dialog's backdrop still covers the sidebar.
     <aside
-      className={`flex flex-col bg-bg-sidebar h-screen sticky top-0 transition-all ${
+      className={`flex flex-col bg-bg-sidebar h-screen sticky top-0 z-40 transition-all ${
         collapsed ? 'w-14' : 'w-[260px]'
       }`}
     >
@@ -160,21 +168,61 @@ export default function Sidebar() {
       {/* Nav — collapsed: flat icons; expanded: accordion groups */}
       <nav className={`flex flex-col gap-1 px-4 flex-1 ${collapsed ? 'overflow-visible' : 'overflow-y-auto'}`}>
         {collapsed
-          ? groupsToShow.map((group, gi) => {
-              const open = expandedGroup === group.id
+          // One icon per group; its pages open beside it on hover. The group
+          // used to be a two-character label that did nothing on hover and had
+          // to be clicked open before anything inside it could be seen.
+          ? groupsToShow.map((group) => {
+              const GroupIcon = group.icon
+              const holdsCurrent = group.items.some((i) => isRouteActive(i.to))
               return (
-                <div key={group.id} className="flex flex-col gap-1">
-                  {gi > 0 && <div className="h-px bg-bg-dark-surface mx-2 mt-2" />}
+                <div key={group.id} className="group/flyout relative">
                   <button
-                    onClick={() => setExpandedGroup(open ? null : group.id)}
-                    title={t(group.titleKey)}
-                    className={`text-center font-heading text-[11px] font-bold uppercase tracking-[0.5px] pt-1 transition-colors cursor-pointer ${
-                      open ? 'text-text-tertiary' : 'text-text-muted hover:text-text-tertiary'
+                    type="button"
+                    aria-label={t(group.titleKey)}
+                    aria-haspopup="menu"
+                    className={`flex w-full items-center justify-center py-2.5 transition-colors cursor-pointer ${
+                      holdsCurrent
+                        ? 'bg-bg-dark-surface text-accent'
+                        : 'text-text-tertiary hover:text-text-on-dark'
                     }`}
                   >
-                    {t(`${group.titleKey}Short`)}
+                    <GroupIcon size={20} />
                   </button>
-                  {open && group.items.map(renderItem)}
+                  {/* pl-6 is the bridge: it carries the panel past the rail's
+                      own padding, and being padding it still counts as hovering,
+                      so the pointer never crosses a gap that would close it. */}
+                  <div className="invisible absolute left-full top-0 z-50 pl-6 opacity-0 transition-opacity duration-150
+                                  group-hover/flyout:visible group-hover/flyout:opacity-100
+                                  group-focus-within/flyout:visible group-focus-within/flyout:opacity-100">
+                    <div role="menu" className="min-w-[200px] border border-border-dark bg-bg-dark-surface py-2 shadow-xl">
+                      <div className="px-4 pb-1.5 pt-1 font-heading text-[11px] font-bold uppercase tracking-[1px] text-text-muted">
+                        {t(group.titleKey)}
+                      </div>
+                      {group.items.map(({ icon: Icon, labelKey, to }) => {
+                        const isActive = isRouteActive(to)
+                        return (
+                          <NavLink
+                            key={to}
+                            to={to}
+                            role="menuitem"
+                            // Let go of focus once chosen, or focus-within would
+                            // hold the panel open after the pointer has left.
+                            onClick={(e) => e.currentTarget.blur()}
+                            className={`flex items-center gap-3 px-4 py-2 text-[13px] transition-colors ${
+                              isActive
+                                ? 'text-accent'
+                                : 'text-text-tertiary hover:bg-bg-sidebar hover:text-text-on-dark'
+                            }`}
+                          >
+                            <Icon size={17} className="shrink-0" />
+                            <span className={`font-heading tracking-[0.5px] ${isActive ? 'font-semibold' : ''}`}>
+                              {t(labelKey)}
+                            </span>
+                          </NavLink>
+                        )
+                      })}
+                    </div>
+                  </div>
                 </div>
               )
             })
