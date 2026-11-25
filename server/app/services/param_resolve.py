@@ -79,8 +79,22 @@ def same_measurement(name: str, candidates) -> str | None:
     mine = family_and_bias(name)
     if mine is None:
         return None
-    hits = [c for c in names if family_and_bias(c) == mine]
+    # Family and bias bridge a datasheet heading and a test name — two
+    # spellings of one measurement. Between two test names they prove nothing:
+    # the match ignores the test number and the sign, so VTH1_250UA and
+    # VTH2_250UA, or IGS1_12V&Bin3 and IGS2_-12V&Bin3, read as one test when
+    # they are two. Treated as one, the import kept one rule and deleted the
+    # other. Two test names are the same test only when they are the same name.
+    heading = is_heading(name)
+    hits = [c for c in names
+            if family_and_bias(c) == mine and (heading or is_heading(c))]
     return hits[0] if len(hits) == 1 else None
+
+
+def is_heading(name: str | None) -> bool:
+    """A datasheet heading ("VTH  @250uA") rather than a CP test name
+    ("VTH1_250uA&Bin6"). Headings name a condition with "@"; test names never do."""
+    return "@" in (name or "")
 
 
 def unresolved_rules(rule_names, measured_names) -> list[str]:

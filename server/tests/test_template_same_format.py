@@ -103,6 +103,18 @@ def test_a_template_that_reads_the_file_identically_is_found(db, uploads):
     assert m["current_product"] == "RDWF0DAS5"     # what it reads today
 
 
+def test_the_template_already_reading_this_product_is_offered_first(db, uploads):
+    """Two that read the file alike: the screen shows one, so the one already
+    reading this 型號 comes first — not simply the older one."""
+    _template(db, name="WAF500122", sample=None)     # older, reads nothing today
+    reading = _template(db, name="WAF500062")         # reads RDWF0DAS5 today
+
+    out = _ask(db, _user(db))
+
+    assert [m["format_id"] for m in out["matches"]][0] == reading.id
+    assert len(out["matches"]) == 2
+
+
 def test_a_near_miss_layout_is_not_the_same_format(db, uploads):
     """Pointed one column late it still reads something — just not the same
     electrical items."""

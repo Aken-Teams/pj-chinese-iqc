@@ -200,6 +200,33 @@ def test_a_measurement_covered_under_another_spelling_is_skipped():
     assert (row["status"], row["existing"]) == ("equivalent", "VTH  @250uA")
 
 
+def test_two_numbered_tests_are_not_one_measurement():
+    """VTH1_250UA and VTH2_250UA are different tests in the same file. CP review
+    gives VTH2 no rule even when VTH1 has one, so importing must offer it."""
+    class Spec:
+        def __init__(self, name):
+            self.param_name, self.lower_limit, self.upper_limit, self.unit = name, 0.8, 1.5, None
+
+    rows = {r["param_name"]: r for r in _classify(
+        [Spec("VTH1_250UA"), Spec("VTH2_250UA")],
+        [ReviewRule(param_name="VTH1_250UA", q1_lower=0.8, q1_upper=1.5)])}
+
+    assert rows["VTH1_250UA"]["status"] == "same"
+    assert rows["VTH2_250UA"]["status"] == "new"
+
+
+def test_covered_means_what_cp_review_would_apply():
+    """The rule shown as covering a test is the one review resolves to it."""
+    from app.services.param_resolve import resolve
+
+    class Spec:
+        param_name, lower_limit, upper_limit, unit = "VTH1_250uA&Bin6", 1.0, 3.0, None
+
+    [row] = _classify([Spec()], [ReviewRule(param_name="VTH  @250uA")])
+
+    assert row["existing"] == resolve(["VTH  @250uA"], ["VTH1_250uA&Bin6"])["VTH1_250uA&Bin6"]
+
+
 def test_a_file_with_no_readable_product_is_refused(db, uploads):
     """Without a Product ID there is nowhere to put the limits."""
     with pytest.raises(HTTPException) as e:

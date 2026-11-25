@@ -27,6 +27,20 @@
 }
 
 @layer base {
+  /* Checkboxes in the house colour and the size of the 13px text beside them.
+     The browser default is a bright system blue that matches nothing else
+     here. Utilities sit in a later layer, so a component's own size wins. */
+  input[type="checkbox"] {
+    accent-color: var(--color-accent);
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+  input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+  }
+
   body {
     font-family: var(--font-body);
     color: var(--color-text-primary);

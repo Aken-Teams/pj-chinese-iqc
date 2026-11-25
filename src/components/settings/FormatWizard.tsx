@@ -287,6 +287,9 @@ export default function FormatWizard({
   // a template for. 徐州 built one per Product ID — WAF500062 for 4746,
   // WAF500122 for 4845 — though either reads both files identically.
   const [same, setSame] = useState<{ fileProduct: string | null; matches: SameFormatMatch[] } | null>(null)
+  // Which of them the dialog offers. The server sends the best first, so one
+  // is shown; a dropdown appears only when there are several.
+  const [sameIdx, setSameIdx] = useState(0)
 
   const saveAsNew = async () => {
     if (!detected) return
@@ -313,6 +316,7 @@ export default function FormatWizard({
         })
         if (found.matches.length > 0) {
           setSame({ fileProduct: found.file_product, matches: found.matches })
+          setSameIdx(0)
           return
         }
       }
@@ -840,60 +844,61 @@ export default function FormatWizard({
         </div>
       </div>
 
-      {/* Not "覆蓋?": that reads as "this will wipe 4746", and the safe-looking
-          answer would always be to make another. So each choice says what it
-          does, and that neither touches rules already set. */}
-      {same && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
-          <div className="w-full max-w-[580px] bg-bg-card">
-            <div className="border-b border-border-light px-6 py-4">
-              <h3 className="font-heading text-base font-bold text-text-primary">{t('wizard.sameTitle')}</h3>
-            </div>
-            <div className="flex flex-col gap-3 px-6 py-4 text-[13px]">
-              {same.matches.map((m) => (
-                <div key={m.format_id} className="flex flex-col gap-2">
-                  <p className="text-text-secondary">
-                    {t('wizard.sameBody', {
-                      product: same.fileProduct ?? t('wizard.sameUnknown'),
-                      name: m.format_name, wafers: m.wafers, params: m.params,
-                    })}
-                    {m.current_product && <> {t('wizard.sameCurrent', { current: m.current_product })}</>}
-                  </p>
+      {/* Not "覆蓋?": that reads as "this will wipe what is there", and the
+          safe-looking answer would always be to make another. One template is
+          offered — the server ranks them — with a dropdown only when the
+          vendor already has several that read this file. */}
+      {same && (() => {
+        const m = same.matches[Math.min(sameIdx, same.matches.length - 1)]
+        return (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
+            <div className="w-full max-w-[480px] bg-bg-card">
+              <div className="border-b border-border-light px-6 py-4">
+                <h3 className="font-heading text-base font-bold text-text-primary">{t('wizard.sameTitle')}</h3>
+              </div>
+              <div className="flex flex-col gap-4 px-6 py-5 text-[13px]">
+                {same.matches.length > 1 && (
+                  <Select
+                    value={String(m.format_id)}
+                    onChange={(v) => setSameIdx(same.matches.findIndex((x) => String(x.format_id) === v))}
+                    options={same.matches.map((x) => ({ value: String(x.format_id), label: x.format_name }))}
+                  />
+                )}
+                <p className="text-text-secondary">
+                  {t('wizard.sameBody', { name: m.format_name, wafers: m.wafers, params: m.params })}
+                </p>
+                <div className="flex flex-col gap-2">
                   <button
                     onClick={() => void keepExisting(m)}
                     disabled={busy === 'save'}
-                    className="flex flex-col items-start gap-0.5 border border-accent/60 px-4 py-3 text-left
-                               hover:bg-accent/5 disabled:opacity-50 cursor-pointer"
+                    className="flex items-center justify-center gap-2 bg-accent px-4 py-2.5 text-white
+                               hover:opacity-90 disabled:opacity-50 cursor-pointer"
                   >
-                    <span className="font-semibold text-accent">
-                      {t('wizard.sameKeep', { name: m.format_name, product: same.fileProduct ?? '' })}
-                    </span>
-                    <span className="text-[12px] text-text-muted">{t('wizard.sameKeepHint')}</span>
+                    {busy === 'save' && <Loader2 size={14} className="animate-spin" />}
+                    {t('wizard.sameKeep', { name: m.format_name })}
+                  </button>
+                  <p className="text-center text-[11.5px] text-text-muted">{t('wizard.sameKeepHint')}</p>
+                  <button
+                    onClick={() => void createAnyway()}
+                    disabled={busy === 'save'}
+                    className="border border-border-light px-4 py-2 text-text-secondary
+                               hover:bg-bg-page disabled:opacity-50 cursor-pointer"
+                  >
+                    {t('wizard.sameCreate')}
                   </button>
                 </div>
-              ))}
-              <button
-                onClick={() => void createAnyway()}
-                disabled={busy === 'save'}
-                className="flex flex-col items-start gap-0.5 border border-border-light px-4 py-3 text-left
-                           hover:bg-bg-page disabled:opacity-50 cursor-pointer"
-              >
-                <span className="font-semibold text-text-primary">
-                  {t('wizard.sameCreate', { product: same.fileProduct ?? t('wizard.sameUnknown') })}
-                </span>
-                <span className="text-[12px] text-text-muted">{t('wizard.sameCreateHint')}</span>
-              </button>
-              <p className="text-[12px] text-text-muted">{t('wizard.sameSafe')}</p>
-            </div>
-            <div className="flex justify-end border-t border-border-light px-6 py-3">
-              <button onClick={() => setSame(null)} disabled={busy === 'save'}
-                      className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary cursor-pointer">
-                {t('wizard.sameCancel')}
-              </button>
+              </div>
+              <div className="flex items-center border-t border-border-light px-6 py-3">
+                <span className="text-[11.5px] text-text-muted">{t('wizard.sameSafe')}</span>
+                <button onClick={() => setSame(null)} disabled={busy === 'save'}
+                        className="ml-auto px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary cursor-pointer">
+                  {t('wizard.sameCancel')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </Shell>
   )
 }

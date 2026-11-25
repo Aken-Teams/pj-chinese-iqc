@@ -642,7 +642,14 @@ def same_format(req: SameFormatRequest, db: Session = Depends(get_db),
             "params": len(pv.get("paramNames") or []),
             "current_product": current,
         })
-    return {"file_product": _id_or_none(expected.get("productId")), "matches": matches}
+    # Best first, so the screen can offer one: the template already reading
+    # this very 型號, then one whose file can be read at all, then the oldest.
+    file_product = _id_or_none(expected.get("productId"))
+    matches.sort(key=lambda m: (
+        not (file_product and m["current_product"] == file_product),
+        m["current_product"] is None,
+        m["format_id"]))
+    return {"file_product": file_product, "matches": matches}
 
 
 def _id_or_none(value):

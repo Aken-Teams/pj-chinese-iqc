@@ -38,7 +38,7 @@ from app.services.rules_import_parser import (
     match_datasheet_heading,
     parse_review_rules_excel)
 from app.services.param_resolve import (
-    same_measurement, unresolved_rules, was_tested,
+    is_heading, same_measurement, unresolved_rules, was_tested,
 )
 from app.services.rules_export import build_rules_workbook, current_version
 from app.services import audit
@@ -630,6 +630,14 @@ def _fold_twins(db: Session, product_id: int, param_name: str, existing):
     twins = [r for r in rules
              if same_measurement(param_name, [r.param_name]) is not None]
     if len(twins) < 2:
+        return existing if existing in twins else None
+
+    # Never two test-named rules. Matched one at a time, a heading such as
+    # "VTH  @250uA" pairs with VTH1_250UA and with VTH2_250UA alike, and the
+    # fold would keep one and delete the other — two different tests. Which
+    # one a heading means is a question for the person who wrote the sheet, so
+    # nothing is folded; a rule named after a test is never deleted here.
+    if sum(1 for r in twins if not is_heading(r.param_name)) > 1:
         return existing if existing in twins else None
 
     measured = {r[0] for r in db.execute(text("""

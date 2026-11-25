@@ -222,7 +222,7 @@ export default function TemplateImportModal({
               <table className="w-full text-[12.5px]">
                 <thead className="sticky top-0 bg-bg-page">
                   <tr className="border-b border-border-light text-left text-[11px] text-text-tertiary">
-                    <th className="w-9 py-2 pl-6">
+                    <th className="w-12 py-2 pl-6 pr-3">
                       <input
                         type="checkbox"
                         checked={allPicked}
@@ -354,7 +354,7 @@ function ImportRow({ row, fmt, checked, onToggle }: {
   const selectable = row.status === 'new' || row.status === 'changed'
   return (
     <tr className={`border-b border-border-light ${selectable ? '' : 'opacity-55'}`}>
-      <td className="py-2 pl-6">
+      <td className="py-2 pl-6 pr-3">
         {selectable && <input type="checkbox" checked={checked} onChange={onToggle} />}
       </td>
       <td className="py-2 pr-3 font-medium text-text-primary">

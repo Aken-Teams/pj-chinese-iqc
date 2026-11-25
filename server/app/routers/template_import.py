@@ -43,7 +43,7 @@ from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 from app.routers.rules import _file_revision, _rules_count
 from app.routers.upload import _clean_id
 from app.services import audit
-from app.services.param_resolve import same_measurement
+from app.services.param_resolve import resolve
 from app.services.parser.dynamic_parser import DynamicParser
 
 router = APIRouter(prefix="/api/rules/template-import", tags=["rules"])
@@ -147,9 +147,18 @@ def _same(a, b) -> bool:
 
 
 def _classify(specs, rules: list[ReviewRule]) -> list[dict]:
-    """Each spec in the file, and what importing it would do."""
+    """Each spec in the file, and what importing it would do.
+
+    "Covered" means exactly what CP review would do: the same resolution the
+    review engine applies, run over this file's tests. It used to ask the
+    datasheet-heading matcher, which pairs names by family and bias and so
+    ignores the test number — it called VTH2_250UA covered by VTH1_250UA, two
+    different tests in the same file, and skipped it, though CP review gives
+    VTH2 no rule at all.
+    """
     by_name = {r.param_name: r for r in rules}
-    taken = list(by_name)
+    file_names = [s.param_name.strip() for s in specs]
+    answers = resolve(list(by_name), file_names)     # test -> the rule CP review uses
     out = []
     for s in specs:
         name = s.param_name.strip()
@@ -161,13 +170,10 @@ def _classify(specs, rules: list[ReviewRule]) -> list[dict]:
             row["current_lower"], row["current_upper"] = rule.q1_lower, rule.q1_upper
             row["status"] = ("same" if _same(rule.q1_lower, s.lower_limit)
                              and _same(rule.q1_upper, s.upper_limit) else "changed")
+        elif answers.get(name):
+            row["status"], row["existing"] = "equivalent", answers[name]
         else:
-            twin = same_measurement(name, taken)
-            if twin:
-                row["status"], row["existing"] = "equivalent", twin
-            else:
-                row["status"] = "new"
-                taken.append(name)   # two columns naming one test: one rule
+            row["status"] = "new"
         out.append(row)
     return out
 
