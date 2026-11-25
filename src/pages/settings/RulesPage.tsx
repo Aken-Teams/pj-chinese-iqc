@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { useLevelNames } from '@/i18n/levels'
 import {
   AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
@@ -2266,6 +2267,9 @@ const PAGE_SIZE = 10
 const HISTORY_PAGE_SIZE = 10
 
 export default function RulesPage() {
+  // Arriving from 匯入規格 on 廠商管理: open on the 型號 the limits went to,
+  // since the next step is filling in TMTT and 特規 for exactly those rules.
+  const [searchParams] = useSearchParams()
   const { t, i18n } = useTranslation('settings')
   const { t: tc } = useTranslation('common')
   const { ask, dialog } = useConfirm()
@@ -2291,7 +2295,7 @@ export default function RulesPage() {
   const [cpParams, setCpParams] = useState<Record<string, string[]> | null>(null)
   const [specParams, setSpecParams] = useState<Record<number, string[]> | null>(null)
   const sourcesReady = cpParams !== null && specParams !== null
-  const [filterVendor, setFilterVendor] = useState('')
+  const [filterVendor, setFilterVendor] = useState(() => searchParams.get('vendor') ?? '')
   // Narrow the list to rules nothing has ever measured. Reachable from the
   // header so these stay findable after the import panel is closed — before,
   // the only place they were named was a panel that vanished.
@@ -2301,7 +2305,7 @@ export default function RulesPage() {
   // back was to remember that re-opening import would offer to resume.
   const [unfinishedImport, setUnfinishedImport] = useState<Unfinished | null>(null)
   const [filterSite, setFilterSite] = useState('')
-  const [filterProduct, setFilterProduct] = useState('')
+  const [filterProduct, setFilterProduct] = useState(() => searchParams.get('product') ?? '')
   const [filterParam, setFilterParam] = useState('')
 
   // What this site still has to answer. Read from the server, so it is the
@@ -2314,7 +2318,10 @@ export default function RulesPage() {
       .catch(() => setUnfinishedImport(null))
   }, [filterSite, i18n.language])
   useEffect(refreshPending, [refreshPending])
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
+  const [expanded, setExpanded] = useState<Set<number>>(() => {
+    const open = Number(searchParams.get('open'))
+    return Number.isInteger(open) && open > 0 ? new Set([open]) : new Set()
+  })
   const [addingNewFor, setAddingNewFor] = useState<number | null>(null)
   const [importMode, setImportMode] = useState(false)
   const [matrixMode, setMatrixMode] = useState(false)

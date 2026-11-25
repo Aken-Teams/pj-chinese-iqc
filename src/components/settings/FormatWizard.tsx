@@ -7,6 +7,7 @@ import {
 import {
   detectFormat, dryRunFormat, previewSample, downloadSample,
   inferFromCell, inferFromFilename, saveTemplate, getSamples, getRevisions,
+  checkSameFormat, attachSample, type SameFormatMatch,
   type Candidate, type DetectResponse, type DryRunResponse, type GridPreview,
   type InferOption, type InferResult, type InferRole,
   type Revision, type SavedSample,
@@ -134,11 +135,21 @@ interface Props {
   initialTemplate?: Draft | null
   site?: string
   onApply: (template: Draft) => void
-  onSaved?: (formatId: number) => void
+  /** `info` says which sample was saved and whether it is a new file, so the
+   *  caller can offer to import its specs. The id may be a different template
+   *  from `formatId`: choosing to keep an existing template files the sample
+   *  under that one instead. */
+  onSaved?: (formatId: number, info?: SavedInfo) => void
   onClose: () => void
   /** Called when the admin changes the destination 廠區 from inside the
    *  wizard, so the row's form and the wizard never disagree about it. */
   onSiteChange?: (domain: string | null) => void
+}
+
+export interface SavedInfo {
+  sampleId: number | null
+  newSample: boolean
+  formatName: string
 }
 
 export default function FormatWizard({
@@ -272,16 +283,70 @@ export default function FormatWizard({
     }
   }
 
+  // Set when a new template turns out to be a format this vendor already has
+  // a template for. 徐州 built one per Product ID — WAF500062 for 4746,
+  // WAF500122 for 4845 — though either reads both files identically.
+  const [same, setSame] = useState<{ fileProduct: string | null; matches: SameFormatMatch[] } | null>(null)
+
+  const saveAsNew = async () => {
+    if (!detected) return
+    const res = await saveTemplate({
+      vendor_id: vendorId, template: draft, format_id: formatId ?? null,
+      file_token: detected.fileToken, file_name: detected.fileName, site: site ?? '',
+    })
+    onSaved?.(res.id, {
+      sampleId: res.sample_id, newSample: res.new_sample,
+      formatName: draft.format_name || vendorCode,
+    })
+    onApply(draft)
+  }
+
   const persist = async () => {
     if (!detected) return
     setBusy('save'); setError(null)
     try {
-      const res = await saveTemplate({
-        vendor_id: vendorId, template: draft, format_id: formatId ?? null,
-        file_token: detected.fileToken, file_name: detected.fileName, site: site ?? '',
+      // Only for a new template: editing an existing one is not creating a
+      // second of anything.
+      if (!formatId && detected.fileToken) {
+        const found = await checkSameFormat({
+          vendor_id: vendorId, file_token: detected.fileToken, template: draft, site: site ?? '',
+        })
+        if (found.matches.length > 0) {
+          setSame({ fileProduct: found.file_product, matches: found.matches })
+          return
+        }
+      }
+      await saveAsNew()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const keepExisting = async (m: SameFormatMatch) => {
+    if (!detected?.fileToken) return
+    setBusy('save'); setError(null)
+    try {
+      const res = await attachSample({
+        format_id: m.format_id, file_token: detected.fileToken, file_name: detected.fileName,
       })
-      onSaved?.(res.id)
-      onApply(draft)
+      setSame(null)
+      onSaved?.(res.format_id, {
+        sampleId: res.sample_id, newSample: true, formatName: res.format_name || m.format_name,
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const createAnyway = async () => {
+    setSame(null)
+    setBusy('save'); setError(null)
+    try {
+      await saveAsNew()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -774,6 +839,61 @@ export default function FormatWizard({
           </button>
         </div>
       </div>
+
+      {/* Not "覆蓋?": that reads as "this will wipe 4746", and the safe-looking
+          answer would always be to make another. So each choice says what it
+          does, and that neither touches rules already set. */}
+      {same && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
+          <div className="w-full max-w-[580px] bg-bg-card">
+            <div className="border-b border-border-light px-6 py-4">
+              <h3 className="font-heading text-base font-bold text-text-primary">{t('wizard.sameTitle')}</h3>
+            </div>
+            <div className="flex flex-col gap-3 px-6 py-4 text-[13px]">
+              {same.matches.map((m) => (
+                <div key={m.format_id} className="flex flex-col gap-2">
+                  <p className="text-text-secondary">
+                    {t('wizard.sameBody', {
+                      product: same.fileProduct ?? t('wizard.sameUnknown'),
+                      name: m.format_name, wafers: m.wafers, params: m.params,
+                    })}
+                    {m.current_product && <> {t('wizard.sameCurrent', { current: m.current_product })}</>}
+                  </p>
+                  <button
+                    onClick={() => void keepExisting(m)}
+                    disabled={busy === 'save'}
+                    className="flex flex-col items-start gap-0.5 border border-accent/60 px-4 py-3 text-left
+                               hover:bg-accent/5 disabled:opacity-50 cursor-pointer"
+                  >
+                    <span className="font-semibold text-accent">
+                      {t('wizard.sameKeep', { name: m.format_name, product: same.fileProduct ?? '' })}
+                    </span>
+                    <span className="text-[12px] text-text-muted">{t('wizard.sameKeepHint')}</span>
+                  </button>
+                </div>
+              ))}
+              <button
+                onClick={() => void createAnyway()}
+                disabled={busy === 'save'}
+                className="flex flex-col items-start gap-0.5 border border-border-light px-4 py-3 text-left
+                           hover:bg-bg-page disabled:opacity-50 cursor-pointer"
+              >
+                <span className="font-semibold text-text-primary">
+                  {t('wizard.sameCreate', { product: same.fileProduct ?? t('wizard.sameUnknown') })}
+                </span>
+                <span className="text-[12px] text-text-muted">{t('wizard.sameCreateHint')}</span>
+              </button>
+              <p className="text-[12px] text-text-muted">{t('wizard.sameSafe')}</p>
+            </div>
+            <div className="flex justify-end border-t border-border-light px-6 py-3">
+              <button onClick={() => setSame(null)} disabled={busy === 'save'}
+                      className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary cursor-pointer">
+                {t('wizard.sameCancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Shell>
   )
 }

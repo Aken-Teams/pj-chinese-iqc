@@ -325,12 +325,24 @@ export interface TemplateImportRow {
   existing: string | null
 }
 
+/** A file this template has read, and the 型號 importing it would fill. */
+export interface TemplateSample {
+  sample_id: number
+  file_name: string
+  uploaded_at: string | null
+  /** The Product ID in the file; null when it cannot be read. */
+  product_code: string | null
+  display_name: string | null
+  product_exists: boolean
+}
+
 export interface TemplateImportPreview {
   format_id: number
   format_name: string | null
-  /** Set when a file was uploaded; null when the template's sample was read. */
-  file_token: string | null
+  sample_id: number
   file_name: string
+  vendor_code: string | null
+  product_id: number | null
   product_code: string
   display_name: string | null
   domain: string | null
@@ -338,23 +350,40 @@ export interface TemplateImportPreview {
   rows: TemplateImportRow[]
 }
 
-/** Read a CP file through a template and say what importing would do. The
- *  template's own sample when no file is given. Writes nothing. */
+export interface TemplateImportResult {
+  product_code: string
+  product_id: number
+  display_name: string | null
+  vendor_code: string | null
+  domain: string | null
+  created: number
+  updated: number
+  version: number
+}
+
+/** The template's own samples. CP files come in through the template wizard
+ *  only, where a file is checked against the layout; this import reads them. */
+export async function listTemplateSamples(formatId: number): Promise<TemplateSample[]> {
+  return apiFetch(`/rules/template-import/samples?format_id=${formatId}`)
+}
+
+/** Read one of the template's samples and say what importing would do.
+ *  Writes nothing. */
 export async function previewTemplateImport(
-  formatId: number, file?: File,
+  formatId: number, sampleId: number,
 ): Promise<TemplateImportPreview> {
-  const form = new FormData()
-  form.append('format_id', String(formatId))
-  if (file) form.append('file', file)
-  return apiFetch('/rules/template-import/preview', { method: 'POST', body: form })
+  return apiFetch('/rules/template-import/preview', {
+    method: 'POST',
+    body: JSON.stringify({ format_id: formatId, sample_id: sampleId }),
+  })
 }
 
 export async function confirmTemplateImport(req: {
   format_id: number
-  file_token: string | null
+  sample_id: number
   create: string[]
   update: string[]
-}): Promise<{ product_code: string; product_id: number; created: number; updated: number; version: number }> {
+}): Promise<TemplateImportResult> {
   return apiFetch('/rules/template-import/confirm', {
     method: 'POST',
     body: JSON.stringify(req),

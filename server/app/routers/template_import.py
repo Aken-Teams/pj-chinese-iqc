@@ -6,8 +6,12 @@ The answer was in the file they had just uploaded: a CP sheet carries its own
 spec rows, and the template already says which rows those are. Retyping them,
 or preparing a separate Excel, is copying a document the system can read.
 
-Started from a template on 廠商管理 — the one place CP files come into the
-system. The template is only used to read the file; nothing here changes it.
+The file is always one of the template's own samples — never one uploaded
+here. CP files come into the system through the template wizard and nowhere
+else, because that is where a file is checked against the layout. A file
+uploaded straight into this import could be a slightly different format that
+still "reads": a shifted column yields the wrong limits under the wrong names,
+and nothing would say so.
 
 What it writes, and what it does not:
 
@@ -19,15 +23,14 @@ What it writes, and what it does not:
   * a measurement already covered under another spelling is skipped, because
     the exact-name rule would take the measurement away from it;
   * one ruleset version for the whole import, so it can be read and restored
-    from the history like any other.
+    from the history like any other;
+  * the template itself is never changed.
 """
 from __future__ import annotations
 
 import os
-import time
-import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -37,24 +40,25 @@ from app.models.product import Product
 from app.models.review import ReviewRule, RuleRevision
 from app.models.user import User
 from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
-from app.routers.format_wizard import _safe_token
 from app.routers.rules import _file_revision, _rules_count
 from app.routers.upload import _clean_id
 from app.services import audit
 from app.services.param_resolve import same_measurement
 from app.services.parser.dynamic_parser import DynamicParser
-from app.services.parser.grid import is_supported
 
 router = APIRouter(prefix="/api/rules/template-import", tags=["rules"])
 
-_PREFIX = "tplimport_"
-_STALE_SECONDS = 24 * 3600
+# The same cap the wizard's sample list uses.
+_SAMPLE_LIMIT = 20
 
 
-class ConfirmRequest(BaseModel):
+class PreviewRequest(BaseModel):
     format_id: int
-    # A file uploaded at preview; null to read the template's own sample.
-    file_token: str | None = None
+    # One of this template's samples; null for the newest.
+    sample_id: int | None = None
+
+
+class ConfirmRequest(PreviewRequest):
     # Parameter names, as the preview listed them.
     create: list[str] = []
     update: list[str] = []
@@ -69,66 +73,69 @@ def _format(db: Session, format_id: int, user: User) -> VendorFormat:
     if not fmt:
         raise HTTPException(404, "找不到模板")
     if not fmt.domain:
-        # Its sample belongs to one plant and nothing records which, so there
+        # Its samples belong to one plant and nothing records which, so there
         # is no saying where the 型號 should be created.
         raise HTTPException(400, "此模板未指定廠區，無法判斷型號屬於哪一廠。請先設定模板廠區。")
     return fmt
 
 
-def _sample_path(db: Session, fmt: VendorFormat) -> tuple[str, str]:
-    sample = (db.query(VendorFormatSample)
-              .filter(VendorFormatSample.vendor_format_id == fmt.id)
-              .order_by(VendorFormatSample.id.desc()).first())
-    if not sample:
-        raise HTTPException(400, "這個模板沒有保存樣本檔，請上傳一份 CP 檔。")
-    path = os.path.join(settings.UPLOAD_DIR, sample.stored_name)
-    if not os.path.exists(path):
-        raise HTTPException(400, "模板的樣本檔已不在伺服器上，請上傳一份 CP 檔。")
-    return path, sample.file_name
+def _vendor(db: Session, fmt: VendorFormat) -> Vendor | None:
+    return db.query(Vendor).filter(Vendor.id == fmt.vendor_id).first()
 
 
-def _token_path(token: str) -> str:
-    """The uploaded file a token names — only ever one this module wrote."""
-    name = os.path.basename(token or "")
-    if name != token or not name.startswith(_PREFIX):
-        raise HTTPException(400, "檔案代碼無效，請重新上傳。")
-    path = os.path.join(settings.UPLOAD_DIR, name)
-    if not os.path.exists(path):
-        raise HTTPException(400, "上傳的檔案已過期，請重新上傳。")
-    return path
+def _samples(db: Session, fmt: VendorFormat) -> list[tuple[VendorFormatSample, str]]:
+    """This template's samples whose file is still here, newest first."""
+    rows = (db.query(VendorFormatSample)
+            .filter(VendorFormatSample.vendor_format_id == fmt.id)
+            .order_by(VendorFormatSample.id.desc())
+            .limit(_SAMPLE_LIMIT).all())
+    # The wizard records a sample on every save, the same file included, so
+    # one file can appear several times; it is offered once.
+    out, seen = [], set()
+    for s in rows:
+        if s.stored_name in seen:
+            continue
+        seen.add(s.stored_name)
+        path = os.path.join(settings.UPLOAD_DIR, s.stored_name)
+        if os.path.exists(path):
+            out.append((s, path))
+    return out
 
 
-def _prune() -> None:
-    """Drop uploads a preview left behind and nobody confirmed."""
-    try:
-        cutoff = time.time() - _STALE_SECONDS
-        for name in os.listdir(settings.UPLOAD_DIR):
-            if name.startswith(_PREFIX):
-                p = os.path.join(settings.UPLOAD_DIR, name)
-                if os.path.getmtime(p) < cutoff:
-                    os.remove(p)
-    except OSError:
-        pass
+def _sample(db: Session, fmt: VendorFormat, sample_id: int | None):
+    available = _samples(db, fmt)
+    if not available:
+        raise HTTPException(400, "這個模板沒有可讀取的樣本檔。請先「打開模板」上傳一份 CP 檔。")
+    if sample_id is None:
+        return available[0]
+    for s, path in available:
+        if s.id == sample_id:
+            return s, path
+    # Not this template's, or its file is gone: either way not something to read.
+    raise HTTPException(404, "找不到這份樣本檔")
+
+
+def _parser(db: Session, fmt: VendorFormat) -> DynamicParser:
+    """Built the way upload builds it, so a file reads here exactly as a CP
+    upload through this template would."""
+    vendor = _vendor(db, fmt)
+    return DynamicParser.from_vendor_format(vendor.code if vendor else "", fmt)
 
 
 def _read(db: Session, fmt: VendorFormat, path: str):
-    """(product_code, specs) — the file read with the template, unchanged.
-
-    Built the way upload builds it, so the import reads a file exactly as a
-    CP upload through this template would."""
-    vendor = db.query(Vendor).filter(Vendor.id == fmt.vendor_id).first()
+    """(product_code, specs) — the file read with the template, unchanged."""
     try:
-        result = DynamicParser.from_vendor_format(vendor.code if vendor else "", fmt).parse(path)
+        result = _parser(db, fmt).parse(path)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(400, "這份檔案用模板「%s」讀取失敗：%s。格式可能不同，請到「打開模板」確認。"
+        raise HTTPException(400, "樣本檔用模板「%s」讀取失敗：%s"
                             % (fmt.format_name or fmt.id, str(e)[:200]))
     code = _clean_id(result.product_id)
     if not code:
-        raise HTTPException(400, "這份檔案讀不到型號（Product ID），無法決定規格要帶到哪個型號。"
+        raise HTTPException(400, "這份樣本檔讀不到型號（Product ID），無法決定規格要帶到哪個型號。"
                                  "請到「打開模板」確認型號來源的設定。")
     specs = [s for s in result.cp_specs if (s.param_name or "").strip()]
     if not specs:
-        raise HTTPException(400, "這份檔案用模板「%s」讀不到任何電性項目，格式可能不同，請到「打開模板」確認。"
+        raise HTTPException(400, "這份樣本檔用模板「%s」讀不到任何電性項目。"
                             % (fmt.format_name or fmt.id))
     return code, specs
 
@@ -170,50 +177,64 @@ def _product(db: Session, code: str, domain: str) -> Product | None:
             .filter(Product.product_code == code, Product.domain == domain).first())
 
 
-# ---------------------------------------------------------------------------
-
-@router.post("/preview")
-def preview(format_id: int = Form(...), file: UploadFile | None = File(None),
-            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """What importing would do. Writes no rule, and leaves the template alone."""
-    fmt = _format(db, format_id, user)
-    _prune()
-
-    token = None
-    if file is not None and file.filename:
-        if not is_supported(file.filename):
-            raise HTTPException(400, "不支援的檔案格式")
-        os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-        token = "%s%s_%s" % (_PREFIX, uuid.uuid4().hex[:12], _safe_token(file.filename))
-        path = os.path.join(settings.UPLOAD_DIR, token)
-        with open(path, "wb") as f:
-            f.write(file.file.read())
-        file_name = file.filename
-    else:
-        path, file_name = _sample_path(db, fmt)
-
-    try:
-        code, specs = _read(db, fmt, path)
-    except HTTPException:
-        if token:
-            os.remove(path)
-        raise
-
-    product = _product(db, code, fmt.domain)
-    rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
-             if product else [])
-    if product and product.vendor_id not in (None, fmt.vendor_id):
+def _check_vendor(db: Session, product: Product | None, fmt: VendorFormat, code: str):
+    if product is not None and product.vendor_id not in (None, fmt.vendor_id):
         other = db.query(Vendor).filter(Vendor.id == product.vendor_id).first()
-        if token:
-            os.remove(path)
         raise HTTPException(400, "此廠區已有型號 %s，隸屬廠商 %s，不是這個模板的廠商。"
                             % (code, other.code if other else "—"))
+
+
+# ---------------------------------------------------------------------------
+
+@router.get("/samples")
+def list_samples(format_id: int, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    """The files this template has read, each with the 型號 it would import to.
+
+    The 型號 is read from the file, and named the way 審核規則 shows it — the
+    name a person gave it, with the code — so nobody has to recognise "4845".
+    """
+    fmt = _format(db, format_id, user)
+    parser = _parser(db, fmt)
+    out = []
+    for s, path in _samples(db, fmt):
+        try:
+            code = _clean_id(parser.preview(path).get("productId"))
+        except Exception:  # noqa: BLE001
+            code = None
+        product = _product(db, code, fmt.domain) if code else None
+        out.append({
+            "sample_id": s.id,
+            "file_name": s.file_name,
+            "uploaded_at": s.uploaded_at.isoformat() if s.uploaded_at else None,
+            "product_code": code,
+            "display_name": product.display_name if product else None,
+            "product_exists": product is not None,
+        })
+    return out
+
+
+@router.post("/preview")
+def preview(req: PreviewRequest, db: Session = Depends(get_db),
+            user: User = Depends(get_current_user)):
+    """What importing would do. Writes no rule, and leaves the template alone."""
+    fmt = _format(db, req.format_id, user)
+    sample, path = _sample(db, fmt, req.sample_id)
+    code, specs = _read(db, fmt, path)
+
+    product = _product(db, code, fmt.domain)
+    _check_vendor(db, product, fmt, code)
+    rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
+             if product else [])
+    vendor = _vendor(db, fmt)
 
     return {
         "format_id": fmt.id,
         "format_name": fmt.format_name,
-        "file_token": token,
-        "file_name": file_name,
+        "sample_id": sample.id,
+        "file_name": sample.file_name,
+        "vendor_code": vendor.code if vendor else None,
+        "product_id": product.id if product else None,
         "product_code": code,
         "display_name": product.display_name if product else None,
         "domain": fmt.domain,
@@ -228,16 +249,12 @@ def confirm(req: ConfirmRequest, db: Session = Depends(get_db),
     """Create and update what the person ticked — re-read from the file, so
     nothing the client sends but the choices is trusted."""
     fmt = _format(db, req.format_id, user)
-    if req.file_token:
-        path, file_name = _token_path(req.file_token), req.file_token[len(_PREFIX) + 13:]
-    else:
-        path, file_name = _sample_path(db, fmt)
+    sample, path = _sample(db, fmt, req.sample_id)
     code, specs = _read(db, fmt, path)
     domain = fmt.domain
 
     product = _product(db, code, domain)
-    if product is not None and product.vendor_id not in (None, fmt.vendor_id):
-        raise HTTPException(400, "此廠區已有型號 %s，不是這個模板的廠商。" % code)
+    _check_vendor(db, product, fmt, code)
     rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
              if product else [])
     rows = {r["param_name"]: r for r in _classify(specs, rules)}
@@ -249,7 +266,7 @@ def confirm(req: ConfirmRequest, db: Session = Depends(get_db),
     if not to_create and not to_update:
         raise HTTPException(400, "沒有勾選任何要新增或更新的項目。")
 
-    vendor = db.query(Vendor).filter(Vendor.id == fmt.vendor_id).first()
+    vendor = _vendor(db, fmt)
     if product is None:
         product = Product(product_code=code, vendor_id=fmt.vendor_id, domain=domain)
         db.add(product)
@@ -278,25 +295,23 @@ def confirm(req: ConfirmRequest, db: Session = Depends(get_db),
         changes.append({"product": code, "param": r["param_name"], "action": "update",
                         "changes": diff})
 
+    shown = "%s（%s）" % (product.display_name, code) if product.display_name else code
     summary = "%s 由模板「%s」匯入規格：新增 %d 條、更新 %d 條" % (
-        code, fmt.format_name or fmt.id, len(to_create), len(to_update))
+        shown, fmt.format_name or fmt.id, len(to_create), len(to_update))
     version = _file_revision(db, user, domain, "template", before,
                              before + len(to_create), summary, changes)
     rev = (db.query(RuleRevision)
            .filter(RuleRevision.domain == domain, RuleRevision.version == version).first())
     if rev is not None:
-        rev.file_name = file_name
+        rev.file_name = sample.file_name
     audit.record(db, user, "template_import_rules", audit.PRODUCT, product.id,
                  summary=summary, domain=domain,
-                 detail={"formatId": fmt.id, "fileName": file_name, "ruleVersion": version,
-                         "created": len(to_create), "updated": len(to_update)})
+                 detail={"formatId": fmt.id, "sampleId": sample.id, "fileName": sample.file_name,
+                         "ruleVersion": version, "created": len(to_create),
+                         "updated": len(to_update)})
     db.commit()
 
-    if req.file_token:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-
     return {"product_code": code, "product_id": product.id,
+            "display_name": product.display_name,
+            "vendor_code": vendor.code if vendor else None, "domain": domain,
             "created": len(to_create), "updated": len(to_update), "version": version}

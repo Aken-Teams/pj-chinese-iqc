@@ -211,7 +211,12 @@ export async function saveTemplate(payload: {
   format_id?: number | null
   site?: string
   note?: string | null
-}): Promise<{ id: number; action: string; changes: RevisionChange[] }> {
+}): Promise<{
+  id: number; action: string; changes: RevisionChange[]
+  /** The sample this save recorded, and whether it is a different file from
+   *  the one the template held — only then is importing its specs offered. */
+  sample_id: number | null; new_sample: boolean
+}> {
   return apiFetch('/format-wizard/save', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -270,4 +275,40 @@ export async function downloadSample(
   if (blob.size === 0) return { ok: false, error: 'Empty response' }
   downloadBlob(blob, fileName)
   return { ok: true }
+}
+
+/** An existing template that reads this file exactly as the new one would. */
+export interface SameFormatMatch {
+  format_id: number
+  format_name: string
+  wafers: number
+  params: number
+  /** The 型號 its newest file is for — what it reads today. */
+  current_product: string | null
+}
+
+/** Before a new template is saved: does this vendor already have one for this
+ *  format, at this site? Each existing template actually reads the file. */
+export async function checkSameFormat(payload: {
+  vendor_id: number
+  file_token: string
+  template: Partial<VendorFormat>
+  site?: string
+}): Promise<{ file_product: string | null; matches: SameFormatMatch[] }> {
+  return apiFetch('/format-wizard/same-format', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+/** Keep an existing template and file this file under it, layout untouched. */
+export async function attachSample(payload: {
+  format_id: number
+  file_token: string
+  file_name?: string | null
+}): Promise<{ format_id: number; format_name: string; sample_id: number }> {
+  return apiFetch('/format-wizard/attach-sample', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }

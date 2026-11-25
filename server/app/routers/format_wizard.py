@@ -18,6 +18,7 @@ import time
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
@@ -43,6 +44,7 @@ from app.schemas.format_wizard import (
     SampleOut,
     SaveTemplateRequest,
     SpecPreview,
+    TemplateDraft,
 )
 from app.services.parser import ai_layout
 from app.services.parser.ai_layout import detect_layout_full
@@ -65,6 +67,20 @@ def _safe_token(name: str) -> str:
     base = os.path.basename((name or "").replace("\\", "/")).strip()
     base = re.sub(r'[<>:"|?*\x00-\x1f]', "_", base).lstrip(".")
     return (base or "sample")[:180]
+
+
+def _draft_parser(vendor_code: str, draft: dict) -> DynamicParser:
+    """A parser for a template still being edited in the wizard."""
+    kwargs = dict(draft)
+    kwargs.pop("format_name", None)
+    # The parser needs limit rows; a template without them still parses, it just
+    # yields no spec limits.
+    kwargs["lower_limit_row"] = draft.get("lower_limit_row") or 1
+    kwargs["upper_limit_row"] = draft.get("upper_limit_row") or 1
+    kwargs["bin_col"] = draft.get("bin_col") or 1
+    for k in ("pass_rule", "pass_col", "pass_value"):
+        kwargs[k] = draft.get(k)
+    return DynamicParser(vendor_code=vendor_code, **kwargs)
 
 
 def _resolve(token: str) -> str:
@@ -315,20 +331,8 @@ def dry_run(req: DryRunRequest, user: User = Depends(get_current_user)):
     if source == "column" and not draft.get("wafer_id_col"):
         return DryRunResponse(ok=False, error="片號來源為「欄位」時必須指定 WAFER ID 欄")
 
-    kwargs = dict(draft)
-    kwargs.pop("format_name", None)
-    # The parser needs limit rows; a template without them still parses, it just
-    # yields no spec limits.
-    kwargs.setdefault("lower_limit_row", draft.get("lower_limit_row") or 1)
-    kwargs.setdefault("upper_limit_row", draft.get("upper_limit_row") or 1)
-    kwargs["lower_limit_row"] = draft.get("lower_limit_row") or 1
-    kwargs["upper_limit_row"] = draft.get("upper_limit_row") or 1
-    kwargs["bin_col"] = draft.get("bin_col") or 1
-    for k in ("pass_rule", "pass_col", "pass_value"):
-        kwargs[k] = draft.get(k)
-
     try:
-        parser = DynamicParser(vendor_code=req.vendor_code, **kwargs)
+        parser = _draft_parser(req.vendor_code, draft)
         result = parser.parse(path)
     except Exception as exc:  # noqa: BLE001 — surfaced in the form
         return DryRunResponse(ok=False, error="解析失敗：%s" % exc)
@@ -516,7 +520,14 @@ def save_template(req: SaveTemplateRequest,
             setattr(fmt, key, value)
     db.flush()
 
-    # The sample is recorded first so the revision can point at it.
+    # The sample is recorded first so the revision can point at it. Whether it
+    # is a different file from the one the template last held decides whether
+    # the screen offers to import its specs: re-saving after fixing a column
+    # is not a new file and should not ask.
+    previous_sample = (db.query(VendorFormatSample)
+                       .filter(VendorFormatSample.vendor_format_id == fmt.id)
+                       .order_by(VendorFormatSample.id.desc()).first()
+                       if action == "update" else None)
     sample = None
     if req.file_token:
         sample = VendorFormatSample(
@@ -540,7 +551,131 @@ def save_template(req: SaveTemplateRequest,
         db.rollback()
         raise HTTPException(400, "儲存失敗：%s" % str(exc)[:200])
     db.refresh(fmt)
-    return {"id": fmt.id, "action": action, "changes": _diff(previous, after)}
+    new_sample = sample is not None and (
+        previous_sample is None or previous_sample.stored_name != sample.stored_name)
+    return {"id": fmt.id, "action": action, "changes": _diff(previous, after),
+            "sample_id": sample.id if sample else None, "new_sample": new_sample}
+
+
+class SameFormatRequest(BaseModel):
+    vendor_id: int
+    file_token: str
+    template: TemplateDraft
+    site: str = ""
+
+
+class AttachSampleRequest(BaseModel):
+    format_id: int
+    file_token: str
+    file_name: str | None = None
+
+
+def _reads_the_same(pv: dict, expected: list[str]) -> bool:
+    """Whether a template's reading of a file is the reading the new template
+    would give: wafers found, no stray non-die rows, and exactly the same
+    electrical items. A template that "reads" a near-miss format gets the
+    items wrong or picks up junk rows, so this is not satisfied by it."""
+    names = pv.get("paramNames") or []
+    return (bool(names) and (pv.get("wafersDetected") or 0) > 0
+            and not (pv.get("junkRows") or 0)
+            and sorted(names) == sorted(expected))
+
+
+@router.post("/same-format")
+def same_format(req: SameFormatRequest, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Existing templates of this vendor, at this site, that already read this
+    file exactly as the one being created would.
+
+    徐州 built one template per Product ID — WAF500062 for 4746's file,
+    WAF500122 for 4845's — though both read either file identically. Asked
+    before a new template is saved, so the person can choose to keep one.
+
+    A real reading, not a resemblance score: each template parses the file,
+    and the answer is the same every time and can be stated ("讀到 24 片、
+    19 個電性").
+    """
+    path = _resolve(req.file_token)
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    if vendor is None:
+        raise HTTPException(404, "找不到廠商")
+
+    try:
+        expected = _draft_parser(vendor.code, req.template.model_dump()).preview(path)
+    except Exception:  # noqa: BLE001
+        return {"file_product": None, "matches": []}
+    names = expected.get("paramNames") or []
+    if not names:
+        return {"file_product": None, "matches": []}
+
+    target = (req.site or None) or user.domain if can_see_all_domains(user) else user.domain
+    q = scope_formats_by_domain(
+        db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor.id), user)
+    q = q.filter(VendorFormat.domain == target) if target else q.filter(VendorFormat.domain.is_(None))
+
+    matches = []
+    for fmt in q.order_by(VendorFormat.id).all():
+        try:
+            pv = DynamicParser.from_vendor_format(vendor.code, fmt).preview(path)
+        except Exception:  # noqa: BLE001
+            continue
+        if not _reads_the_same(pv, names):
+            continue
+        # The 型號 its newest sample is for, so the question can say what the
+        # template is reading today ("目前讀的是 4746").
+        current = None
+        newest = (db.query(VendorFormatSample)
+                  .filter(VendorFormatSample.vendor_format_id == fmt.id)
+                  .order_by(VendorFormatSample.id.desc()).first())
+        if newest is not None:
+            npath = os.path.join(settings.UPLOAD_DIR, newest.stored_name)
+            if os.path.exists(npath):
+                try:
+                    current = _id_or_none(DynamicParser.from_vendor_format(
+                        vendor.code, fmt).preview(npath).get("productId"))
+                except Exception:  # noqa: BLE001
+                    current = None
+        matches.append({
+            "format_id": fmt.id,
+            "format_name": fmt.format_name,
+            "wafers": pv.get("wafersDetected"),
+            "params": len(pv.get("paramNames") or []),
+            "current_product": current,
+        })
+    return {"file_product": _id_or_none(expected.get("productId")), "matches": matches}
+
+
+def _id_or_none(value):
+    from app.routers.upload import _clean_id
+    return _clean_id(value)
+
+
+@router.post("/attach-sample")
+def attach_sample(req: AttachSampleRequest, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """Keep an existing template and file this file under it, leaving its
+    layout exactly as it is.
+
+    The choice offered when a new file turns out to be a format the vendor
+    already has a template for. Recorded as a revision so the template's
+    history shows when each file joined it.
+    """
+    fmt = _visible_format(db, req.format_id, user)
+    _resolve(req.file_token)
+    sample = VendorFormatSample(
+        vendor_format_id=fmt.id,
+        file_name=req.file_name or req.file_token,
+        stored_name=_safe_token(req.file_token),
+        sheet_selector=fmt.sheet_selector,
+        uploaded_by=user.id)
+    db.add(sample)
+    db.flush()
+    db.add(VendorFormatRevision(
+        vendor_format_id=fmt.id, snapshot=_snapshot(fmt), action="update",
+        changed_by=user.id, note="加入樣本：%s" % sample.file_name,
+        sample_id=sample.id))
+    db.commit()
+    return {"format_id": fmt.id, "format_name": fmt.format_name, "sample_id": sample.id}
 
 
 def _visible_format(db: Session, format_id: int, user: User) -> VendorFormat:

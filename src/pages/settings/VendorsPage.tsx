@@ -243,6 +243,7 @@ function FormatRow({
   onDeleted,
   onCopied,
   onReload,
+  onAskImport,
 }: {
   fmt: VendorFormat | null
   vendorId: number
@@ -254,6 +255,8 @@ function FormatRow({
   /** The wizard writes the template itself, under a name this component has
    *  never seen. Refetching is the only way to show what it actually saved. */
   onReload?: () => void | Promise<void>
+  /** After the wizard saves a new file: offer to import its specs. */
+  onAskImport?: (formatId: number, formatName: string, sampleId: number) => void
 }) {
   const { t } = useTranslation('settings')
   const { t: tc } = useTranslation('common')
@@ -510,7 +513,6 @@ function FormatRow({
           <TemplateImportModal
             formatId={fmt.id}
             formatName={fmt.format_name || vendorCode}
-            sampleName={fmt.sampleToken ? (fmt.sampleName ?? null) : null}
             onClose={() => setImportOpen(false)}
           />
         )}
@@ -531,7 +533,11 @@ function FormatRow({
             // The wizard saves its own template; `draft` here is whatever the
             // form had before it opened. Passing that back left the row showing
             // the old name — usually none at all — until the page was reloaded.
-            onSaved={() => { setWizardOpen(false); void onReload?.() }}
+            onSaved={(id, info) => {
+            setWizardOpen(false)
+            void onReload?.()
+            if (info?.newSample && info.sampleId) onAskImport?.(id, info.formatName, info.sampleId)
+          }}
           />
         )}
       </div>
@@ -603,7 +609,14 @@ function FormatRow({
             setDraft((d) => ({ ...d, ...tpl }) as FormatDraft)
             setWizardOpen(false)
           }}
-          onSaved={() => { setWizardOpen(false); void onReload?.() }}
+          onSaved={(id, info) => {
+            setWizardOpen(false)
+            void onReload?.()
+            if (info?.newSample && info.sampleId) onAskImport?.(id, info.formatName, info.sampleId)
+            // A new template saved through the wizard, or the file filed
+            // under an existing one: either way this empty row is done.
+            if (!fmt) onDeleted?.()
+          }}
         />
       )}
 
@@ -776,6 +789,10 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
   const [formats, setFormats] = useState<VendorFormat[]>([])
   const [loaded, setLoaded] = useState(false)
   const [addingNew, setAddingNew] = useState(false)
+  // Asked once a template has just been saved with a new file.
+  const [askImport, setAskImport] = useState<{ formatId: number; formatName: string; sampleId: number } | null>(null)
+  const offerImport = (formatId: number, formatName: string, sampleId: number) =>
+    setAskImport({ formatId, formatName, sampleId })
   // The badges now list the sites whose templates this viewer can actually
   // use — the vendor's contents — rather than whoever created it.
   //
@@ -1005,6 +1022,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
                 onDeleted={() => setFormats((prev) => prev.filter((f) => f.id !== fmt.id))}
                 onCopied={reloadFormats}
                 onReload={reloadFormats}
+                onAskImport={offerImport}
               />
             ))}
 
@@ -1019,10 +1037,21 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
                 }}
                 onDeleted={() => setAddingNew(false)}
                 onReload={reloadFormats}
+                onAskImport={offerImport}
               />
             )}
           </div>
         </div>
+      )}
+
+      {askImport && (
+        <TemplateImportModal
+          formatId={askImport.formatId}
+          formatName={askImport.formatName}
+          initialSampleId={askImport.sampleId}
+          justSaved
+          onClose={() => setAskImport(null)}
+        />
       )}
     </div>
   )
