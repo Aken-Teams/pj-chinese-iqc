@@ -299,7 +299,8 @@
     "renameProduct": "修改顯示名稱",
     "renamePlaceholder": "輸入顯示名稱，留空則顯示型號代碼",
     "renameKeyHint": "型號代碼：CP 檔上傳和規則比對都用這個，不會因改名而改變",
-    "blankProductCode": "（型號空白）"
+    "blankProductCode": "（型號空白）",
+    "revisionAction_template": "模板匯入"
   },
   "specs": {
     "title": "封裝測規管理",
@@ -621,5 +622,37 @@
       "s3_h": "廠區",
       "s3_b": "模板可以 **指定廠區**，也可以設為 **共用**\n共用模板所有廠區都讀得到；指定廠區的只有該廠區讀得到\n— 型號一定分廠區，沒有共用這個選項"
     }
+  },
+  "tplImport": {
+    "button": "匯入規格",
+    "buttonTip": "用這份模板讀取 CP 檔裡的規格，帶入審核規則",
+    "needSite": "此模板未指定廠區，無法判斷型號屬於哪一廠。請先設定模板廠區。",
+    "title": "匯入規格：{{name}}",
+    "desc": "用這份模板讀取 CP 檔裡的規格上下限，帶入該型號的審核規則；模板本身不會被改動",
+    "pickSource": "要從哪一份 CP 檔讀取規格？",
+    "useSample": "使用模板的樣本檔",
+    "upload": "上傳一份 CP 檔",
+    "sourceHint": "型號會用 CP 檔裡的 Product ID。要匯入其他型號的規格，上傳那個型號的 CP 檔即可，不需要另外建模板。",
+    "product": "型號",
+    "productNew": "將一併建立此型號",
+    "fromFile": "來源：{{file}}",
+    "onlyQ1": "只帶入 CP 上下限；TMTT 與特規不會被改動。",
+    "colParam": "電性參數",
+    "colLower": "CP 下限",
+    "colUpper": "CP 上限",
+    "colCurrent": "目前規則（CP）",
+    "colStatus": "狀態",
+    "status_new": "新增",
+    "status_changed": "數值不同",
+    "status_same": "相同",
+    "status_equivalent": "已由「{{name}}」涵蓋",
+    "equivalentTip": "這個型號已有一條規則對應同一項量測，只是名稱寫法不同。再建一條會讓原本那條失效，所以略過。",
+    "summary": "將新增 {{create}} 條、更新 {{update}} 條規則（數值不同的項目預設不勾，可能是手動修正過的數字）",
+    "back": "重新選擇檔案",
+    "confirm": "確認匯入",
+    "done": "已為 {{product}} 新增 {{create}} 條、更新 {{update}} 條規則（規則版本 v{{version}}）。",
+    "doneNext": "TMTT 與特規請到「審核規則」補上。已經審核過的批次，要在 CP 審核按「重新審核」才會套用新規則。",
+    "close": "關閉",
+    "goRules": "前往審核規則"
   }
 }

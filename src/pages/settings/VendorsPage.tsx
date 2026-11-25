@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
@@ -24,6 +24,7 @@ import OverflowMenu from '@/components/ui/OverflowMenu'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
+import TemplateImportModal from '@/components/settings/TemplateImportModal'
 import { downloadSample } from '@/services/formatWizard'
 
 const DEFAULT_FORMAT: Omit<VendorFormat, 'id'> = {
@@ -267,6 +268,7 @@ function FormatRow({
   const [saving, setSaving] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
 
@@ -447,6 +449,20 @@ function FormatRow({
                            hover:opacity-90 cursor-pointer">
           <Wand2 size={13} /> {t('wizard.openSaved')}
         </button>
+        {/* Beside 打開模板, not in the overflow menu: the gap this closes is
+            not knowing the step exists. 徐州 finished a template here and then
+            did not know how to get its limits into 審核規則. A template with
+            no 廠區 cannot say which plant the 型號 belongs to. */}
+        {fmt && (
+          <button onClick={() => setImportOpen(true)}
+                  disabled={!fmt.domain}
+                  title={fmt.domain ? t('tplImport.buttonTip') : t('tplImport.needSite')}
+                  className="flex items-center gap-1.5 border border-accent/60 px-2.5 py-1 text-xs
+                             text-accent hover:bg-accent/5 cursor-pointer
+                             disabled:cursor-not-allowed disabled:border-border-light disabled:text-text-muted">
+            <ListPlus size={13} /> {t('tplImport.button')}
+          </button>
+        )}
         {fmt && (
           <CopyToSiteButton
             currentDomain={fmt.domain}
@@ -488,6 +504,15 @@ function FormatRow({
             <AlertTriangle size={11} className="shrink-0" />
             {t('wizard.downloadFailed')}: {downloadError}
           </span>
+        )}
+
+        {importOpen && fmt && (
+          <TemplateImportModal
+            formatId={fmt.id}
+            formatName={fmt.format_name || vendorCode}
+            sampleName={fmt.sampleToken ? (fmt.sampleName ?? null) : null}
+            onClose={() => setImportOpen(false)}
+          />
         )}
 
         {wizardOpen && (

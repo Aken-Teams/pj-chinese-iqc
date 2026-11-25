@@ -299,7 +299,8 @@
     "renameProduct": "Rename",
     "renamePlaceholder": "Display name; leave empty to show the code",
     "renameKeyHint": "Product code: CP uploads and rules match on this, and renaming does not change it",
-    "blankProductCode": "(blank product code)"
+    "blankProductCode": "(blank product code)",
+    "revisionAction_template": "Template"
   },
   "specs": {
     "title": "Packaging Specs",
@@ -621,5 +622,37 @@
       "s3_h": "Sites",
       "s3_b": "A template can be **assigned to a site** or left **shared**\nA shared template is readable everywhere; an assigned one only at that site\n— Products always belong to a site; there is no shared option"
     }
+  },
+  "tplImport": {
+    "button": "Import specs",
+    "buttonTip": "Read a CP file's spec limits with this template into review rules",
+    "needSite": "This template has no site, so there is no telling which plant the product belongs to. Set its site first.",
+    "title": "Import specs: {{name}}",
+    "desc": "Reads a CP file's own limits with this template into that product's review rules. The template itself is not changed.",
+    "pickSource": "Which CP file should the limits come from?",
+    "useSample": "The template's sample",
+    "upload": "Upload a CP file",
+    "sourceHint": "The product is the file's Product ID. For another product, upload that product's CP file; no new template is needed.",
+    "product": "Product",
+    "productNew": "will be created",
+    "fromFile": "From {{file}}",
+    "onlyQ1": "Only CP limits are brought in; TMTT and special limits are not touched.",
+    "colParam": "Parameter",
+    "colLower": "CP lower",
+    "colUpper": "CP upper",
+    "colCurrent": "Current rule (CP)",
+    "colStatus": "Status",
+    "status_new": "New",
+    "status_changed": "Differs",
+    "status_same": "Same",
+    "status_equivalent": "Covered by \"{{name}}\"",
+    "equivalentTip": "A rule for the same measurement already exists under another spelling. Adding this one would take the measurement away from it, so it is skipped.",
+    "summary": "Will add {{create}} and update {{update}} rules (differing values start unticked: they may be hand corrections)",
+    "back": "Choose another file",
+    "confirm": "Import",
+    "done": "Added {{create}} and updated {{update}} rules for {{product}} (ruleset v{{version}}).",
+    "doneNext": "Fill in TMTT and special limits on the review rules page. Lots already reviewed apply new rules only after 重新審核.",
+    "close": "Close",
+    "goRules": "Go to review rules"
   }
 }

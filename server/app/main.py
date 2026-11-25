@@ -21,6 +21,7 @@ from app.routers import (
     rules,
     admin,
     format_wizard,
+    template_import,
 )
 
 
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(audit_router.router)
     app.include_router(format_wizard.router)
+    app.include_router(template_import.router)
 
     @app.get("/api/health")
     def health():

@@ -311,6 +311,56 @@ export interface RuleRevisionDetail extends Omit<RuleRevision, 'changedBy' | 'ch
   changes: RevisionChange[]
 }
 
+/** One electrical test in a CP file, and what importing it would do. */
+export interface TemplateImportRow {
+  param_name: string
+  lower: number | null
+  upper: number | null
+  unit: string | null
+  /** The rule's current Q1, for `same` and `changed`. */
+  current_lower: number | null
+  current_upper: number | null
+  status: 'new' | 'same' | 'changed' | 'equivalent'
+  /** For `equivalent`: the rule already answering for this measurement. */
+  existing: string | null
+}
+
+export interface TemplateImportPreview {
+  format_id: number
+  format_name: string | null
+  /** Set when a file was uploaded; null when the template's sample was read. */
+  file_token: string | null
+  file_name: string
+  product_code: string
+  display_name: string | null
+  domain: string | null
+  product_exists: boolean
+  rows: TemplateImportRow[]
+}
+
+/** Read a CP file through a template and say what importing would do. The
+ *  template's own sample when no file is given. Writes nothing. */
+export async function previewTemplateImport(
+  formatId: number, file?: File,
+): Promise<TemplateImportPreview> {
+  const form = new FormData()
+  form.append('format_id', String(formatId))
+  if (file) form.append('file', file)
+  return apiFetch('/rules/template-import/preview', { method: 'POST', body: form })
+}
+
+export async function confirmTemplateImport(req: {
+  format_id: number
+  file_token: string | null
+  create: string[]
+  update: string[]
+}): Promise<{ product_code: string; product_id: number; created: number; updated: number; version: number }> {
+  return apiFetch('/rules/template-import/confirm', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
 export async function getRuleRevisionDetail(id: number): Promise<RuleRevisionDetail> {
   return apiFetch(`/rules/revisions/${id}`)
 }
