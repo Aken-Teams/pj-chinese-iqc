@@ -11,7 +11,7 @@
     "allProducts": "All products",
     "pickParam": "Pick a parameter",
     "lot": "Lot",
-    "allLots": "All lots"
+    "addLot": "Add a lot"
   },
   "pick": {
     "title": "Lots compared",
@@ -87,5 +87,10 @@
     "running": "Analysing…",
     "failed": "Analysis failed: {{error}}",
     "disclaimer": "AI output is advisory — the data and a person's judgement decide."
+  },
+  "pool": {
+    "one": "These filters leave one lot. Comparing across lots needs at least two.",
+    "none": "These filters leave no lots.",
+    "clear": "Clear filters"
   }
 }

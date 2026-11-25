@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import InfoHint from '@/components/ui/InfoHint'
 import SearchSelect from '@/components/ui/SearchSelect'
@@ -38,7 +38,6 @@ export default function CrossLotPage() {
 
   const [vendor, setVendor] = useState('')
   const [product, setProduct] = useState('')
-  const [lotFilter, setLotFilter] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
 
@@ -84,20 +83,26 @@ export default function CrossLotPage() {
       .map((l) => l.product))].sort(),
     [all, vendor],
   )
-  const lotNumbers = useMemo(
-    () => [...new Set(all
-      .filter((l) => (!vendor || l.vendor === vendor) && (!product || l.product === product))
-      .map((l) => l.lot))].sort(),
-    [all, vendor, product],
-  )
-
-  const options: MultiSelectItem[] = useMemo(
+  // The lots the filters leave. Both the comparison list and the 批號 shortcut
+  // read from this one set, so the shortcut can only ever offer a lot that is
+  // actually pickable — offering one the date range excludes would make the
+  // field look broken when choosing it did nothing.
+  const pool = useMemo(
     () => all
       .filter((l) => !vendor || l.vendor === vendor)
       .filter((l) => !product || l.product === product)
-      .filter((l) => !lotFilter || l.lot === lotFilter)
       .filter((l) => !fromDate || (l.date ?? '') >= fromDate)
-      .filter((l) => !toDate || (l.date ?? '') <= `${toDate}T23:59:59`)
+      .filter((l) => !toDate || (l.date ?? '') <= `${toDate}T23:59:59`),
+    [all, vendor, product, fromDate, toDate],
+  )
+
+  const lotNumbers = useMemo(
+    () => [...new Set(pool.map((l) => l.lot))].sort(),
+    [pool],
+  )
+
+  const options: MultiSelectItem[] = useMemo(
+    () => pool
       // Same shape as the lot picker on the review and compare screens —
       // vendor / product / lot and a verdict. The date and wafer count are on
       // the charts already, and repeating them here made the list hard to scan.
@@ -108,7 +113,7 @@ export default function CrossLotPage() {
         badgeClass: VERDICT_STYLE[l.judgement ?? ''] ?? '',
         keywords: (l.date ?? '').slice(0, 10),
       })),
-    [all, vendor, product, lotFilter, fromDate, toDate],
+    [pool],
   )
 
   // The filters define the pool and the selection lives inside it, so a lot
@@ -122,6 +127,21 @@ export default function CrossLotPage() {
     const visible = new Set(options.map((o) => Number(o.value)))
     return chosen.filter((id) => visible.has(id))
   }, [options, chosen])
+
+  /** Tick every candidate carrying this lot number, then leave the field
+   *  empty so it reads as an action rather than a filter still in force. */
+  function addLot(lot: string) {
+    if (!lot) return
+    const ids = pool.filter((l) => l.lot === lot).map((l) => l.lotId)
+    if (ids.length) setChosen((prev) => [...new Set([...prev, ...ids])])
+  }
+
+  function clearFilters() {
+    setVendor('')
+    setProduct('')
+    setFromDate('')
+    setToDate('')
+  }
 
   useEffect(() => {
     // Clearing the last tick leaves the previous response in state; `shown`
@@ -145,6 +165,13 @@ export default function CrossLotPage() {
 
   // Nothing ticked means nothing to show, whatever the last response held.
   const shown = active.length ? data : null
+
+  // A pool of one cannot be compared with anything, and the page said nothing
+  // about it: 徐州 reported "cannot pick other lots" from exactly that screen.
+  // Only worth saying once lots exist at all — an empty database is a
+  // different problem, and the charts below already read as empty.
+  const hasFilters = !!vendor || !!product || !!fromDate || !!toDate
+  const poolWarning = all.length > 0 && options.length < 2
   const uploadTimeOnly = (shown?.trend ?? []).filter((p) => !p.dateIsTestDate).length
   const mixedProducts = (shown?.products ?? []).length > 1
 
@@ -170,17 +197,25 @@ export default function CrossLotPage() {
       <div className="sticky top-0 z-30 -ml-11 -mr-9 flex flex-wrap items-end gap-3 border-b border-border-light bg-bg-card py-3 pl-11 pr-9 shadow-sm">
         <Field label={t('filter.vendor')}>
           <SearchSelect items={vendors} value={vendor}
-                        onChange={(v) => { setVendor(v); setProduct(''); setLotFilter('') }}
+                        onChange={(v) => { setVendor(v); setProduct('') }}
                         placeholder={t('filter.allVendors')} className="w-[118px]" />
         </Field>
         <Field label={t('filter.product')}>
           <SearchSelect items={products} value={product}
-                        onChange={(v) => { setProduct(v); setLotFilter('') }}
+                        onChange={setProduct}
                         placeholder={t('filter.allProducts')} className="w-[150px]" />
         </Field>
+        {/* Picks a lot INTO the comparison; it does not narrow the pool.
+            As a filter it was a trap: 批號 means "the lot I am looking at" on
+            every other screen, so people set it here too — and an exact match
+            left the comparison list holding the one lot they had just named,
+            which is the one thing this page cannot do anything with. The
+            manual walked them into it as well, listing 批號 in the filter step.
+            Ticking instead serves what they were reaching for: start from the
+            lot in question, then add its neighbours. */}
         <Field label={t('filter.lot')}>
-          <SearchSelect items={lotNumbers} value={lotFilter} onChange={setLotFilter}
-                        placeholder={t('filter.allLots')} className="w-[150px]" />
+          <SearchSelect items={lotNumbers} value="" onChange={addLot}
+                        placeholder={t('filter.addLot')} className="w-[150px]" />
         </Field>
         <Field label={t('pick.title')}>
           <MultiSelect
@@ -214,6 +249,21 @@ export default function CrossLotPage() {
 
       {error && (
         <div className="bg-badge-fail px-4 py-2.5 text-sm font-medium text-error">{error}</div>
+      )}
+
+      {poolWarning && (
+        <div className="flex items-center gap-3 bg-badge-warn px-4 py-2.5 text-sm text-warning">
+          <AlertTriangle size={15} className="flex-shrink-0" />
+          <span>
+            {options.length === 1 ? t('pool.one') : t('pool.none')}
+          </span>
+          {hasFilters && (
+            <button onClick={clearFilters}
+                    className="ml-auto flex-shrink-0 font-medium underline underline-offset-2 hover:no-underline">
+              {t('pool.clear')}
+            </button>
+          )}
+        </div>
       )}
 
       {/* The two charts the requirements name, each across the full width. Side
