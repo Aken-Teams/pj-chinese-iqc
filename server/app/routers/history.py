@@ -73,8 +73,17 @@ def lot_filter_options(
     if None in present:
         judgements.append("NONE")
 
+    # The name each product is shown by, where someone has given one. The list
+    # itself stays codes — the filter value is what matches the lots.
+    labels = {
+        code: name for code, name in by_vendor
+        .with_entities(Product.product_code, Product.display_name)
+        .filter(Product.display_name.isnot(None)).distinct().all()
+        if name
+    }
+
     return {"vendors": vendors, "products": products, "lots": lots,
-            "judgements": judgements}
+            "judgements": judgements, "productLabels": labels}
 
 
 @router.get("/lots", response_model=HistoryResponse)

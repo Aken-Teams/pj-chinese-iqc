@@ -44,6 +44,7 @@ export default function LotFilterBar(
   const { t } = useTranslation('history')
   const [vendors, setVendors] = useState<string[]>([])
   const [products, setProducts] = useState<string[]>([])
+  const [productLabels, setProductLabels] = useState<Record<string, string>>({})
   const [lots, setLots] = useState<string[]>([])
   const [judgements, setJudgements] = useState<string[]>([])
 
@@ -54,6 +55,7 @@ export default function LotFilterBar(
         if (stale) return
         setVendors(res.vendors.map((v) => v.code))
         setProducts(res.products)
+        setProductLabels(res.productLabels ?? {})
         setLots(res.lots)
         setJudgements(res.judgements ?? [])
       })
@@ -93,6 +95,7 @@ export default function LotFilterBar(
       <FilterField label={t('filter.product')}>
         <SearchSelect
           items={products}
+          labels={productLabels}
           value={value.product}
           onChange={(product) => change({ ...value, product, lot: '' })}
           placeholder={t('filter.allProducts')}

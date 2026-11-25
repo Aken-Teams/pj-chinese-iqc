@@ -28,6 +28,12 @@ interface SearchSelectProps {
   customLabel?: (query: string) => string
   /** Placeholder for the type-ahead box inside the dropdown. */
   searchPlaceholder?: string
+  /**
+   * A name to show for an item, keyed by the item itself. The item stays the
+   * value — a 型號's code, which is what lots and uploads match on — and the
+   * name is what a person recognises. Both are searchable.
+   */
+  labels?: Record<string, string>
 }
 
 export default function SearchSelect({
@@ -42,15 +48,33 @@ export default function SearchSelect({
   allowCustom = false,
   customLabel = (q) => `使用「${q}」`,
   searchPlaceholder = '搜尋參數...',
+  labels = {},
 }: SearchSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const filtered = query
-    ? items.filter(item => item.toLowerCase().includes(query.toLowerCase()))
+  const q = query.trim().toLowerCase()
+  const filtered = q
+    ? items.filter(item => item.toLowerCase().includes(q)
+        || (labels[item] ?? '').toLowerCase().includes(q))
     : items
+  // Typing an existing item's name is choosing that item, not inventing a new
+  // one — offering "create" there is how a name would become a second code.
+  const isKnown = !!q && items.some(item => item.toLowerCase() === q
+    || (labels[item] ?? '').toLowerCase() === q)
+
+  const show = (item: string) => {
+    const name = labels[item]
+    if (!name) return <>{item}</>
+    return (
+      <>
+        {name}
+        <span className="ml-1.5 text-[11px] font-normal text-text-muted">{item}</span>
+      </>
+    )
+  }
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -84,8 +108,8 @@ export default function SearchSelect({
         disabled={disabled}
         className="w-full flex items-center justify-between border border-border-light bg-white px-3 py-2 text-[13px] text-text-primary hover:border-accent/60 disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        <span className={value ? 'text-text-primary' : 'text-text-muted truncate'}>
-          {value || placeholder}
+        <span className={value ? 'text-text-primary truncate' : 'text-text-muted truncate'}>
+          {value ? show(value) : placeholder}
         </span>
         <ChevronDown size={14} className="text-text-muted flex-shrink-0 ml-2" />
       </button>
@@ -105,7 +129,7 @@ export default function SearchSelect({
             />
           </div>
           <ul className="max-h-[180px] overflow-y-auto">
-            {allowCustom && query.trim() && !items.includes(query.trim()) && (
+            {allowCustom && query.trim() && !isKnown && (
               <li
                 onClick={() => handleSelect(query.trim())}
                 className="flex items-center gap-2 border-b border-border-light px-3 py-2
@@ -127,7 +151,7 @@ export default function SearchSelect({
                       title={reason}
                       className="px-3 py-2 text-[13px] cursor-not-allowed flex items-center gap-3"
                     >
-                      <span className="text-text-muted/50 flex-1 truncate">{item}</span>
+                      <span className="text-text-muted/50 flex-1 truncate">{show(item)}</span>
                       <span className="text-[11px] text-text-muted bg-border-light px-2 py-0.5 shrink-0">
                         {reason}
                       </span>
@@ -140,7 +164,7 @@ export default function SearchSelect({
                     onClick={() => handleSelect(item)}
                     className={`px-3 py-2 text-[13px] cursor-pointer hover:bg-bg-page ${item === value ? 'bg-bg-page font-semibold text-text-primary' : 'text-text-secondary'}`}
                   >
-                    {item}
+                    {show(item)}
                   </li>
                 )
               })

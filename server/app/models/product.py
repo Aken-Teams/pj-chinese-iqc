@@ -23,6 +23,13 @@ class Product(Base):
     # on — so a customer uploading their own working sheet can be understood
     # without hand-translating it first. See migration 024.
     package_code = Column(String(100), index=True)
+    # What people call it on screen. 徐州 asked for 型號 names they can change
+    # — "4845" means nothing to an operator — but product_code cannot be the
+    # one that changes: each upload finds its product by the Product ID in the
+    # CP file, so a renamed code would leave the next 4845 file creating a new,
+    # rule-less 4845 beside it. This is the name; product_code stays the key.
+    # Null shows the code. See migration 031.
+    display_name = Column(String(100))
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)

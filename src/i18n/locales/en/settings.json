@@ -295,7 +295,11 @@
     "revisionRestoreTo": "Restore to v{{version}}",
     "onlyEmpty": "Only products with no rules ({{count}})",
     "newRuleIsTemplate": "\"{{code}}\" is one of this vendor's CP template names, not a product. Use the Product ID from the CP file, or the rule will never apply in CP review.",
-    "newRuleTryProducts": "This vendor's products at this site: {{codes}}"
+    "newRuleTryProducts": "This vendor's products at this site: {{codes}}",
+    "renameProduct": "Rename",
+    "renamePlaceholder": "Display name; leave empty to show the code",
+    "renameKeyHint": "Product code: CP uploads and rules match on this, and renaming does not change it",
+    "blankProductCode": "(blank product code)"
   },
   "specs": {
     "title": "Packaging Specs",

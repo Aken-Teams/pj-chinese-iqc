@@ -40,6 +40,8 @@ export interface LotFilter {
 export interface LotFilterOptions {
   vendors: { code: string; name: string }[]
   products: string[]
+  /** Display names keyed by product code, for the ones that have one. */
+  productLabels?: Record<string, string>
   lots: string[]
   /** Only the verdicts actually present, so the select never empties the table. */
   judgements: string[]

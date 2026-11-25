@@ -21,6 +21,7 @@ from app.services.format_health import check_format
 from app.services.site_copy import CopyError, copy_format_to_site
 from app.schemas.vendor import (
     ProductCreate,
+    ProductDisplayNameUpdate,
     ProductDomainUpdate,
     VendorCreate,
     VendorUpdate, VendorResponse,
@@ -285,6 +286,54 @@ def create_product(req: ProductCreate, db: Session = Depends(get_db),
     return _product_response(product)
 
 
+@router.put("/products/{product_id}/display-name", response_model=ProductResponse)
+def update_product_display_name(product_id: int, req: ProductDisplayNameUpdate,
+                                db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user)):
+    """Give a product the name people know it by. The code is not touched.
+
+    Unique within the site against both names and codes: the dropdowns list
+    them side by side, and two rows reading the same would be the confusion
+    this exists to remove.
+    """
+    product = scope_products_by_domain(
+        db.query(Product).filter(Product.id == product_id), user
+    ).first()
+    if product is None:
+        raise HTTPException(404, "Product not found")
+
+    name = (req.display_name or "").strip() or None
+    if name and len(name) > 100:
+        raise HTTPException(400, "名稱最多 100 個字")
+    if name and name == product.product_code:
+        name = None   # the same as showing the code
+    if name:
+        lowered = name.lower()
+        others = (db.query(Product)
+                  .filter(Product.domain == product.domain, Product.id != product.id)
+                  .all())
+        clash = next((o for o in others
+                      if (o.display_name or "").lower() == lowered
+                      or o.product_code.lower() == lowered), None)
+        if clash is not None:
+            raise HTTPException(
+                400, "此廠區已有型號叫「%s」（%s），請換一個名稱。"
+                     % (name, clash.product_code))
+
+    before = product.display_name
+    if before != name:
+        product.display_name = name
+        audit.record(db, user, "rename_product", audit.PRODUCT, product.id,
+                     summary="%s 顯示名稱：%s → %s" % (
+                         product.product_code, before or "（代碼）", name or "（代碼）"),
+                     domain=product.domain,
+                     detail={"productCode": product.product_code,
+                             "from": before, "to": name})
+    db.commit()
+    db.refresh(product)
+    return _product_response(product)
+
+
 @router.put("/products/{product_id}/domain", response_model=ProductResponse)
 def update_product_domain(product_id: int, req: ProductDomainUpdate,
                           db: Session = Depends(get_db),
@@ -323,6 +372,7 @@ def update_product_domain(product_id: int, req: ProductDomainUpdate,
     db.refresh(product)
     return ProductResponse(
         id=product.id, product_code=product.product_code,
+        display_name=product.display_name,
         vendor_id=product.vendor_id,
         vendor_code=product.vendor.code if product.vendor else "",
         vendor_name=product.vendor.name if product.vendor else "",
@@ -369,6 +419,7 @@ def _product_response(p: Product) -> ProductResponse:
     return ProductResponse(
         id=p.id,
         product_code=p.product_code,
+        display_name=p.display_name,
         vendor_id=p.vendor_id,
         vendor_code=p.vendor.code if p.vendor else "",
         vendor_name=p.vendor.name if p.vendor else "",
@@ -388,6 +439,7 @@ def list_products(site: str = "", db: Session = Depends(get_db),
         ProductResponse(
             id=p.id,
             product_code=p.product_code,
+            display_name=p.display_name,
             vendor_id=p.vendor_id,
             vendor_code=p.vendor.code if p.vendor else "",
             vendor_name=p.vendor.name if p.vendor else "",

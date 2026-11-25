@@ -6,7 +6,7 @@ import {
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
-import { createProduct, getProducts, getVendorFormats, getVendors, type Product, type Vendor } from '@/services/vendors'
+import { createProduct, getProducts, getVendorFormats, getVendors, updateProductDisplayName, type Product, type Vendor } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
   restoreRuleRevision,
@@ -998,6 +998,8 @@ function ImportPreviewRow({
 interface RuleGroup {
   productId: number
   productCode: string
+  /** What people call it; the code stays the key. */
+  displayName?: string | null
   vendorCode: string | null
   domain?: string | null
   rules: ReviewRule[]
@@ -1015,6 +1017,7 @@ function RuleGroupCard({
   onDeleteGroup,
   onSiteChange,
   onCopyToSite,
+  onRename,
   unset,
   cpCount,
   ready,
@@ -1041,6 +1044,7 @@ function RuleGroupCard({
   onDeleteGroup: () => void
   onSiteChange: (domain: string | null) => void
   onCopyToSite: (domain: string | null) => Promise<void>
+  onRename: (name: string | null) => Promise<void>
 }) {
   const { t } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
@@ -1093,7 +1097,8 @@ function RuleGroupCard({
             </span>
           )}
         </span>
-        <span className="font-mono text-sm font-semibold text-text-primary">{group.productCode}</span>
+        <ProductNameEditor code={group.productCode} name={group.displayName ?? null}
+                           onRename={onRename} />
         <span className="text-xs text-text-muted">
           {t('rules.rulesCount', { count: group.rules.length })}
         </span>
@@ -2155,6 +2160,9 @@ function NewRuleModal({
             </span>
             <SearchSelect
               items={siteProducts.map((p) => p.product_code)}
+              labels={Object.fromEntries(siteProducts
+                .filter((p) => p.display_name)
+                .map((p) => [p.product_code, p.display_name as string]))}
               value={productCode}
               onChange={setProductCode}
               placeholder={t('rules.newRulePickProduct')}
@@ -2428,6 +2436,7 @@ export default function RulesPage() {
       map.set(p.id, {
         productId: p.id,
         productCode: p.product_code,
+        displayName: p.display_name ?? null,
         vendorCode: p.vendor_code ?? null,
         domain: p.domain ?? null,
         rules: [],
@@ -2457,7 +2466,8 @@ export default function RulesPage() {
     if (filterSite) arr = arr.filter((g) => (g.domain ?? '') === filterSite)
     if (filterProduct) {
       const q = filterProduct.toLowerCase()
-      arr = arr.filter((g) => g.productCode.toLowerCase().includes(q))
+      arr = arr.filter((g) => g.productCode.toLowerCase().includes(q)
+        || (g.displayName ?? '').toLowerCase().includes(q))
     }
     if (onlyEmpty) arr = arr.filter((g) => g.rules.length === 0)
     if (filterParam) {
@@ -2484,7 +2494,8 @@ export default function RulesPage() {
     return products.filter((p) => !ruled.has(p.id)
       && (!filterVendor || p.vendor_code === filterVendor)
       && (!filterSite || (p.domain ?? '') === filterSite)
-      && (!q || p.product_code.toLowerCase().includes(q))).length
+      && (!q || p.product_code.toLowerCase().includes(q)
+        || (p.display_name ?? '').toLowerCase().includes(q))).length
   }, [products, rules, filterVendor, filterSite, filterProduct])
 
   // Known to be measured, carrying no rule. Nothing checks these, and every
@@ -2872,6 +2883,10 @@ export default function RulesPage() {
               onDeleteGroup={() => handleDeleteGroup(group)}
               onSiteChange={(d) => handleSiteChange(group, d)}
               onCopyToSite={(d) => handleCopyToSite(group, d)}
+              onRename={async (name) => {
+                await updateProductDisplayName(group.productId, name)
+                setProducts(await getProducts())
+              }}
             />
           ))}
           {totalPages > 1 && (
@@ -3227,5 +3242,94 @@ function RevisionDetailModal({ id, restoring, onClose, onRestore }: {
         )}
       </div>
     </div>
+  )
+}
+
+
+/**
+ * A product's name on the rules page, and the place to change it.
+ *
+ * The name is what people read; the code is what the CP files carry and what
+ * every upload, import and rule matches on, so it is never what changes. It
+ * stays on screen, smaller, because it is still how a file is told apart.
+ */
+function ProductNameEditor({ code, name, onRename }: {
+  code: string
+  name: string | null
+  onRename: (name: string | null) => Promise<void>
+}) {
+  const { t } = useTranslation('settings')
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const shownCode = code || t('rules.blankProductCode')
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    try {
+      await onRename(draft.trim() || null)
+      setEditing(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (editing) {
+    return (
+      <span className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void save()
+            if (e.key === 'Escape') { setEditing(false); setError('') }
+          }}
+          placeholder={t('rules.renamePlaceholder')}
+          className="w-[180px] border border-accent/60 bg-bg-card px-2 py-1 text-[13px] text-text-primary outline-none"
+        />
+        <button onClick={() => void save()} disabled={saving}
+                className="p-1 text-accent hover:text-accent/80 cursor-pointer disabled:opacity-50">
+          {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+        </button>
+        <button onClick={() => { setEditing(false); setError('') }}
+                className="p-1 text-text-muted hover:text-text-primary cursor-pointer">
+          <X size={13} />
+        </button>
+        <span className="font-mono text-[11px] text-text-muted" title={t('rules.renameKeyHint')}>
+          {shownCode}
+        </span>
+        {error && <span className="text-[11px] text-error">{error}</span>}
+      </span>
+    )
+  }
+
+  return (
+    <span className="flex items-center gap-1.5">
+      {name ? (
+        <>
+          <span className="text-sm font-semibold text-text-primary">{name}</span>
+          <span className="font-mono text-[11px] text-text-muted" title={t('rules.renameKeyHint')}>
+            {shownCode}
+          </span>
+        </>
+      ) : (
+        <span className={`font-mono text-sm font-semibold ${code ? 'text-text-primary' : 'text-warning'}`}>
+          {shownCode}
+        </span>
+      )}
+      <button
+        onClick={(e) => { e.stopPropagation(); setDraft(name ?? ''); setEditing(true) }}
+        title={t('rules.renameProduct')}
+        className="p-0.5 text-text-muted opacity-60 hover:opacity-100 hover:text-accent cursor-pointer"
+      >
+        <Pencil size={12} />
+      </button>
+    </span>
   )
 }

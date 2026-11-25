@@ -108,12 +108,26 @@ export interface VendorFormat {
 
 export interface Product {
   id: number
+  /** The Product ID the CP files carry. The key: uploads, imports and rules
+   *  all match on it, so it never changes. */
   product_code: string
+  /** The name shown in its place, when someone has given one. */
+  display_name?: string | null
   vendor_id: number
   vendor_code: string
   vendor_name: string
   /** AD site (廠區) the product belongs to; null for legacy/unassigned. */
   domain?: string | null
+}
+
+/** Name a product on screen. Empty goes back to showing the code. */
+export async function updateProductDisplayName(
+  productId: number, displayName: string | null,
+): Promise<Product> {
+  return apiFetch(`/vendors/products/${productId}/display-name`, {
+    method: 'PUT',
+    body: JSON.stringify({ display_name: displayName }),
+  })
 }
 
 export interface LotInfo {

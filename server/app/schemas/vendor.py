@@ -176,6 +176,11 @@ class VendorFormatResponse(_LayoutExtras):
         from_attributes = True
 
 
+class ProductDisplayNameUpdate(BaseModel):
+    """Rename a product on screen. Empty or null goes back to the code."""
+    display_name: str | None = None
+
+
 class ProductDomainUpdate(BaseModel):
     """Move a product between 廠區. Null means every site.
 
@@ -212,6 +217,8 @@ class ProductCreate(BaseModel):
 class ProductResponse(BaseModel):
     id: int
     product_code: str
+    # The name to show, when someone has given one. The code stays the key.
+    display_name: str | None = None
     vendor_id: int
     vendor_code: str
     vendor_name: str

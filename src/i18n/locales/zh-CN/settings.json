@@ -295,7 +295,11 @@
     "revisionRestoreTo": "还原到 v{{version}}",
     "onlyEmpty": "只看无规则的产品（{{count}}）",
     "newRuleIsTemplate": "「{{code}}」是这家厂商的 CP 模板名称，不是型号。型号要填 CP 档里的 Product ID，规则才会套用到 CP 审核。",
-    "newRuleTryProducts": "这家厂商在此厂区现有的型号：{{codes}}"
+    "newRuleTryProducts": "这家厂商在此厂区现有的型号：{{codes}}",
+    "renameProduct": "修改显示名称",
+    "renamePlaceholder": "输入显示名称，留空则显示型号代码",
+    "renameKeyHint": "型号代码：CP 档上传和规则比对都用这个，不会因改名而改变",
+    "blankProductCode": "（型号空白）"
   },
   "specs": {
     "title": "封装测规管理",
