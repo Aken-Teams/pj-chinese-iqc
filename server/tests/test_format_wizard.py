@@ -5,6 +5,7 @@ a sample file in, a usable template out, and a dry-run that reports a bad
 template as data rather than as an exception.
 """
 import os
+import re
 import sys
 
 import pytest
@@ -75,15 +76,22 @@ class TestDetect:
         assert preview["nRows"] > 100
         assert preview["rows"][13][0] == "WAFER ID"   # r14, the id header row
 
-    def test_missing_wafer_id_is_flagged_not_guessed(self, client):
-        """世界先进 ships no wafer id; the wizard must say so in `missing` and
-        leave the source unset for the user to choose."""
+    def test_missing_wafer_id_is_read_from_the_name_not_guessed(self, client):
+        """世界先进 ships no wafer id column; nothing in the sheet is guessed at.
+        Its name says 「号01」, so the source is the file name, and the wizard
+        says so. (A name with no wafer number still leaves the choice to the
+        user — tests/test_wafer_from_filename.py.)"""
         path = _find("世界先进")
         if not path:
             pytest.skip("世界先进 sample not available")
         body = _upload(client, path).json()
-        assert "wafer_id_source" in body["missing"]
-        assert any("片號" in w for w in body["warnings"])
+        tpl = body["template"]
+        assert tpl["wafer_id_source"] == "filename"
+        assert "wafer_id_col" not in tpl
+        stem = os.path.splitext(os.path.basename(path))[0]
+        assert re.search(tpl["wafer_id_pattern"], stem).group(1) == "01"
+        assert "wafer_id_source" not in body["missing"]
+        assert any("片號" in w and "01" in w for w in body["warnings"])
 
     def test_rejects_unsupported_extension(self, client, tmp_path):
         p = tmp_path / "notes.pdf"

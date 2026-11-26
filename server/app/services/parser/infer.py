@@ -258,6 +258,63 @@ def infer_metadata(grid: Grid, row: int, col: int, role: str,
     return result
 
 
+# A browser saving a second copy appends " (1)"; the wafer number is before it.
+_COPY_SUFFIX = r"(?:\s*\(\d+\))?$"
+# "号001" in 無錫's names, but not the 号 of 批号 / 型号, which precede ids.
+# Spelled without (?i): the wizard previews the rule in JavaScript, which has no
+# inline flags.
+_WAFER_WORD = r"(?:(?<![批型])[号號]|[Ww]afer\s*(?:[Ii][Dd]|[Nn]o\.?)?)\s*[:：#]?\s*(\d+)"
+
+
+def infer_wafer_from_filename(file_name: str) -> list[InferOption]:
+    """Ways to read the wafer number out of the file name, best first.
+
+    For vendors that ship one wafer per file and never write its number inside
+    — XSW: S1XK101-AM267444M_02.xls is wafer 02. Each option carries the rule
+    ready-made; nobody should have to write a regex to say "the 02 at the end".
+
+    A rule is applied with re.search, first match, group 1 (here and in the
+    wizard's preview alike), so the short form `_(\\d+)` is offered only when
+    the first "_digits" is the one at the end; otherwise it is anchored.
+    """
+    import os
+    stem = os.path.splitext(os.path.basename(file_name))[0].strip()
+    fields = {"wafer_id_source": "filename", "wafer_id_col": None,
+              "wafer_id_cell": None, "wafer_id_label": None}
+    out: list[InferOption] = []
+
+    m = re.search(_WAFER_WORD, stem)
+    if m:
+        out.append(InferOption(
+            key="labelled", label=f"取「{m.group(1)}」（檔名標明的片號）",
+            preview=m.group(1),
+            fields={**fields, "wafer_id_pattern": _WAFER_WORD},
+            recommended=True, note="檔名有「号 / Wafer」標記"))
+
+    # The last short all-digit segment: _02 at the end (XSW), or -002 before a
+    # fixed word (N84263-002-Data). Four digits and more are dates or codes.
+    core = re.sub(_COPY_SUFFIX, "", stem)
+    segs = list(re.finditer(r"([_\-#])(\d{1,3})(?=[_\-#.\s]|$)", core))
+    if segs:
+        seg = segs[-1]
+        sep, digits = seg.group(1), seg.group(2)
+        after = core[seg.end():]
+        # Simplest rule that still lands on this segment, checked by running it.
+        # _ - # need no escaping outside a class, and read better without.
+        tries = (sep + r"(\d+)",
+                 sep + r"(\d{1,3})(?=\D*" + _COPY_SUFFIX + ")",
+                 sep + r"(\d+)" + re.escape(after) + _COPY_SUFFIX)
+        pattern = next((p for p in tries
+                        if (m := re.search(p, stem)) and m.start() == seg.start()), None)
+        if pattern:
+            where = "結尾" if not after else "中的"
+            out.append(InferOption(
+                key="tail", label=f"取「{digits}」（檔名{where}數字）", preview=digits,
+                fields={**fields, "wafer_id_pattern": pattern},
+                recommended=not out, note="一個檔案一片，片號在檔名裡"))
+    return out
+
+
 def infer_from_filename(file_name: str, role: str) -> list[InferOption]:
     """Options for pulling the product / lot out of the file name.
 

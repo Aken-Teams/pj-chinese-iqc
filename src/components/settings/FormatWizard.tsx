@@ -1180,23 +1180,6 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
 
 const WAFER_MODES = ['column', 'cell', 'label', 'filename', 'single'] as const
 
-/** The extraction rule to start 「从文件名称取」 with, or null to leave it blank.
- *
- *  One wafer per file usually ends its name in the wafer number —
- *  S1XK101-AM267444M_02.xls is wafer 02 (XSW). Left blank, the whole name
- *  became the wafer id, and the placeholder `号(\d+)$` was copied in as if it
- *  were the answer. `_(\d+)` takes the first "_digits", so it is offered only
- *  when that first one is the one at the end; a browser's " (1)" copy suffix
- *  is allowed after it. The backend applies the rule the same way (re.search,
- *  group 1), so what the preview shows is what an upload reads. */
-function filenameWaferPattern(fileName: string): string | null {
-  const base = fileName.replace(/\.[^.]+$/, '')
-  const first = /_(\d+)/.exec(base)
-  if (!first) return null
-  const rest = base.slice(first.index + first[0].length)
-  return /^\s*(\(\d+\))?$/.test(rest) ? '_(\\d+)' : null
-}
-
 /** The one field the file often cannot supply. Each way of providing it gets
  *  its own input and shows the value it would read, so "not set" is actionable
  *  rather than just a warning. */
@@ -1212,6 +1195,21 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
     wafer_id_col: null, wafer_id_cell: null,
     wafer_id_label: null, wafer_id_pattern: null,
   }
+
+  // Readings of the wafer number in the file name, rule included, from the
+  // same code the upload runs (S1XK101-AM267444M_02.xls → 「02」). Clicking one
+  // replaces writing a regex; the recommended one is applied when the user
+  // picks 「从文件名称取」, so XSW's case needs no typing at all.
+  const [nameOptions, setNameOptions] = useState<InferOption[]>([])
+  useEffect(() => {
+    if (!fileName) return
+    let stale = false
+    inferFromFilename(fileName, 'wafer')
+      .then((o) => { if (!stale) setNameOptions(o) })
+      .catch(() => { if (!stale) setNameOptions([]) })
+    return () => { stale = true }
+  }, [fileName])
+  const recommended = nameOptions.find((o) => o.recommended)
 
   const cellValue = (() => {
     const rc = parseCellRef(draft.wafer_id_cell)
@@ -1261,7 +1259,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
           <button key={m}
                   onClick={() => onChange({
                     ...clear, wafer_id_source: m,
-                    ...(m === 'filename' ? { wafer_id_pattern: filenameWaferPattern(fileName) } : {}),
+                    ...(m === 'filename' && recommended ? recommended.fields as Draft : {}),
                   })}
                   className={`px-2.5 py-1.5 text-[12px] border transition-colors ${
                     mode === m ? 'border-accent bg-accent/10 text-accent'
@@ -1296,6 +1294,15 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
                    invalid={!draft.wafer_id_label}
                    value={(draft.wafer_id_label as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_label: v || null })} />
+      )}
+      {mode === 'filename' && nameOptions.length > 0 && (
+        <div className="flex flex-col gap-1.5 mt-1">
+          <span className="text-[12px] text-text-tertiary">{t('wizard.waferNameOptions')}</span>
+          {nameOptions.map((o) => (
+            <OptionRow key={o.key} option={o}
+                       onPick={() => onChange({ ...clear, ...(o.fields as Draft) })} />
+          ))}
+        </div>
       )}
       {mode === 'filename' && (
         <TextField label={t('wizard.pattern')} placeholder="号(\\d+)$"

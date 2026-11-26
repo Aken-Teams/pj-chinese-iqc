@@ -49,8 +49,9 @@ from app.schemas.format_wizard import (
 from app.services.parser import ai_layout
 from app.services.parser.ai_layout import detect_layout_full
 from app.services.parser.infer import (
-    infer_from_filename, infer_metadata, infer_wafer_id,
+    infer_from_filename, infer_metadata, infer_wafer_from_filename, infer_wafer_id,
 )
+from app.services.parser.layout_detect import Candidate
 from app.services.parser.dynamic_parser import DynamicParser
 from app.services.parser.grid import SUPPORTED_EXTENSIONS, is_supported, open_grid
 
@@ -106,6 +107,31 @@ def _preview(grid) -> GridPreview:
     )
 
 
+def _wafer_from_filename(detection, file_name: str) -> None:
+    """When the file says nothing of its wafer, propose the file name.
+
+    Detection leaves the source blank rather than guess inside the sheet. But a
+    one-wafer-per-file vendor usually ends the name in the wafer number (XSW:
+    S1XK101-AM267444M_02.xls), and leaving that to the user is how XSW ended up
+    with 「数据列」 and no column — a template that read no wafers at all. This
+    only reads the name; it never overrides a source found in the file.
+    """
+    if detection.value("wafer_id_source"):
+        return
+    options = infer_wafer_from_filename(file_name)
+    best = next((o for o in options if o.recommended), None)
+    if not best:
+        return
+    why = "檔案內找不到片號；%s，讀到「%s」" % (best.note, best.preview)
+    detection.fields["wafer_id_source"] = Candidate("filename", 0.8, why)
+    detection.fields["wafer_id_pattern"] = Candidate(
+        best.fields["wafer_id_pattern"], 0.8, why)
+    detection.missing = [m for m in detection.missing if m != "wafer_id_source"]
+    detection.warnings = [w for w in detection.warnings if "找不到片號" not in w]
+    detection.warnings.append(
+        "檔案內沒有片號，已改從檔名取「%s」。若不正確請在「片號來源」修改。" % best.preview)
+
+
 def _template_from(detection, grid, file_name: str) -> dict:
     """Turn detected candidates into a payload the format endpoints accept."""
     v = detection.value
@@ -124,6 +150,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "wafer_id_source": v("wafer_id_source"),
         "wafer_id_col": v("wafer_id_col"),
         "wafer_id_label": v("wafer_id_label"),
+        "wafer_id_pattern": v("wafer_id_pattern"),
         "bin_col": v("bin_col"),
         # Only set when the file carries no bin 1 at all; otherwise absent, and
         # the parser keeps counting bin 1 as it always has.
@@ -193,6 +220,7 @@ async def detect(
     detection, conflicts = detect_layout_full(
         grid, use_ai=use_ai, verify=verify, user_id=user.id)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+    _wafer_from_filename(detection, (file.filename if file else token) or token)
 
     populated = [c for c in detection.fields.values() if c]
     stats = DetectStats(
@@ -416,10 +444,12 @@ def infer_filename(req: FilenameInferRequest,
     Offered only when the file's own contents gave nothing, which is what keeps
     a naming convention off the vendors whose files already state their model.
     """
+    options = (infer_wafer_from_filename(req.file_name) if req.role == "wafer"
+               else infer_from_filename(req.file_name, req.role))
     return [
         {"key": o.key, "label": o.label, "preview": o.preview,
          "fields": o.fields, "recommended": o.recommended, "note": o.note}
-        for o in infer_from_filename(req.file_name, req.role)
+        for o in options
     ]
 
 

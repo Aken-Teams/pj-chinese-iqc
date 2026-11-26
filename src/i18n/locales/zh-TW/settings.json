@@ -495,6 +495,7 @@
     "perRowValue": "每列的 {{col}} 欄",
     "waferNotFound": "檔案中找不到片號，請選一種取得方式：",
     "waferIncomplete": "還沒設定完成：請填寫下方的「{{field}}」，否則模板讀不到任何晶圓。",
+    "waferNameOptions": "從檔名找到的片號，點一下即可套用（不用自己寫正則）：",
     "waferColumn": "片號所在欄",
     "cellAddressHint": "可輸入 B4 或 4,2；也可點左側表格的儲存格",
     "labelTextHint": "系統會找到這段文字，取它右邊的值。列位置浮動時適用。",

@@ -162,10 +162,10 @@ export async function inferFromCell(
   })
 }
 
-/** Options for reading the product/lot out of the file name — offered only when
+/** Options for reading the product, lot or wafer out of the file name — offered only when
  *  the file's own contents carry nothing. */
 export async function inferFromFilename(
-  fileName: string, role: 'product' | 'lot',
+  fileName: string, role: 'product' | 'lot' | 'wafer',
 ): Promise<InferOption[]> {
   return apiFetch('/format-wizard/infer-filename', {
     method: 'POST',
