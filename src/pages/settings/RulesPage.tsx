@@ -2072,7 +2072,7 @@ function NewRuleModal({
     if (!vendor) { setTemplateNames([]); return }
     let stale = false
     getVendorFormats(vendor.id, site || undefined)
-      .then((fs) => { if (!stale) setTemplateNames(fs.map((f) => f.format_name).filter(Boolean)) })
+      .then((fs) => { if (!stale) setTemplateNames(fs.map((f) => f.format_name).filter((n): n is string => !!n)) })
       .catch(() => { if (!stale) setTemplateNames([]) })
     return () => { stale = true }
   }, [vendor, site])

@@ -1217,11 +1217,23 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
           ? t('wizard.perRowValue', { col: colName(Number(draft.wafer_id_col)) })
           : ''
 
+  // A mode alone is not a source: 「数据列」 with no column read 0 wafers and
+  // still showed the green check (XSW). Each mode needs what the parser reads.
+  const missingField = mode === 'column' && !draft.wafer_id_col ? t('wizard.waferColumn')
+    : mode === 'cell' && !draft.wafer_id_cell ? t('wizard.cellAddress')
+      : mode === 'label' && !draft.wafer_id_label ? t('wizard.labelText')
+        : null
+
   return (
-    <SectionRequired title={t('wizard.roleWafer')} met={!!mode}
+    <SectionRequired title={t('wizard.roleWafer')} met={!!mode && !missingField}
                      explain={t('wizard.waferExplain')}>
       {!mode && (
         <p className="text-[12.5px] text-error -mt-1">{t('wizard.waferNotFound')}</p>
+      )}
+      {missingField && (
+        <p className="text-[12.5px] text-error -mt-1">
+          {t('wizard.waferIncomplete', { field: missingField })}
+        </p>
       )}
       <div className="flex flex-wrap gap-1.5">
         {WAFER_MODES.map((m) => (
