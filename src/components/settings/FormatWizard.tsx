@@ -1180,6 +1180,23 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
 
 const WAFER_MODES = ['column', 'cell', 'label', 'filename', 'single'] as const
 
+/** The extraction rule to start 「从文件名称取」 with, or null to leave it blank.
+ *
+ *  One wafer per file usually ends its name in the wafer number —
+ *  S1XK101-AM267444M_02.xls is wafer 02 (XSW). Left blank, the whole name
+ *  became the wafer id, and the placeholder `号(\d+)$` was copied in as if it
+ *  were the answer. `_(\d+)` takes the first "_digits", so it is offered only
+ *  when that first one is the one at the end; a browser's " (1)" copy suffix
+ *  is allowed after it. The backend applies the rule the same way (re.search,
+ *  group 1), so what the preview shows is what an upload reads. */
+function filenameWaferPattern(fileName: string): string | null {
+  const base = fileName.replace(/\.[^.]+$/, '')
+  const first = /_(\d+)/.exec(base)
+  if (!first) return null
+  const rest = base.slice(first.index + first[0].length)
+  return /^\s*(\(\d+\))?$/.test(rest) ? '_(\\d+)' : null
+}
+
 /** The one field the file often cannot supply. Each way of providing it gets
  *  its own input and shows the value it would read, so "not set" is actionable
  *  rather than just a warning. */
@@ -1242,7 +1259,10 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       <div className="flex flex-wrap gap-1.5">
         {WAFER_MODES.map((m) => (
           <button key={m}
-                  onClick={() => onChange({ ...clear, wafer_id_source: m })}
+                  onClick={() => onChange({
+                    ...clear, wafer_id_source: m,
+                    ...(m === 'filename' ? { wafer_id_pattern: filenameWaferPattern(fileName) } : {}),
+                  })}
                   className={`px-2.5 py-1.5 text-[12px] border transition-colors ${
                     mode === m ? 'border-accent bg-accent/10 text-accent'
                       : 'border-border-light text-text-secondary hover:border-accent'}`}>
