@@ -496,6 +496,8 @@
     "waferNotFound": "No wafer ID in this file. Choose how to obtain it:",
     "waferIncomplete": "Not finished: fill in {{field}} below, or the template reads no wafers.",
     "waferNameOptions": "Wafer number found in the file name — click to use it:",
+    "waferSuggest": "The file name carries wafer number 「{{value}}」. Read it from there?",
+    "waferSuggestApply": "Apply",
     "waferColumn": "Wafer ID column",
     "cellAddressHint": "B4 or 4,2 — or click the cell in the sheet",
     "labelTextHint": "The value beside this text is used, so the row may move between files.",

@@ -1243,8 +1243,17 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       : mode === 'label' && !draft.wafer_id_label ? t('wizard.labelText')
         : null
 
+  const met = !!mode && !missingField && !!preview
+  // An existing template opens as it was saved; nothing is changed behind the
+  // user's back. But when its wafer source is unfinished (XSW: 「数据列」, no
+  // column), or reads the whole file name as the wafer (「从文件名称取」 with the
+  // placeholder copied in: N84263-002-Data), the name's own number is offered
+  // as a one-click fix.
+  const suggest = recommended && (!met
+    || (mode === 'filename' && preview !== recommended.preview)) ? recommended : null
+
   return (
-    <SectionRequired title={t('wizard.roleWafer')} met={!!mode && !missingField && !!preview}
+    <SectionRequired title={t('wizard.roleWafer')} met={met}
                      explain={t('wizard.waferExplain')}>
       {!mode && (
         <p className="text-[12.5px] text-error -mt-1">{t('wizard.waferNotFound')}</p>
@@ -1253,6 +1262,18 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
         <p className="text-[12.5px] text-error -mt-1">
           {t('wizard.waferIncomplete', { field: missingField })}
         </p>
+      )}
+      {suggest && (
+        <div className="flex items-center gap-2 border border-accent/60 bg-accent/5 px-2.5 py-2">
+          <Sparkles size={13} className="text-accent shrink-0" />
+          <span className="text-[12.5px] text-text-secondary flex-1">
+            {t('wizard.waferSuggest', { value: suggest.preview })}
+          </span>
+          <button onClick={() => onChange({ ...clear, ...(suggest.fields as Draft) })}
+                  className="text-[12px] px-2.5 py-1 bg-accent text-white hover:opacity-90 shrink-0">
+            {t('wizard.waferSuggestApply')}
+          </button>
+        </div>
       )}
       <div className="flex flex-wrap gap-1.5">
         {WAFER_MODES.map((m) => (
