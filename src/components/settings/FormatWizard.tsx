@@ -1048,18 +1048,22 @@ function RoleButton({ tone, label, active, onClick }: {
 
 /** One reading of the clicked cell. The preview value is the headline, because
  *  that is what people recognise — not the source type behind it. */
-function TextField({ label, value, onChange, placeholder, hint }: {
+function TextField({ label, value, onChange, placeholder, hint, invalid }: {
   label: string; value: string; onChange: (v: string) => void
   placeholder?: string; hint?: string
+  /** Required and not filled in: the field itself is marked, not just its section. */
+  invalid?: boolean
 }) {
   return (
     <label className="flex flex-col gap-1 mt-2">
-      <span className="text-[12px] text-text-tertiary">{label}</span>
+      <span className={`text-[12px] ${invalid ? 'text-error' : 'text-text-tertiary'}`}>
+        {label}{invalid && <span className="ml-1">*</span>}
+      </span>
       <input
         value={value} placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="border border-border-light px-2 py-1.5 text-[13px] font-mono bg-bg-page
-                   focus:border-accent outline-none"
+        className={`border px-2 py-1.5 text-[13px] font-mono focus:border-accent outline-none ${
+          invalid ? 'border-error/60 bg-error/5' : 'border-border-light bg-bg-page'}`}
       />
       {hint && <span className="text-[11px] text-text-muted leading-snug">{hint}</span>}
     </label>
@@ -1225,7 +1229,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
         : null
 
   return (
-    <SectionRequired title={t('wizard.roleWafer')} met={!!mode && !missingField}
+    <SectionRequired title={t('wizard.roleWafer')} met={!!mode && !missingField && !!preview}
                      explain={t('wizard.waferExplain')}>
       {!mode && (
         <p className="text-[12.5px] text-error -mt-1">{t('wizard.waferNotFound')}</p>
@@ -1255,18 +1259,21 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
 
       {mode === 'column' && (
         <TextField label={t('wizard.waferColumn')} placeholder="A"
+                   invalid={!draft.wafer_id_col}
                    value={draft.wafer_id_col ? colName(Number(draft.wafer_id_col)) : ''}
                    onChange={(v) => onChange({ wafer_id_col: colIndex(v) })} />
       )}
       {mode === 'cell' && (
         <TextField label={t('wizard.cellAddress')} placeholder="B4"
                    hint={t('wizard.cellAddressHint')}
+                   invalid={!draft.wafer_id_cell}
                    value={(draft.wafer_id_cell as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_cell: v || null })} />
       )}
       {mode === 'label' && (
         <TextField label={t('wizard.labelText')} placeholder="Wafer number"
                    hint={t('wizard.labelTextHint')}
+                   invalid={!draft.wafer_id_label}
                    value={(draft.wafer_id_label as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_label: v || null })} />
       )}
@@ -1284,9 +1291,11 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       )}
 
       {mode && (
-        <div className="mt-1 px-2.5 py-1.5 bg-bg-page border border-border-light">
+        <div className={`mt-1 px-2.5 py-1.5 border ${preview
+          ? 'bg-bg-page border-border-light' : 'bg-error/5 border-error/60'}`}>
           <span className="text-[11.5px] text-text-muted">{t('wizard.willRead')}</span>
-          <span className="ml-2 font-mono text-[13.5px] text-text-primary">
+          <span className={`ml-2 font-mono text-[13.5px] ${
+            preview ? 'text-text-primary' : 'text-error'}`}>
             {preview || t('wizard.nothingYet')}
           </span>
         </div>
@@ -1365,7 +1374,19 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
     }
   }
 
-  const bothSet = !!describe('product_id') && !!describe('lot_id')
+  /** A cell that points at an empty cell is as good as unset: every upload would
+   *  file under a blank 型號 or 批號. Unknown (its sheet still loading) is not
+   *  counted against it. */
+  const readsNothing = (prefix: 'product_id' | 'lot_id'): boolean => {
+    const cell = draft[`${prefix}_cell` as keyof VendorFormat] as string | null
+    if (!cell) return false
+    const sheet = splitSheetRef(cell)[0]
+    const loaded = sheet ? sheets[sheet] !== undefined : !!grid
+    return loaded && !resolve(prefix)
+  }
+  const ok = (prefix: 'product_id' | 'lot_id') => !!describe(prefix) && !readsNothing(prefix)
+
+  const bothSet = ok('product_id') && ok('lot_id')
   return (
     <SectionRequired title={t('wizard.metaTitle')} met={bothSet}
                      explain={t('wizard.metaExplain')}>
@@ -1374,14 +1395,15 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
         const desc = describe(prefix)
         return (
           <div key={role} className={`border px-2.5 py-2 flex flex-col gap-1 ${
-            desc ? 'border-border-light' : 'border-amber-500/40 bg-amber-500/5'}`}>
+            ok(prefix) ? 'border-border-light' : 'border-error/50 bg-error/5'}`}>
             <div className="flex items-center gap-2">
               <span className={`w-2.5 h-2.5 shrink-0 ${
                 role === 'product' ? TONE.fuchsia.chip : TONE.lime.chip}`} />
               <span className="text-[13px] text-text-secondary flex-1">
                 {t(role === 'product' ? 'wizard.cellIsProduct' : 'wizard.cellIsLot')}
               </span>
-              <span className="font-mono text-[12px] text-text-primary truncate max-w-[150px]">
+              <span className={`font-mono text-[12px] truncate max-w-[150px] ${
+                desc ? 'text-text-primary' : 'text-error'}`}>
                 {desc || t('wizard.unset')}
               </span>
             </div>
@@ -1394,7 +1416,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                   ? <span className="font-mono text-[12.5px] text-text-primary truncate">
                       {resolve(prefix)}
                     </span>
-                  : <span className="text-[11.5px] text-amber-500">
+                  : <span className="text-[11.5px] text-error">
                       {t('wizard.willReadNothing')}
                     </span>}
               </div>
