@@ -577,35 +577,80 @@ def _detect_metadata(grid: Grid, data_start: int,
     return out
 
 
-def _detect_wafer_source(grid: Grid, wafer_col: Optional[Candidate],
-                         data_start: int) -> tuple[Candidate, Optional[Candidate], list[str]]:
-    """Decide where the wafer id comes from.
+# A wafer number carried as the tail of a lot-like id: CGLRX0-01, CGMAB1-01.
+# Not a date: 2026-11-03 ends in "-03" too.
+_WAFER_TAIL = re.compile(r"^(?!\d{2,4}-\d{1,2}-\d{1,2}$)(.+)-(\d{1,3})$")
+WAFER_TAIL_PATTERN = r"-(\d+)$"
+# Read only when no wafer label exists. 博盛 writes its wafer as "Serial ID:
+# CGLRX0-01" and 绿星 as "LOT ID: CGMAB1-01"; the tail is the wafer, and the
+# head is the lot (trimmed off the lot in detect_layout when they share a cell).
+_TAIL_LABELS = ("Serial ID", "LOT ID", "Lot Id", "Lot")
+
+
+def _detect_wafer_source(grid: Grid, wafer_col: Optional[Candidate], data_start: int,
+                         ) -> tuple[Candidate, Optional[Candidate], Optional[Candidate], list[str]]:
+    """Decide where the wafer id comes from: (source, label, pattern, warnings).
 
     Never invents a column: when nothing is found the caller is told so
     explicitly, because guessing here is how electrical values ended up being
     displayed as wafer ids.
     """
     warnings: list[str] = []
+    rows = min(data_start + 5, MAX_SCAN_ROWS)
     if wafer_col and wafer_col.confidence >= 0.9:
         return Candidate("column", wafer_col.confidence,
-                         "資料列中有片號欄位"), None, warnings
+                         "資料列中有片號欄位"), None, None, warnings
 
-    for label in ("Wafer number", "Wafer ID", "WaferID", "片號", "片号"):
-        pos = grid.find_label(label, search_rows=min(data_start + 5, MAX_SCAN_ROWS))
+    # 美格纳 states it as the sublot: "Datalog for SubLot Number: 01".
+    for label in ("Wafer number", "Wafer ID", "WaferID", "片號", "片号", "SubLot Number"):
+        pos = grid.find_label(label, search_rows=rows)
         if pos:
-            val = grid.label_value(label, search_rows=min(data_start + 5, MAX_SCAN_ROWS))
+            val = grid.label_value(label, search_rows=rows)
             if val is not None:
                 return (Candidate("label", 0.9, f'表頭有「{label}」標籤，值為「{val}」'),
                         Candidate(label, 0.9, "以標籤錨定，可容忍列位置浮動"),
-                        warnings)
+                        None, warnings)
+
+    for label in _TAIL_LABELS:
+        val = grid.label_value(label, search_rows=rows) if grid.find_label(label, search_rows=rows) else None
+        m = _WAFER_TAIL.match(str(val).strip()) if val is not None else None
+        if m:
+            why = f'表頭「{label}」的值「{val}」，取尾段「{m.group(2)}」為片號'
+            return (Candidate("label", 0.8, why), Candidate(label, 0.8, why),
+                    Candidate(WAFER_TAIL_PATTERN, 0.8, why), warnings)
 
     if wafer_col:
-        return Candidate("column", wafer_col.confidence, wafer_col.evidence), None, warnings
+        return Candidate("column", wafer_col.confidence, wafer_col.evidence), None, None, warnings
 
     warnings.append(
         "檔案中找不到片號（Wafer ID）。請選擇來源：從檔名擷取、指定儲存格，"
         "或將整份檔案視為單一片。")
-    return Candidate(None, 0.0, "檔案內找不到任何片號來源"), None, warnings
+    return Candidate(None, 0.0, "檔案內找不到任何片號來源"), None, None, warnings
+
+
+LOT_HEAD_PATTERN = r"^(.*)-\d+$"
+
+
+def _lot_without_wafer(grid: Grid, det: "LayoutDetection", data_start: int) -> Optional[Candidate]:
+    """Trim the wafer tail off the lot when both are read from one cell.
+
+    绿星's "LOT ID: CGMAB1-01" is lot CGMAB1, wafer 01. Read whole, every wafer
+    of the lot becomes its own lot — the split the wizard already warns about
+    when the user picks the cell by hand ("去掉尾段").
+    """
+    if not det.value("wafer_id_pattern") or not det.value("wafer_id_label"):
+        return None
+    ref = det.value("lot_id_cell")
+    try:
+        r, c = (int(x) for x in str(ref).split(","))
+    except (TypeError, ValueError):
+        return None
+    lot = grid.cell(r, c)
+    wafer = grid.label_value(det.value("wafer_id_label"), search_rows=min(data_start + 5, MAX_SCAN_ROWS))
+    if lot is None or str(lot).strip() != str(wafer).strip() or not _WAFER_TAIL.match(str(lot).strip()):
+        return None
+    head = _WAFER_TAIL.match(str(lot).strip()).group(1)
+    return Candidate(LOT_HEAD_PATTERN, 0.8, f'批號與片號同一格「{lot}」，批號取「{head}」')
 
 
 # --- entry point --------------------------------------------------------
@@ -654,13 +699,15 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     cols = _detect_id_columns(grid, data_start, elec_start, labelled_cols, max_col)
     det.fields.update(cols)
 
-    source, label, warns = _detect_wafer_source(grid, cols.get("wafer_id_col"), data_start)
+    source, label, pattern, warns = _detect_wafer_source(grid, cols.get("wafer_id_col"), data_start)
     det.fields["wafer_id_source"] = source
     det.fields["wafer_id_label"] = label
+    det.fields["wafer_id_pattern"] = pattern
     det.warnings.extend(warns)
 
     header_rows = {c.value for c in (header, id_header) if c}
     det.fields.update(_detect_metadata(grid, data_start, header_rows))
+    det.fields["lot_id_pattern"] = _lot_without_wafer(grid, det, data_start)
 
     # Only when bin 1 is genuinely absent, so no existing vendor changes.
     bin_c = cols.get("bin_col")

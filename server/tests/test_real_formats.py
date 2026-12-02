@@ -52,7 +52,10 @@ def _fix(name: str) -> str:
 def _find(keyword: str):
     if not os.path.isdir(WUXI_DIR):
         return None
-    for dirpath, _, names in os.walk(WUXI_DIR):
+    for dirpath, dirs, names in os.walk(WUXI_DIR):
+        # The 2026-12 batch ("CP data 模板--无锡") holds a second, differently
+        # laid out 天狼芯 file; the descriptors here describe the original set.
+        dirs[:] = [d for d in dirs if not d.startswith("CP data 模板")]
         for name in sorted(names):
             if keyword in _fix(name):
                 return os.path.join(dirpath, name)
@@ -357,15 +360,20 @@ class TestLayoutDetection:
         assert det.value("upper_limit_row") == 3
         assert det.value("lower_limit_row") == 2
 
-    def test_missing_wafer_id_is_reported_not_guessed(self):
-        """世界先进 files carry no wafer id. The detector must say so and offer
-        alternatives rather than pointing at an arbitrary column — guessing is
-        what produced wafer ids like "1.4728" from an electrical value."""
+    def test_wafer_in_the_lot_tail_is_read_not_guessed(self):
+        """世界先进 has no wafer column or label; its wafer is the tail of
+        "LOT ID: H2XR46.1-01" — the same reading as its hand-made template
+        (`-(\\d+)$` on that cell). Never a column: guessing one is what produced
+        wafer ids like "1.4728" from an electrical value."""
         path = _require("世界先进")
-        det = detect_layout(open_grid(path))
-        assert det.value("wafer_id_source") is None
-        assert "wafer_id_source" in det.missing
-        assert any("片號" in w for w in det.warnings)
+        grid = open_grid(path)
+        det = detect_layout(grid)
+        assert det.value("wafer_id_source") == "label"
+        assert det.value("wafer_id_col") is None
+        assert det.value("wafer_id_pattern") == VENDORS["世界先进"]["wafer_id_pattern"]
+        assert "wafer_id_source" not in det.missing
+        # Lot and wafer share the cell: the lot drops the tail.
+        assert det.value("lot_id_pattern") == r"^(.*)-\d+$"
 
     def test_label_alone_cannot_assign_a_column(self):
         """禾纳 writes "Wafer number" as a metadata row above the data; taking

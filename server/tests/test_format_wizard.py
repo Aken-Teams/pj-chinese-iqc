@@ -76,22 +76,21 @@ class TestDetect:
         assert preview["nRows"] > 100
         assert preview["rows"][13][0] == "WAFER ID"   # r14, the id header row
 
-    def test_missing_wafer_id_is_read_from_the_name_not_guessed(self, client):
+    def test_wafer_in_the_file_wins_over_the_name(self, client):
         """世界先进 ships no wafer id column; nothing in the sheet is guessed at.
-        Its name says 「号01」, so the source is the file name, and the wizard
-        says so. (A name with no wafer number still leaves the choice to the
-        user — tests/test_wafer_from_filename.py.)"""
+        Its wafer is the tail of "LOT ID: H2XR46.1-01", read from the file — the
+        name's 「号01」 agrees, but the file's own reading comes first. (Names are
+        the fallback: tests/test_wafer_from_filename.py.)"""
         path = _find("世界先进")
         if not path:
             pytest.skip("世界先进 sample not available")
         body = _upload(client, path).json()
         tpl = body["template"]
-        assert tpl["wafer_id_source"] == "filename"
+        assert tpl["wafer_id_source"] == "label"
         assert "wafer_id_col" not in tpl
-        stem = os.path.splitext(os.path.basename(path))[0]
-        assert re.search(tpl["wafer_id_pattern"], stem).group(1) == "01"
+        assert re.search(tpl["wafer_id_pattern"], "H2XR46.1-01").group(1) == "01"
+        assert tpl["lot_id_pattern"] == r"^(.*)-\d+$"
         assert "wafer_id_source" not in body["missing"]
-        assert any("片號" in w and "01" in w for w in body["warnings"])
 
     def test_rejects_unsupported_extension(self, client, tmp_path):
         p = tmp_path / "notes.pdf"

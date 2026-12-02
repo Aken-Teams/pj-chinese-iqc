@@ -163,6 +163,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "product_id_col": v("product_id_col"),
         "lot_id_cell": v("lot_id_cell"),
         "lot_id_col": v("lot_id_col"),
+        "lot_id_pattern": v("lot_id_pattern"),
         "sheet_selector": grid.sheet_used if grid.sheet_used != "-" else None,
         "text_delimiter": grid.delimiter,
     }
