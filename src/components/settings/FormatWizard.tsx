@@ -1618,18 +1618,34 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
   )
 }
 
+/** The files this template has been saved with, to reopen one without
+ *  uploading it again. Every save records the file it used, so one file
+ *  re-saved five times was listed five times (绿星's CGMES2-01.csv) and the
+ *  list ran off the dialog. Shown once per file, newest first, three at a
+ *  time. Samples arrive newest first. */
+const SAMPLES_SHOWN = 3
+
 function SampleList({ samples, current, onOpen, t }: {
   samples: SavedSample[]
   current: string
   onOpen: (s: SavedSample) => void
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
+  const [all, setAll] = useState(false)
   if (samples.length === 0) {
     return <p className="text-[12px] text-text-muted pt-1">{t('wizard.noSamplesYet')}</p>
   }
+  const seen = new Set<string>()
+  const unique = samples.filter((s) => {
+    const key = s.fileToken || s.fileName
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const shown = all ? unique : unique.slice(0, SAMPLES_SHOWN)
   return (
     <div className="flex flex-col gap-1.5 pt-1">
-      {samples.map((s) => (
+      {shown.map((s) => (
         <button key={s.id} onClick={() => onOpen(s)} disabled={s.fileToken === current}
                 className={`flex items-center gap-2 text-left px-2.5 py-2 border
                             transition-colors ${
@@ -1643,6 +1659,12 @@ function SampleList({ samples, current, onOpen, t }: {
           </span>
         </button>
       ))}
+      {unique.length > SAMPLES_SHOWN && (
+        <button onClick={() => setAll(!all)}
+                className="self-start text-[11.5px] text-text-muted hover:text-accent cursor-pointer">
+          {all ? t('wizard.samplesFewer') : t('wizard.samplesAll', { n: unique.length })}
+        </button>
+      )}
     </div>
   )
 }

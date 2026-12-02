@@ -97,8 +97,11 @@ class VendorFormatCreate(_LayoutExtras):
     format_name: str
     header_row: int
     data_start_row: int
-    lower_limit_row: int
-    upper_limit_row: int
+    # Null when the file has no limit rows at all (广闳: header, then dies).
+    # The parser already reads such a file; only these schemas refused it, and
+    # the response schema refusing one row emptied the whole template list.
+    lower_limit_row: int | None = None
+    upper_limit_row: int | None = None
     electrical_start_col: int
     bin_col: int
     pass_rule: str | None = None
@@ -147,8 +150,8 @@ class VendorFormatResponse(_LayoutExtras):
     format_name: str | None
     header_row: int
     data_start_row: int
-    lower_limit_row: int
-    upper_limit_row: int
+    lower_limit_row: int | None = None      # see VendorFormatCreate
+    upper_limit_row: int | None = None
     electrical_start_col: int
     wafer_id_col: int | None
     bin_col: int
