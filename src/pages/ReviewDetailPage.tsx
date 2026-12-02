@@ -28,6 +28,9 @@ export default function ReviewDetailPage() {
   const [waferIds, setWaferIds] = useState<string[]>([])
   const [aiSummary, setAiSummary] = useState<string | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
+  // The model could not be reached; the text below is then the system's own
+  // statistics, and says so rather than passing for an AI summary.
+  const [aiFailed, setAiFailed] = useState(false)
   const [waferDbId, setWaferDbId] = useState<number | null>(null)
 
   const lotDbId = Number(lotId)
@@ -58,6 +61,8 @@ export default function ReviewDetailPage() {
   useEffect(() => {
     if (!waferDbId || !lotDbId) return
     setAiLoading(true)
+    setAiFailed(false)
+    setAiSummary(null)
     // Try reading cached summary first (GET) — match current language
     apiFetch<{ summary: string }>(`/ai/review-summary/${lotDbId}/${waferId}?lang=${encodeURIComponent(i18n.language)}`)
       .then(res => {
@@ -71,7 +76,7 @@ export default function ReviewDetailPage() {
           body: JSON.stringify({ lot_id: lotDbId, wafer_id: waferDbId, lang: i18n.language }),
         })
           .then(res => setAiSummary(res.summary))
-          .catch(() => null)
+          .catch(() => setAiFailed(true))
           .finally(() => setAiLoading(false))
       })
   }, [waferDbId, i18n.language])
@@ -421,6 +426,9 @@ export default function ReviewDetailPage() {
             </div>
           ) : (
             <div className="text-[13px] text-text-secondary leading-relaxed space-y-1">
+              {aiFailed && (
+                <p className="text-[12px] text-warning">{t('detail.aiUnavailable')}</p>
+              )}
               {(aiSummary || (detail ? (
                 detail.failCount > 0
                   ? t('detail.aiSummaryWithFail', { waferId, yield: detail.bin1Yield.toFixed(2), failCount: detail.failCount, paramCount: params.length })

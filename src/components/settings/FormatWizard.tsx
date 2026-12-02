@@ -589,6 +589,17 @@ export default function FormatWizard({
                   {grid.sheets.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               )}
+              {/* 广闳 puts failing dies on a second sheet with the same header;
+                  read alone, the yield comes out too high. Detection ticks this
+                  when another sheet's header matches; only those are merged. */}
+              {grid && grid.sheets.length > 1 && (
+                <label className="flex items-center gap-1.5 text-[11.5px] text-text-secondary
+                                  cursor-pointer" title={t('wizard.mergeSheetsHint')}>
+                  <input type="checkbox" checked={!!draft.merge_sheets}
+                         onChange={(e) => setField({ merge_sheets: e.target.checked })} />
+                  {t('wizard.mergeSheets')}
+                </label>
+              )}
               <span className="text-[11px] text-text-muted">
                 {grid?.nRows} × {grid?.nCols}
                 {grid?.delimiter ? ` · ${grid.delimiter}` : ''}
@@ -1588,6 +1599,7 @@ function AdvancedFields({ draft, onChange, t }: {
 const HISTORY_FIELD_LABEL: Record<string, string> = {
   ...FIELD_LABEL,
   format_name: 'wizard.templateName',
+  merge_sheets: 'wizard.mergeSheets',
   wafer_id_source: 'wizard.roleWafer',
   wafer_id_col: 'wizard.waferColumn',
   wafer_id_cell: 'wizard.cellAddress',

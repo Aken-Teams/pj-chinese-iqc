@@ -235,6 +235,65 @@ def _cache_key(path: str, sheet_selector, delimiter, max_rows):
             sheet_selector, delimiter, max_rows)
 
 
+def _header_key(grid: Grid, row: int) -> tuple:
+    """A header row as comparable text, trailing blanks dropped."""
+    cells = [None if v is None else str(v).strip().lower() for v in grid.row(row)]
+    while cells and not cells[-1]:
+        cells.pop()
+    return tuple(cells)
+
+
+def matching_sheets(grid: Grid, path: str, header_row: int | None,
+                    delimiter: str | None = None, max_rows: int | None = None) -> list[str]:
+    """The other worksheets whose header row reads exactly like `grid`'s.
+
+    Exactly, and non-empty: a summary or counter sheet beside the dies (莫迅's
+    "Counter", 祥瑞微's "statistic") has a different header and is left out.
+    """
+    if not header_row or len(grid.sheets) < 2:
+        return []
+    want = _header_key(grid, header_row)
+    if not any(want):
+        return []
+    out = []
+    for name in grid.sheets:
+        if name == grid.sheet_used:
+            continue
+        try:
+            other = open_grid(path, sheet_selector=name, delimiter=delimiter, max_rows=max_rows)
+        except Exception:  # noqa: BLE001 — an unreadable sheet is simply not merged
+            continue
+        if _header_key(other, header_row) == want:
+            out.append(name)
+    return out
+
+
+def merge_matching_sheets(grid: Grid, path: str, header_row: int | None,
+                          data_start_row: int | None, delimiter: str | None = None,
+                          max_rows: int | None = None) -> Grid:
+    """`grid` with the data rows of every matching sheet appended.
+
+    For testers that split one wafer across sheets — 广闳's DUT_DATA_PASS and
+    DUT_DATA_FAIL. The rows above `data_start_row` (header, limits) come from
+    the chosen sheet only. A new Grid is returned: the opened ones are cached
+    and shared, so they are never modified.
+    """
+    others = matching_sheets(grid, path, header_row, delimiter, max_rows)
+    if not others or not data_start_row:
+        return grid
+    rows = [list(r) for r in grid._rows]
+    for name in others:
+        # Trailing blank rows would read as the end of the data block, and the
+        # appended dies after them would never be reached.
+        while rows and not any(v not in (None, "") for v in rows[-1]):
+            rows.pop()
+        rows.extend(list(r) for r in open_grid(path, sheet_selector=name, delimiter=delimiter,
+                                               max_rows=max_rows)._rows[data_start_row - 1:])
+    merged = Grid(rows, grid.sheets, grid.sheet_used, grid.encoding, grid.delimiter)
+    merged.merged_sheets = [grid.sheet_used] + others
+    return merged
+
+
 def open_grid(path: str, sheet_selector: str | None = None,
               delimiter: str | None = None, max_rows: int | None = None) -> Grid:
     """Load any supported CP file into a Grid.

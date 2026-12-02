@@ -14,7 +14,15 @@ from app.schemas.ai import (
     AnomalyDetectRequest, AnomalyItem,
     ReviewSummaryRequest, ReviewSummaryResponse,
 )
-from app.services.ai_service import ai_service
+from app.services.ai_service import AIUnavailable, ai_service
+
+# What a failed summary used to be saved as. Rows like this are still in the
+# table from before failures were refused; they are not summaries.
+_FAILED_SUMMARY = "AI summary generation failed"
+
+
+def _unavailable(exc: AIUnavailable) -> HTTPException:
+    return HTTPException(503, "AI 暫時無法使用：%s" % exc)
 from app.services.wafer_map_service import get_wafer_stats, get_bin_distribution
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -52,17 +60,21 @@ def generate_summary(
         for r in results
     ]
 
-    summary_text = ai_service.generate_review_summary(
-        wafer_id=wafer.wafer_id,
-        lot_id=lot.lot_id,
-        stats=stats or {},
-        electrical_params=e_params,
-        bin_distribution=bins,
-        lang=req.lang,
-        user_id=current.id,
-        lot_db_id=lot.id,
-        wafer_db_id=wafer.id,
-    )
+    try:
+        summary_text = ai_service.generate_review_summary(
+            wafer_id=wafer.wafer_id,
+            lot_id=lot.lot_id,
+            stats=stats or {},
+            electrical_params=e_params,
+            bin_distribution=bins,
+            lang=req.lang,
+            user_id=current.id,
+            lot_db_id=lot.id,
+            wafer_db_id=wafer.id,
+        )
+    except AIUnavailable as exc:
+        # Nothing is stored: the next visit tries again.
+        raise _unavailable(exc)
 
     # Save to DB — one record per (lot, wafer, lang)
     existing = db.query(AiReviewSummary).filter(
@@ -78,7 +90,7 @@ def generate_summary(
             wafer_id=wafer.id,
             summary=summary_text,
             risk_level="low",
-            model_version="deepseek-chat",
+            model_version=ai_service.model.split("/")[-1][:20],  # column is String(20)
             lang=req.lang,
         ))
     db.commit()
@@ -104,7 +116,7 @@ def get_summary(lot_id: int, wafer_id: str, lang: str = "zh-TW", db: Session = D
         AiReviewSummary.lang == lang,
     ).first()
 
-    if not summary:
+    if not summary or (summary.summary or "").startswith(_FAILED_SUMMARY):
         raise HTTPException(404, "Summary not generated yet")
 
     return ReviewSummaryResponse(
@@ -233,21 +245,26 @@ def detect_anomalies(
             "max": max(maxs),
         }
 
-    # Delete existing unresolved anomalies for this lot+lang before writing new ones
+    try:
+        ai_results = ai_service.detect_anomalies(
+            lot_id=lot.lot_id,
+            params_stats=params_stats,
+            wafer_count=wafer_count,
+            lang=req.lang,
+            user_id=current.id,
+            lot_db_id=lot.id,
+        )
+    except AIUnavailable as exc:
+        # Not 「未檢測到異常」: nothing was checked. Earlier findings are kept.
+        raise _unavailable(exc)
+
+    # Replace the unresolved anomalies for this lot+lang only once there is a
+    # new answer to replace them with.
     db.query(AiAnomaly).filter(
         AiAnomaly.lot_id == lot.id,
         AiAnomaly.lang == req.lang,
         AiAnomaly.is_resolved == False,  # noqa: E712
     ).delete(synchronize_session=False)
-
-    ai_results = ai_service.detect_anomalies(
-        lot_id=lot.lot_id,
-        params_stats=params_stats,
-        wafer_count=wafer_count,
-        lang=req.lang,
-        user_id=current.id,
-        lot_db_id=lot.id,
-    )
 
     now = datetime.now()
     saved: list[AiAnomaly] = []

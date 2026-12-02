@@ -53,7 +53,7 @@ from app.services.parser.infer import (
 )
 from app.services.parser.layout_detect import Candidate
 from app.services.parser.dynamic_parser import DynamicParser
-from app.services.parser.grid import SUPPORTED_EXTENSIONS, is_supported, open_grid
+from app.services.parser.grid import SUPPORTED_EXTENSIONS, is_supported, matching_sheets, open_grid
 
 router = APIRouter(prefix="/api/format-wizard", tags=["format-wizard"])
 
@@ -132,6 +132,44 @@ def _wafer_from_filename(detection, file_name: str) -> None:
         "檔案內沒有片號，已改從檔名取「%s」。若不正確請在「片號來源」修改。" % best.preview)
 
 
+def _lot_from_filename(detection, file_name: str) -> None:
+    """When the file names no lot, take it from the name if the name says it.
+
+    广闳's CGNFP7-01_1992_9960_1341.xls: lot CGNFP7 ahead of wafer 01, and
+    nothing inside the sheet. Only a rule that reads any lot is applied (a
+    labelled 批号, or "before -NN"); a literal match of this one lot never is.
+    """
+    if any(detection.value(k) for k in ("lot_id_cell", "lot_id_col", "lot_id_label")):
+        return
+    best = next((o for o in infer_from_filename(file_name, "lot")
+                 if o.recommended and o.key in ("labelled", "before_wafer")), None)
+    if not best:
+        return
+    why = "檔案內找不到批號；%s，讀到「%s」" % (best.note, best.preview)
+    detection.fields["lot_id_filename_pattern"] = Candidate(
+        best.fields["lot_id_filename_pattern"], 0.8, why)
+    detection.warnings.append(
+        "檔案內沒有批號，已改從檔名取「%s」。若不正確請在「產品型號與批號」修改。" % best.preview)
+
+
+def _propose_merge(detection, grid, path: str) -> None:
+    """Offer to read matching worksheets together (广闳: PASS + FAIL sheets).
+
+    Only when another sheet's header row is identical to the detected one, so
+    a summary or counter sheet beside the dies never triggers it.
+    """
+    header = detection.value("header_row")
+    others = matching_sheets(grid, path, header, delimiter=grid.delimiter)
+    if not others:
+        return
+    names = "、".join([grid.sheet_used] + others)
+    why = "工作表 %s 的標題列相同，合併讀取" % names
+    detection.fields["merge_sheets"] = Candidate(True, 0.9, why)
+    detection.warnings.append(
+        "這個檔案有 %d 個工作表標題相同（%s），已設為合併讀取，"
+        "否則只會讀到其中一個（例如不良品放在另一個工作表）。" % (len(others) + 1, names))
+
+
 def _template_from(detection, grid, file_name: str) -> dict:
     """Turn detected candidates into a payload the format endpoints accept."""
     v = detection.value
@@ -164,8 +202,10 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "lot_id_cell": v("lot_id_cell"),
         "lot_id_col": v("lot_id_col"),
         "lot_id_pattern": v("lot_id_pattern"),
+        "lot_id_filename_pattern": v("lot_id_filename_pattern"),
         "sheet_selector": grid.sheet_used if grid.sheet_used != "-" else None,
         "text_delimiter": grid.delimiter,
+        "merge_sheets": v("merge_sheets"),
     }
     return {k: val for k, val in template.items() if val is not None}
 
@@ -222,6 +262,8 @@ async def detect(
         grid, use_ai=use_ai, verify=verify, user_id=user.id)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     _wafer_from_filename(detection, (file.filename if file else token) or token)
+    _lot_from_filename(detection, (file.filename if file else token) or token)
+    _propose_merge(detection, grid, path)
 
     populated = [c for c in detection.fields.values() if c]
     stats = DetectStats(

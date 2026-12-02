@@ -498,6 +498,8 @@
     "waferNameOptions": "從檔名找到的片號，點一下即可套用（不用自己寫正則）：",
     "waferSuggest": "檔名裡有片號「{{value}}」，要從檔名讀取嗎？",
     "waferSuggestApply": "套用",
+    "mergeSheets": "合併工作表",
+    "mergeSheetsHint": "把標題列相同的工作表一起讀取（例如不良品放在另一個工作表）。標題不同的工作表（如統計表）不會合併。",
     "waferColumn": "片號所在欄",
     "cellAddressHint": "可輸入 B4 或 4,2；也可點左側表格的儲存格",
     "labelTextHint": "系統會找到這段文字，取它右邊的值。列位置浮動時適用。",

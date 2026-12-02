@@ -2,7 +2,7 @@ import math
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -37,6 +37,13 @@ def _est_cost(prompt_tokens: int, completion_tokens: int) -> float:
     return round(cost, 4)
 
 
+def _paid(col):
+    """Tokens of `col` billed by a paid API. Calls to the on-premise model are
+    metered too, but cost nothing per call and must not be priced at DeepSeek's
+    list rate."""
+    return func.coalesce(func.sum(case((AiTokenUsage.model.like("deepseek%"), col), else_=0)), 0)
+
+
 def _apply_site(query, site: str):
     """Scope AI usage to one AD site (廠區) via the analyzed lot's domain."""
     if site:
@@ -56,13 +63,15 @@ def usage_summary(
         func.coalesce(func.sum(AiTokenUsage.prompt_tokens), 0),
         func.coalesce(func.sum(AiTokenUsage.completion_tokens), 0),
         func.coalesce(func.sum(AiTokenUsage.total_tokens), 0),
+        _paid(AiTokenUsage.prompt_tokens),
+        _paid(AiTokenUsage.completion_tokens),
     ), site).one()
     totals = AiUsageTotals(
         calls=int(t[0] or 0),
         promptTokens=int(t[1] or 0),
         completionTokens=int(t[2] or 0),
         totalTokens=int(t[3] or 0),
-        estCost=_est_cost(int(t[1] or 0), int(t[2] or 0)),
+        estCost=_est_cost(int(t[4] or 0), int(t[5] or 0)),
         currency=settings.AI_PRICE_CURRENCY,
     )
 
@@ -74,6 +83,8 @@ def usage_summary(
                 func.coalesce(func.sum(AiTokenUsage.prompt_tokens), 0),
                 func.coalesce(func.sum(AiTokenUsage.completion_tokens), 0),
                 func.coalesce(func.sum(AiTokenUsage.total_tokens), 0),
+                _paid(AiTokenUsage.prompt_tokens),
+                _paid(AiTokenUsage.completion_tokens),
             ), site)
             .group_by(col)
             .order_by(func.sum(AiTokenUsage.total_tokens).desc())
@@ -86,7 +97,7 @@ def usage_summary(
                 promptTokens=int(r[2] or 0),
                 completionTokens=int(r[3] or 0),
                 totalTokens=int(r[4] or 0),
-                estCost=_est_cost(int(r[2] or 0), int(r[3] or 0)),
+                estCost=_est_cost(int(r[5] or 0), int(r[6] or 0)),
             )
             for r in rows
         ]

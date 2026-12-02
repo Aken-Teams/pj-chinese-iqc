@@ -10,7 +10,12 @@ class Settings(BaseSettings):
     MYSQL_USER: str = "root"
     MYSQL_PASSWORD: str = ""
 
-    # AI
+    # AI review summary / anomaly detection.
+    # "local" (default) uses the on-premise gateway below and costs nothing per
+    # call; DeepSeek is used only when AI_PROVIDER="deepseek", or when no local
+    # gateway is configured. Moved off DeepSeek by default after its key lapsed
+    # (2026-12) and both features failed — the summary showing a raw 401.
+    AI_PROVIDER: str = "local"
     DEEPSEEK_API_KEY: str = ""
 
     # On-premise LLM gateway (OpenAI-compatible). Used for CP file layout
@@ -26,6 +31,9 @@ class Settings(BaseSettings):
     LLM_DETECT_MODEL: str = "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"
     LLM_VERIFY_MODEL: str = "mlx-community/gemma-3-27b-it-qat-4bit"
     LLM_TIMEOUT_SECONDS: float = 90.0
+    # Model for the review summary and anomaly detection on the local gateway.
+    # Blank = LLM_DETECT_MODEL, the one already loaded for layout detection.
+    LLM_CHAT_MODEL: str = ""
 
     # AI token pricing (per 1,000,000 tokens) for the admin usage console's
     # cost estimate. Defaults follow DeepSeek deepseek-chat list pricing (USD);

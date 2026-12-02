@@ -89,6 +89,8 @@ export interface VendorFormat {
   param_cols?: number[] | null
   /** 'tab' | 'comma', or null to sniff. */
   text_delimiter?: string | null
+  /** Read every worksheet whose header row matches as one block (广闳: PASS + FAIL sheets). */
+  merge_sheets?: boolean
 
   /** AD site (廠區) this template belongs to; null = unassigned (all sites). */
   domain?: string | null

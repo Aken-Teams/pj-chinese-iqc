@@ -158,3 +158,63 @@ def test_the_endpoint_answers_for_the_wafer():
     assert out[0]["preview"] == "02"
     assert out[0]["recommended"] is True
     assert re.search(out[0]["fields"]["wafer_id_pattern"], "S1XK101-AM267444M_02").group(1) == "02"
+
+
+# ---------------------------------------------------------------------------
+# The lot ahead of the wafer: 广闳's CGNFP7-01_1992_9960_1341.xls
+# ---------------------------------------------------------------------------
+
+GH = "CGNFP7-01_1992_9960_1341.xls"
+
+
+def _lot_best(name):
+    from app.services.parser.infer import infer_from_filename
+    return next((o for o in infer_from_filename(name, "lot") if o.recommended), None)
+
+
+def test_the_lot_is_what_comes_before_the_wafer():
+    best = _lot_best(GH)
+    assert best.preview == "CGNFP7"
+    # A rule, not the literal: the next lot must read too.
+    assert "CGNFP7" not in best.fields["lot_id_filename_pattern"]
+    pattern = best.fields["lot_id_filename_pattern"]
+    for name, lot in ((GH, "CGNFP7"), ("CGNFP8-12_2001_9960_1402.xls", "CGNFP8"),
+                      ("H2XR46.1-03.csv", "H2XR46.1")):
+        stem = name.rsplit(".", 1)[0]
+        assert re.search(pattern, stem).group(1) == lot
+
+
+def test_the_parser_reads_lot_and_wafer_from_the_name(tmp_path):
+    from app.routers.format_wizard import _draft_parser
+    p = tmp_path / GH.replace(".xls", ".csv")   # CSV text; the stem is what the rules read
+    rows = ["SITE_NO,DUT_NO,DUT_PASS,SW_BIN,T_TIME,X,Y,DATA_NUM,VGS(TH),IGSSF", ""]
+    rows += ["%d,%d,True,1,600,%d,1,10,1.85,1.2" % (i % 4 + 1, i, i) for i in range(1, 11)]
+    p.write_text("\n".join(rows), encoding="utf-8")
+    res = _draft_parser("GH", dict(
+        header_row=1, data_start_row=3, electrical_start_col=9, bin_col=4, x_coord_col=6,
+        y_coord_col=7, wafer_id_source="filename", wafer_id_pattern=r"-(\d+)",
+        lot_id_filename_pattern=_lot_best(GH).fields["lot_id_filename_pattern"])).parse(str(p))
+    assert res.lot_id == "CGNFP7"
+    assert [w.wafer_id for w in res.wafers] == ["01"]
+
+
+def test_a_labelled_lot_still_wins():
+    """無錫's own naming states it: …批号FA5Z-3372，号001."""
+    assert _lot_best("供应商：新洁能，型号NCETSG340KAA, 批号FA5Z-3372，号001.TXT").preview == "FA5Z-3372"
+
+
+def test_a_name_without_lot_and_wafer_offers_no_rule():
+    assert _lot_best("AM267444M.xls") is None
+    assert _lot_best("S1XK101-AM267444M_02.xls") is None   # XSW: no "-NN" after the first token
+
+
+def test_detection_takes_the_lot_from_the_name_only_when_the_file_has_none():
+    from app.routers.format_wizard import _lot_from_filename
+    det = LayoutDetection()
+    _lot_from_filename(det, GH)
+    assert re.search(det.value("lot_id_filename_pattern"), "CGNFP7-01_1992_9960_1341").group(1) == "CGNFP7"
+
+    found = LayoutDetection()
+    found.fields["lot_id_cell"] = Candidate("4,2", 0.9, "")
+    _lot_from_filename(found, GH)
+    assert found.fields.get("lot_id_filename_pattern") is None

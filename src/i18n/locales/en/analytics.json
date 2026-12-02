@@ -19,7 +19,8 @@
     "title": "AI Anomaly Detection",
     "description": "Machine learning models continuously monitor electrical parameter trends and automatically detect anomalous patterns",
     "confidence": "Confidence",
-    "analyzing": "AI analyzing..."
+    "analyzing": "AI analyzing...",
+    "unavailable": "AI anomaly detection is unavailable right now; this lot has not been checked. Please try again later."
   },
   "correlation": {
     "title": "Parameter Correlation Matrix"

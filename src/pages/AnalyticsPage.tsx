@@ -312,6 +312,9 @@ export default function AnalyticsPage() {
   const [dist, setDist] = useState<DistributionResponse | null>(null)
   const [corr, setCorr] = useState<CorrelationResponse | null>(null)
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([])
+  // The check could not run (model down). Shown instead of 「未檢測到異常」,
+  // which used to appear for lots that were never looked at.
+  const [anomalyFailed, setAnomalyFailed] = useState(false)
   const [corrHover, setCorrHover] = useState<{ ri: number; ci: number; x: number; y: number } | null>(null)
 
   useEffect(() => {
@@ -343,11 +346,13 @@ export default function AnalyticsPage() {
   const loadAnomalies = useCallback(async (lotId: number, lang: string) => {
     setAnomalyLoading(true)
     setAnomalies([])
+    setAnomalyFailed(false)
     try {
       const result = await detectAnomalies(lotId, lang)
       setAnomalies(result)
     } catch {
       setAnomalies([])
+      setAnomalyFailed(true)
     } finally {
       setAnomalyLoading(false)
     }
@@ -375,6 +380,7 @@ export default function AnalyticsPage() {
     setDist(null)
     setCorr(null)
     setAnomalies([])
+    setAnomalyFailed(false)
   }
 
   const handleLotChange = async (lotId: number, productId: number, site: string) => {
@@ -594,7 +600,9 @@ export default function AnalyticsPage() {
                         </div>
                       </div>
                     )
-                  }) : (
+                  }) : anomalyFailed ? (
+                    <div className="text-warning text-[12.5px] py-4 text-center">{t('anomaly.unavailable')}</div>
+                  ) : (
                     <div className="text-text-muted text-sm py-4 text-center">{t('noAnomalies')}</div>
                   )}
                 </div>

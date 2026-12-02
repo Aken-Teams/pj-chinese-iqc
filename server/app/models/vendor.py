@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, UniqueConstraint, JSON, func
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, UniqueConstraint, JSON, func
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -129,6 +130,12 @@ class VendorFormat(Base):
 
     # Delimiter for text dumps: "tab", "comma", or null to sniff.
     text_delimiter = Column(String(10), nullable=True)
+
+    # Read every worksheet whose header row matches the chosen one, as one
+    # block. 广闳 (無錫, 2026-12) splits its dies into DUT_DATA_PASS and
+    # DUT_DATA_FAIL; reading one sheet dropped every failing die and over-stated
+    # the yield. Off by default: no existing template reads differently.
+    merge_sheets = Column(Boolean, nullable=False, default=False, server_default=sa_false())
     # AD site (廠區) this template belongs to. The SAME supplier can ship a
     # different CP file format to different sites, so templates are per-site;
     # upload detection only tries the uploader's own templates (no cross-site

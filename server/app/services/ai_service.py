@@ -1,4 +1,6 @@
 import json
+import re
+
 from openai import OpenAI
 from app.config import settings
 
@@ -27,7 +29,7 @@ def record_token_usage(
     try:
         db.add(AiTokenUsage(
             feature=feature,
-            model=model,
+            model=(model or "")[:50],  # column is String(50)
             prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
             completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
             total_tokens=getattr(usage, "total_tokens", 0) or 0,
@@ -43,12 +45,67 @@ def record_token_usage(
         db.close()
 
 
+class AIUnavailable(Exception):
+    """The model could not be reached or gave nothing usable.
+
+    Raised rather than returned, so a failure is never mistaken for a result:
+    the summary used to store "AI summary generation failed: …401…" as the
+    wafer's summary (served from then on, even after the key was fixed), and
+    anomaly detection turned the same failure into 「未檢測到異常」.
+    """
+
+
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def _clean(text: str | None) -> str:
+    """Model text without a reasoning block some local models prepend."""
+    return _THINK.sub("", text or "").strip()
+
+
+def parse_json_list(text: str | None) -> list:
+    """The JSON array in a model's reply, however it is wrapped.
+
+    DeepSeek honoured response_format and returned bare JSON; a local model may
+    put it in a ```json fence, or wrap it as {"anomalies": [...]}. Anything that
+    is not JSON at all raises — it is not "no anomalies".
+    """
+    body = _clean(text)
+    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S)
+    if fence:
+        body = fence.group(1).strip()
+    try:
+        data = json.loads(body)
+    except ValueError:
+        start = min((i for i in (body.find("["), body.find("{")) if i >= 0), default=-1)
+        if start < 0:
+            raise AIUnavailable("回應不是 JSON")
+        try:
+            data, _ = json.JSONDecoder().raw_decode(body[start:])
+        except ValueError as exc:
+            raise AIUnavailable("回應不是 JSON") from exc
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("anomalies", "items", "results", "data"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return []
+    raise AIUnavailable("回應格式不符")
+
+
 class AIService:
     def __init__(self):
-        self.client = OpenAI(
-            api_key=settings.DEEPSEEK_API_KEY,
-            base_url="https://api.deepseek.com",
-        )
+        self.local = settings.AI_PROVIDER.lower() != "deepseek" and bool(settings.LLM_BASE_URL)
+        if self.local:
+            self.client = OpenAI(base_url=settings.LLM_BASE_URL,
+                                 api_key=settings.LLM_API_KEY or "not-needed",
+                                 timeout=settings.LLM_TIMEOUT_SECONDS)
+            self.model = settings.LLM_CHAT_MODEL or settings.LLM_DETECT_MODEL
+        else:
+            self.client = OpenAI(api_key=settings.DEEPSEEK_API_KEY,
+                                 base_url="https://api.deepseek.com")
+            self.model = "deepseek-chat"
 
     def _chat_completion(
         self,
@@ -57,7 +114,7 @@ class AIService:
         messages: list[dict],
         max_tokens: int,
         temperature: float,
-        model: str = "deepseek-chat",
+        model: str | None = None,
         response_format: dict | None = None,
         lang: str | None = None,
         user_id: int | None = None,
@@ -66,13 +123,16 @@ class AIService:
     ):
         """Single choke point for all LLM calls — every AI feature goes through
         here, so token usage is always metered (see record_token_usage)."""
+        model = model or self.model
         kwargs = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature)
-        if response_format:
+        # A local gateway may reject response_format; the prompt asks for JSON
+        # and parse_json_list reads it however it comes back.
+        if response_format and not self.local:
             kwargs["response_format"] = response_format
         response = self.client.chat.completions.create(**kwargs)
         record_token_usage(
             feature=feature,
-            model=model,
+            model=(model or "")[:50],  # column is String(50)
             usage=getattr(response, "usage", None),
             lang=lang,
             user_id=user_id,
@@ -149,9 +209,12 @@ class AIService:
                 lot_id=lot_db_id,
                 wafer_id=wafer_db_id,
             )
-            return response.choices[0].message.content or ""
-        except Exception as e:
-            return f"AI summary generation failed: {str(e)}"
+        except Exception as exc:  # noqa: BLE001 — any transport/auth failure
+            raise AIUnavailable(str(exc)[:300]) from exc
+        text = _clean(response.choices[0].message.content)
+        if not text:
+            raise AIUnavailable("模型沒有回應內容")
+        return text
 
     def _build_prompt(
         self,
@@ -275,17 +338,9 @@ class AIService:
                 user_id=user_id,
                 lot_id=lot_db_id,
             )
-            content = response.choices[0].message.content or "[]"
-            data = json.loads(content)
-            if isinstance(data, list):
-                return data
-            # Handle {"anomalies": [...]} or {"items": [...]} wrapping
-            for key in ("anomalies", "items", "results", "data"):
-                if key in data and isinstance(data[key], list):
-                    return data[key]
-            return []
-        except Exception:
-            return []
+        except Exception as exc:  # noqa: BLE001 — any transport/auth failure
+            raise AIUnavailable(str(exc)[:300]) from exc
+        return [d for d in parse_json_list(response.choices[0].message.content) if isinstance(d, dict)]
 
 
 # Singleton

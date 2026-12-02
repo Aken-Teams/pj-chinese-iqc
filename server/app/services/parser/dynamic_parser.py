@@ -12,7 +12,7 @@ import os
 import re
 
 from .base import BaseParser, ParseResult, ParsedWafer, ParsedDie, ParsedCpSpec
-from .grid import Grid, open_grid, parse_cell_ref, split_sheet_ref
+from .grid import Grid, merge_matching_sheets, open_grid, parse_cell_ref, split_sheet_ref
 from .measure import to_float
 from .testdate import parse_test_date
 
@@ -58,7 +58,8 @@ class DynamicParser(BaseParser):
                  unit_row: int | None = None,
                  sheet_selector: str | None = None,
                  param_cols: list | None = None,
-                 text_delimiter: str | None = None):
+                 text_delimiter: str | None = None,
+                 merge_sheets: bool | None = False):
         self.vendor_code = vendor_code
         self.HEADER_ROW = header_row
         self.DATA_START_ROW = data_start_row
@@ -103,6 +104,7 @@ class DynamicParser(BaseParser):
         self.SHEET_SELECTOR = sheet_selector or None
         self.PARAM_COLS = list(param_cols) if param_cols else None
         self.TEXT_DELIMITER = text_delimiter or None
+        self.MERGE_SHEETS = bool(merge_sheets)
 
     # ------------------------------------------------------------------
     @classmethod
@@ -150,6 +152,7 @@ class DynamicParser(BaseParser):
             sheet_selector=g("sheet_selector"),
             param_cols=g("param_cols"),
             text_delimiter=g("text_delimiter"),
+            merge_sheets=g("merge_sheets"),
         )
 
     # --- helpers -------------------------------------------------------
@@ -164,8 +167,12 @@ class DynamicParser(BaseParser):
         return to_float(val)
 
     def _open(self, filepath: str, max_rows: int | None = None) -> Grid:
-        return open_grid(filepath, sheet_selector=self.SHEET_SELECTOR,
+        grid = open_grid(filepath, sheet_selector=self.SHEET_SELECTOR,
                          delimiter=self.TEXT_DELIMITER, max_rows=max_rows)
+        if self.MERGE_SHEETS:
+            grid = merge_matching_sheets(grid, filepath, self.HEADER_ROW, self.DATA_START_ROW,
+                                         delimiter=self.TEXT_DELIMITER, max_rows=max_rows)
+        return grid
 
     def _param_columns(self, grid: Grid) -> list[int]:
         """Electrical columns, 1-indexed.

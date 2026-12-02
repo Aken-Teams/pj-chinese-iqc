@@ -258,6 +258,11 @@ def infer_metadata(grid: Grid, row: int, col: int, role: str,
     return result
 
 
+# A file name that opens with "<lot>-<wafer>": CGNFP7-01_1992_9960_1341.
+# The lot is a single token (no CJK, no spaces), and the wafer 1–3 digits
+# followed by a separator or the end.
+_LOT_HEAD = r"^([A-Za-z0-9][A-Za-z0-9.]*?)-\d{1,3}(?=[_.\s(]|$)"
+
 # A browser saving a second copy appends " (1)"; the wafer number is before it.
 _COPY_SUFFIX = r"(?:\s*\(\d+\))?$"
 # "号001" in 無錫's names, but not the 号 of 批号 / 型号, which precede ids.
@@ -342,6 +347,17 @@ def infer_from_filename(file_name: str, role: str) -> list[InferOption]:
                 key="labelled", label=f"從檔名的標記取「{m.group(1)}」",
                 preview=m.group(1), fields={field_name: pattern},
                 recommended=True, note="檔名有「型号 / 批号」標記"))
+
+    # The lot ahead of its wafer number: 广闳 names a file CGNFP7-01_1992_….xls,
+    # lot CGNFP7, wafer 01. Offered as a rule — "what comes before -NN" — not as
+    # the literal "CGNFP7", which would match this one lot and no other.
+    if role == "lot" and not out:
+        head = re.match(_LOT_HEAD, stem)
+        if head:
+            out.append(InferOption(
+                key="before_wafer", label=f"取「{head.group(1)}」（片號前面那段）",
+                preview=head.group(1), fields={field_name: _LOT_HEAD},
+                recommended=True, note="檔名是「批號-片號」，換批號也讀得到"))
 
     for seg in _segments(stem):
         # Skip anything carrying CJK: those are the field labels ("型号…"),
