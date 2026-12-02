@@ -678,6 +678,11 @@
     "rulesPage": "Review rules",
     "goProduct": "Open the rules for \"{{name}}\"",
     "askTitle": "Template saved. Import this file's specs?",
-    "skip": "Not now"
+    "skip": "Not now",
+    "askProduct": "This CP file names no product (the template takes it at upload). Choose the product these limits go to:",
+    "pickProduct": "Choose or type a product",
+    "useNewProduct": "Use \"{{code}}\" (new product)",
+    "next": "Next",
+    "sampleChooseProduct": "Product chosen on the next step"
   }
 }

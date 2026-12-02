@@ -340,6 +340,8 @@ export interface TemplateSample {
   product_code: string | null
   display_name: string | null
   product_exists: boolean
+  /** The file names no 型號 (template takes it at upload): chosen next. */
+  needs_product?: boolean
 }
 
 export interface TemplateImportPreview {
@@ -349,10 +351,15 @@ export interface TemplateImportPreview {
   file_name: string
   vendor_code: string | null
   product_id: number | null
-  product_code: string
+  /** Null while needs_product: nothing to import to yet. */
+  product_code: string | null
   display_name: string | null
   domain: string | null
   product_exists: boolean
+  /** The file names no 型號; choose one and preview again. rows is empty. */
+  needs_product?: boolean
+  /** False when product_code is the one chosen, not the file's. */
+  product_from_file?: boolean
   rows: TemplateImportRow[]
 }
 
@@ -376,17 +383,20 @@ export async function listTemplateSamples(formatId: number): Promise<TemplateSam
 /** Read one of the template's samples and say what importing would do.
  *  Writes nothing. */
 export async function previewTemplateImport(
-  formatId: number, sampleId: number,
+  formatId: number, sampleId: number, productCode?: string | null,
 ): Promise<TemplateImportPreview> {
   return apiFetch('/rules/template-import/preview', {
     method: 'POST',
-    body: JSON.stringify({ format_id: formatId, sample_id: sampleId }),
+    body: JSON.stringify({ format_id: formatId, sample_id: sampleId,
+                           product_code: productCode || null }),
   })
 }
 
 export async function confirmTemplateImport(req: {
   format_id: number
   sample_id: number
+  /** For a file that names no 型號: the one chosen. */
+  product_code?: string | null
   create: string[]
   update: string[]
 }): Promise<TemplateImportResult> {

@@ -26,8 +26,16 @@ from .grid import Grid
 from .measure import parse_measure
 
 MAX_SCAN_ROWS = 120      # header/metadata region worth searching
+# How far down the die block may start. Searched further than the header
+# region because a tester can put a long summary first: 天狼芯's STS8202 dump
+# (無錫, 2026-12) has 140-odd rows of site and bin statistics, and its dies
+# start at row 167. Scanning 120 rows, the 13-row bin table was the longest
+# numeric block in view and was taken for the data.
+DATA_SCAN_ROWS = 400
 MAX_SCAN_COLS = 60
 _MIN_DATA_RUN = 4        # consecutive similar rows before we call it "data"
+_BRIDGE_ROWS = 3         # unlike rows a die block may run through (unmeasured dies)
+_BRIDGE_MIN_RUN = 8      # ...only between two runs at least this long
 # How far above the data block to look for headers and limit rows. 天狼芯
 # stacks six Bias rows plus a statistics block between its header (r15) and
 # its data (r37), so a short lookback misses the header entirely.
@@ -40,12 +48,14 @@ def _rx(*parts: str) -> re.Pattern:
     return re.compile("|".join(parts))
 
 
+# "UpLimit"/"LowLimit" (莫迅) before "^max$"/"^min$": the same file has Min
+# and Max statistics rows below its limits, and those were being chosen.
 UPPER_LIMIT_HINTS = _rx(
-    r"upperlimit", r"maxlimit", r"specmax", r"^max$", r"^limitu$", r"^usl$",
+    r"upperlimit", r"uplimit", r"maxlimit", r"specmax", r"^max$", r"^limitu$", r"^usl$",
     r"上限", r"規格上限", r"规格上限", r"最大值?限",
 )
 LOWER_LIMIT_HINTS = _rx(
-    r"lowerlimit", r"minlimit", r"specmin", r"^min$", r"^limitl$", r"^lsl$",
+    r"lowerlimit", r"lowlimit", r"minlimit", r"specmin", r"^min$", r"^limitl$", r"^lsl$",
     r"下限", r"規格下限", r"规格下限", r"最小值?限",
 )
 # Rows that mimic limit rows and must never be chosen as one.
@@ -188,7 +198,7 @@ def _detect_data_start(grid: Grid, sigs: list[str], max_col: int) -> Optional[Ca
     has to look like the same table where it has values at all, and to carry
     enough of them that a nearly-empty separator cannot join.
     """
-    best_len, best_at = 0, None
+    runs: list[tuple[int, int, str]] = []     # (first row, row after, signature)
     r = 1
     while r <= len(sigs):
         if _numeric_ratio(sigs[r - 1]) < 0.5:
@@ -197,13 +207,31 @@ def _detect_data_start(grid: Grid, sigs: list[str], max_col: int) -> Optional[Ca
         base = sigs[r - 1]
         floor = max(2, _filled(base) // 3)
         run = r + 1
-        while run <= len(sigs) \
-                and _filled(sigs[run - 1]) >= floor \
-                and _overlap_similarity(sigs[run - 1], base) > 0.85:
+        while run <= len(sigs)                 and _filled(sigs[run - 1]) >= floor                 and _overlap_similarity(sigs[run - 1], base) > 0.85:
             run += 1
-        if run - r > best_len:
-            best_len, best_at = run - r, r
+        runs.append((r, run, base))
         r = max(run, r + 1)
+
+    # A die the tester did not measure writes text in its value columns —
+    # 绿星's "Untest" across a whole row — and cuts one die block in two. Two
+    # long runs of the same table with only a row or three between them are one
+    # block. Both must be long: a pair of limit rows is never joined to the dies
+    # across the header between them.
+    merged: list[tuple[int, int, str]] = []
+    for run in runs:
+        if merged:
+            first, after, base = merged[-1]
+            if (run[0] - after <= _BRIDGE_ROWS
+                    and after - first >= _BRIDGE_MIN_RUN and run[1] - run[0] >= _BRIDGE_MIN_RUN
+                    and _overlap_similarity(run[2], base) > 0.85):
+                merged[-1] = (first, run[1], base)
+                continue
+        merged.append(run)
+
+    best_len, best_at = 0, None
+    for first, after, _ in merged:
+        if after - first > best_len:
+            best_len, best_at = after - first, first
     if best_at is None or best_len < _MIN_DATA_RUN:
         return None
     conf = 0.95 if best_len >= 20 else 0.8 if best_len >= 8 else 0.6
@@ -348,6 +376,31 @@ def _detect_electrical_start(grid: Grid, upper: Optional[Candidate],
     return None
 
 
+def _is_key_value_row(grid: Grid, row: int, max_col: int) -> bool:
+    """A row of "label  value" pairs with gaps between them — file metadata,
+    not a header naming columns.
+
+    莫迅 writes "Product | MMP7205R | … | Lot Number | L03499" and
+    "Test Program | … | WaferId | 1" above its die table. Read as headers they
+    named column 6 the wafer and the lot, which pushed the electrical start one
+    column right and read a measurement as the wafer id. A header row names
+    columns side by side — at least three in a row; a metadata row is pairs
+    with gaps between them. (Counting density instead caught 东部高科's real
+    id header, WAFER ID | BIN | XCORD | YCORD with one stray cell far right.)
+    """
+    filled = [c for c in range(1, max_col + 1) if grid.cell(row, c) is not None]
+    if len(filled) < 2:
+        return False
+    runs, longest, prev, cur = 0, 0, None, 0
+    for c in filled:
+        cur = cur + 1 if prev is not None and c == prev + 1 else 1
+        if cur == 1:
+            runs += 1
+        longest = max(longest, cur)
+        prev = c
+    return runs >= 2 and longest <= 2
+
+
 def _split_header_rows(grid: Grid, candidates: list[tuple[int, int]],
                        elec_start: Optional[int],
                        max_col: int) -> tuple[Optional[Candidate], Optional[Candidate]]:
@@ -377,6 +430,7 @@ def _split_header_rows(grid: Grid, candidates: list[tuple[int, int]],
         # the right, and demanding a completely empty tail handed the role to a
         # metadata row instead.
         if len(before) >= 2 and len(before) > len(after) \
+                and not _is_key_value_row(grid, r, max_col) \
                 and (id_score is None or len(before) > id_score):
             id_row, id_score = r, len(before)
 
@@ -658,7 +712,7 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     """Infer a VendorFormat descriptor from a sample file."""
     det = LayoutDetection()
     max_col = min(grid.n_cols or MAX_SCAN_COLS, MAX_SCAN_COLS)
-    scan_to = min(grid.n_rows, MAX_SCAN_ROWS)
+    scan_to = min(grid.n_rows, DATA_SCAN_ROWS)
     sigs = [_signature(grid, r, max_col) for r in range(1, scan_to + 1)]
 
     data = _detect_data_start(grid, sigs, max_col)
@@ -677,7 +731,8 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     # Header rows are ranked first so the id columns can be named, because the
     # electrical block can only start after the last id column.
     hdr_candidates = _header_candidates(grid, data_start, max_col)
-    labelled_cols = _label_id_columns(grid, [r for r, _ in hdr_candidates], max_col)
+    labelled_cols = _label_id_columns(
+        grid, [r for r, _ in hdr_candidates if not _is_key_value_row(grid, r, max_col)], max_col)
     after_col = max((c for c, _r, _l in labelled_cols.values()), default=0)
 
     elec = _detect_electrical_start(grid, upper, lower, max_col, after_col=after_col)

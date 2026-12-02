@@ -15,7 +15,10 @@ and nothing would say so.
 
 What it writes, and what it does not:
 
-  * the 型號 is the Product ID in the file, never one typed by a person;
+  * the 型號 is the Product ID in the file. Only when the file names none —
+    广闳, whose template takes the 型號 at upload — does the person choose it,
+    exactly as they do when uploading; a file that names one is never
+    overridden;
   * only Q1 (CP 上下限). TMTT and 特規 are the customer's own limits and no
     CP file knows them;
   * a rule that already exists is changed only when the person ticks it — a
@@ -41,7 +44,7 @@ from app.models.review import ReviewRule, RuleRevision
 from app.models.user import User
 from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 from app.routers.rules import _file_revision, _rules_count
-from app.routers.upload import _clean_id
+from app.routers.upload import _choose_product, _clean_id, _ERR
 from app.services import audit
 from app.services.param_resolve import resolve
 from app.services.parser.dynamic_parser import DynamicParser
@@ -56,6 +59,9 @@ class PreviewRequest(BaseModel):
     format_id: int
     # One of this template's samples; null for the newest.
     sample_id: int | None = None
+    # The 型號 to import to, for a file that names none (product chosen at
+    # upload). Ignored-but-checked when the file does name one.
+    product_code: str | None = None
 
 
 class ConfirmRequest(PreviewRequest):
@@ -130,14 +136,17 @@ def _read(db: Session, fmt: VendorFormat, path: str):
         raise HTTPException(400, "樣本檔用模板「%s」讀取失敗：%s"
                             % (fmt.format_name or fmt.id, str(e)[:200]))
     code = _clean_id(result.product_id)
-    if not code:
-        raise HTTPException(400, "這份樣本檔讀不到型號（Product ID），無法決定規格要帶到哪個型號。"
-                                 "請到「打開模板」確認型號來源的設定。")
     specs = [s for s in result.cp_specs if (s.param_name or "").strip()]
     if not specs:
         raise HTTPException(400, "這份樣本檔用模板「%s」讀不到任何電性項目。"
                             % (fmt.format_name or fmt.id))
     return code, specs
+
+
+def _target(file_code: str | None, chosen: str | None) -> str | None:
+    """The 型號 to import to: the file's, else the one chosen. The two
+    disagreeing is refused, the same rule as at upload."""
+    return _choose_product(file_code, chosen, _ERR["zh-TW"])
 
 
 def _same(a, b) -> bool:
@@ -216,6 +225,8 @@ def list_samples(format_id: int, db: Session = Depends(get_db),
             "product_code": code,
             "display_name": product.display_name if product else None,
             "product_exists": product is not None,
+            # The file names no 型號: the person chooses it on the next step.
+            "needs_product": code is None,
         })
     return out
 
@@ -226,24 +237,36 @@ def preview(req: PreviewRequest, db: Session = Depends(get_db),
     """What importing would do. Writes no rule, and leaves the template alone."""
     fmt = _format(db, req.format_id, user)
     sample, path = _sample(db, fmt, req.sample_id)
-    code, specs = _read(db, fmt, path)
-
-    product = _product(db, code, fmt.domain)
-    _check_vendor(db, product, fmt, code)
-    rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
-             if product else [])
+    file_code, specs = _read(db, fmt, path)
+    code = _target(file_code, req.product_code)
     vendor = _vendor(db, fmt)
-
-    return {
+    head = {
         "format_id": fmt.id,
         "format_name": fmt.format_name,
         "sample_id": sample.id,
         "file_name": sample.file_name,
         "vendor_code": vendor.code if vendor else None,
-        "product_id": product.id if product else None,
-        "product_code": code,
-        "display_name": product.display_name if product else None,
         "domain": fmt.domain,
+        "product_from_file": file_code is not None,
+    }
+    if code is None:
+        # Not an error: the file says nothing of its 型號 (广闳), so ask for it.
+        # It used to fail here with "請確認型號來源的設定", which read as if the
+        # template were wrong when it was set up exactly as intended.
+        return {**head, "needs_product": True, "product_id": None, "product_code": None,
+                "display_name": None, "product_exists": False, "rows": []}
+
+    product = _product(db, code, fmt.domain)
+    _check_vendor(db, product, fmt, code)
+    rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
+             if product else [])
+
+    return {
+        **head,
+        "needs_product": False,
+        "product_id": product.id if product else None,
+        "product_code": product.product_code if product else code,
+        "display_name": product.display_name if product else None,
         "product_exists": product is not None,
         "rows": audit.jsonable(_classify(specs, rules)),
     }
@@ -256,7 +279,10 @@ def confirm(req: ConfirmRequest, db: Session = Depends(get_db),
     nothing the client sends but the choices is trusted."""
     fmt = _format(db, req.format_id, user)
     sample, path = _sample(db, fmt, req.sample_id)
-    code, specs = _read(db, fmt, path)
+    file_code, specs = _read(db, fmt, path)
+    code = _target(file_code, req.product_code)
+    if code is None:
+        raise HTTPException(400, "這份 CP 檔沒有型號，請先選擇要匯入到哪個型號。")
     domain = fmt.domain
 
     product = _product(db, code, domain)

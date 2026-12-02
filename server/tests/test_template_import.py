@@ -227,11 +227,59 @@ def test_covered_means_what_cp_review_would_apply():
     assert row["existing"] == resolve(["VTH  @250uA"], ["VTH1_250uA&Bin6"])["VTH1_250uA&Bin6"]
 
 
-def test_a_file_with_no_readable_product_is_refused(db, uploads):
-    """Without a Product ID there is nowhere to put the limits."""
+# ---------------------------------------------------------------------------
+# A file that names no 型號 (广闳: the template takes it at upload)
+# ---------------------------------------------------------------------------
+
+def test_a_file_with_no_product_asks_for_one(db, uploads):
+    """Not an error: the file says nothing of its 型號, so the person is asked.
+    It used to fail with "請確認型號來源的設定", as if the template were wrong."""
+    out = _preview(db, _fmt(db, product_id_cell=None, product_at_upload=True), _user(db))
+    assert out["needs_product"] is True
+    assert out["product_from_file"] is False
+    assert out["rows"] == []
+
+
+def test_such_a_sample_is_offered_not_disabled(db, uploads):
+    fmt = _fmt(db, product_id_cell=None, product_at_upload=True)
+    [s] = list_samples(format_id=fmt.id, db=db, user=_user(db))
+    assert (s["product_code"], s["needs_product"]) == (None, True)
+
+
+def test_with_a_product_chosen_the_preview_reads_the_limits(db, uploads):
+    fmt = _fmt(db, product_id_cell=None, product_at_upload=True)
+    out = preview(PreviewRequest(format_id=fmt.id, product_code="iW8564MA"), db=db, user=_user(db))
+    assert out["needs_product"] is False
+    assert (out["product_code"], out["product_exists"]) == ("iW8564MA", False)
+    assert _rows(out)["IGSS_OS"]["status"] == "new"
+
+
+def test_confirm_files_the_limits_under_the_chosen_product(db, uploads):
+    fmt = _fmt(db, product_id_cell=None, product_at_upload=True)
+    out = confirm(ConfirmRequest(format_id=fmt.id, product_code="iW8564MA", create=["IGSS_OS"]),
+                  db=db, user=_user(db))
+    assert out["product_code"] == "iW8564MA"
+    product = db.query(Product).one()
+    assert (product.product_code, product.domain) == ("iW8564MA", "PJXZ")
+
+
+def test_confirm_without_a_product_is_refused(db, uploads):
+    fmt = _fmt(db, product_id_cell=None, product_at_upload=True)
     with pytest.raises(HTTPException) as e:
-        _preview(db, _fmt(db, product_id_cell=None), _user(db))
+        confirm(ConfirmRequest(format_id=fmt.id, create=["IGSS_OS"]), db=db, user=_user(db))
     assert e.value.status_code == 400
+    assert db.query(ReviewRule).count() == 0
+
+
+def test_a_file_that_names_its_product_cannot_be_redirected(db, uploads):
+    """The file's own Product ID is never overridden by a choice."""
+    user = _user(db)
+    with pytest.raises(HTTPException):
+        preview(PreviewRequest(format_id=_fmt(db).id, product_code="SOMETHING-ELSE"),
+                db=db, user=user)
+    out = preview(PreviewRequest(format_id=_fmt(db, sample="sample2.csv").id, product_code=CODE),
+                  db=db, user=user)
+    assert (out["product_code"], out["product_from_file"]) == (CODE, True)
 
 
 # ---------------------------------------------------------------------------

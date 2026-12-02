@@ -73,8 +73,15 @@ const FIELD_LABEL: Record<string, string> = Object.fromEntries(
   [...ROW_ROLES, ...COL_ROLES].map((r) => [r.key, r.labelKey]),
 )
 
+/** Typed text as plain ASCII. With a Chinese input method on, "F" arrives as
+ *  the full-width "Ｆ" and "12" as "１２"; read as-is they were rejected and the
+ *  field emptied itself, so a column typed by hand looked ignored. */
+function ascii(text: string): string {
+  return text.normalize('NFKC')
+}
+
 function colIndex(text: string): number | null {
-  const s = text.trim().toUpperCase()
+  const s = ascii(text).trim().toUpperCase()
   if (!s) return null
   if (/^\d+$/.test(s)) return Number(s) || null
   if (!/^[A-Z]{1,3}$/.test(s)) return null
@@ -1167,11 +1174,13 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
         <input
           value={shown}
           onChange={(e) => {
-            const raw = e.target.value.trim()
+            const raw = ascii(e.target.value).trim()
             if (!raw) return onChange(null)
             onChange(kind === 'col' ? colIndex(raw) : (Number(raw) || null))
           }}
-          placeholder={kind === 'col' ? 'F' : '—'}
+          // Not "F": a grey F read as a value already filled in, and the
+          // field then said nothing had been entered.
+          placeholder="—"
           className={`w-[62px] border px-1.5 py-1 text-[13px] font-mono text-right
                       bg-bg-page outline-none focus:border-accent ${
             bad ? 'border-error/50' : 'border-border-light'}`}
@@ -1355,7 +1364,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       )}
 
       {mode === 'column' && (
-        <TextField label={t('wizard.waferColumn')} placeholder="A"
+        <TextField label={t('wizard.waferColumn')} placeholder="—"
                    invalid={!draft.wafer_id_col}
                    value={draft.wafer_id_col ? colName(Number(draft.wafer_id_col)) : ''}
                    onChange={(v) => onChange({ wafer_id_col: colIndex(v) })} />
@@ -1944,7 +1953,7 @@ function PassRuleEditor({ draft, onChange, t }: {
         {t(`wizard.passHint_${mode}`)}
       </p>
       {mode !== 'bin1' && (
-        <TextField label={t('wizard.passCol')} placeholder="A"
+        <TextField label={t('wizard.passCol')} placeholder="—"
                    value={draft.pass_col ? colName(Number(draft.pass_col)) : ''}
                    onChange={(v) => onChange({ pass_col: colIndex(v) } as Draft)} />
       )}

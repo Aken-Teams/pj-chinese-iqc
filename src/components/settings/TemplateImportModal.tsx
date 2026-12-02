@@ -8,6 +8,8 @@ import {
   type TemplateSample,
 } from '@/services/rules'
 import { siteLabel } from '@/config/sites'
+import SearchSelect from '@/components/ui/SearchSelect'
+import { getProducts, type Product } from '@/services/vendors'
 
 /**
  * Bring a CP file's own limits into 審核規則, read through this template.
@@ -47,6 +49,19 @@ export default function TemplateImportModal({
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<TemplateImportResult | null>(null)
+  // For a file that names no 型號 (广闳): which one the limits go to. The
+  // vendor's products in the template's site, or a new code.
+  const [chosen, setChosen] = useState('')
+  const [products, setProducts] = useState<Product[]>([])
+  const asking = !!preview?.needs_product
+  useEffect(() => {
+    if (!asking || !preview?.domain) return
+    let stale = false
+    getProducts(preview.domain)
+      .then((list) => { if (!stale) setProducts(list.filter((p) => p.vendor_code === preview.vendor_code)) })
+      .catch(() => { if (!stale) setProducts([]) })
+    return () => { stale = true }
+  }, [asking, preview?.domain, preview?.vendor_code])
 
   useEffect(() => {
     if (initialSampleId) {
@@ -65,11 +80,11 @@ export default function TemplateImportModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load is stable for one mount
   }, [formatId, initialSampleId])
 
-  async function load(sampleId: number) {
+  async function load(sampleId: number, productCode?: string) {
     setLoading(true)
     setError('')
     try {
-      const p = await previewTemplateImport(formatId, sampleId)
+      const p = await previewTemplateImport(formatId, sampleId, productCode)
       setPreview(p)
       // New ones ticked; differing ones not — they may be hand corrections.
       setPicked(new Set(p.rows.filter((r) => r.status === 'new').map((r) => r.param_name)))
@@ -105,6 +120,7 @@ export default function TemplateImportModal({
       setDone(await confirmTemplateImport({
         format_id: formatId,
         sample_id: preview.sample_id,
+        product_code: preview.product_from_file === false ? preview.product_code : null,
         create: selectable.filter((r) => r.status === 'new' && picked.has(r.param_name)).map((r) => r.param_name),
         update: selectable.filter((r) => r.status === 'changed' && picked.has(r.param_name)).map((r) => r.param_name),
       }))
@@ -170,8 +186,8 @@ export default function TemplateImportModal({
                   <button
                     key={s.sample_id}
                     onClick={() => void load(s.sample_id)}
-                    disabled={loading || !s.product_code}
-                    title={s.product_code ? undefined : t('tplImport.sampleNoProduct')}
+                    disabled={loading || (!s.product_code && !s.needs_product)}
+                    title={s.product_code || s.needs_product ? undefined : t('tplImport.sampleNoProduct')}
                     className="flex items-center gap-3 border border-border-light px-4 py-3 text-left text-[13px]
                                hover:border-accent/60 hover:bg-bg-page cursor-pointer
                                disabled:cursor-not-allowed disabled:opacity-50"
@@ -179,7 +195,8 @@ export default function TemplateImportModal({
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-text-primary">
-                          {s.display_name || s.product_code || t('tplImport.sampleNoProduct')}
+                          {s.display_name || s.product_code
+                            || (s.needs_product ? t('tplImport.sampleChooseProduct') : t('tplImport.sampleNoProduct'))}
                         </span>
                         {s.display_name && (
                           <span className="font-mono text-[11px] text-text-muted">{s.product_code}</span>
@@ -205,12 +222,51 @@ export default function TemplateImportModal({
           </div>
         )}
 
+        {/* ------------------------------- which 型號, for a file naming none */}
+        {asking && preview && !done && (
+          <div className="flex flex-col gap-3 px-6 py-5">
+            <p className="text-[13px] text-text-secondary">{t('tplImport.askProduct')}</p>
+            <p className="text-[11.5px] text-text-muted">{t('tplImport.fromFile', { file: preview.file_name })}</p>
+            <div className="w-[320px]">
+              <SearchSelect
+                items={products.map((p) => p.product_code)}
+                labels={Object.fromEntries(products.filter((p) => p.display_name)
+                  .map((p) => [p.product_code, p.display_name as string]))}
+                value={chosen}
+                onChange={setChosen}
+                allowCustom
+                customLabel={(q) => t('tplImport.useNewProduct', { code: q })}
+                placeholder={t('tplImport.pickProduct')}
+              />
+            </div>
+            <div className="mt-2 flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  if (initialSampleId) { onClose(); return }
+                  setPreview(null); setChosen(''); setError('')
+                }}
+                className="border border-border-light px-4 py-1.5 text-sm text-text-secondary hover:bg-bg-page cursor-pointer"
+              >
+                {initialSampleId ? t('tplImport.skip') : t('tplImport.back')}
+              </button>
+              <button
+                onClick={() => void load(preview.sample_id, chosen)}
+                disabled={!chosen || loading}
+                className="flex items-center gap-2 bg-accent px-4 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
+              >
+                {loading && <Loader2 size={14} className="animate-spin" />}
+                {t('tplImport.next')}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ---------------------------------------------- preview */}
-        {preview && !done && (
+        {preview && !asking && !done && (
           <>
             <Destination
               vendor={preview.vendor_code} name={preview.display_name}
-              code={preview.product_code} site={preview.domain}
+              code={preview.product_code ?? ''} site={preview.domain}
               isNew={!preview.product_exists}
             />
             <p className="border-b border-border-light px-6 pb-3 text-[11.5px] text-text-muted">
@@ -256,7 +312,7 @@ export default function TemplateImportModal({
                 <button
                   onClick={() => {
                     if (initialSampleId) { onClose(); return }
-                    setPreview(null); setError('')
+                    setPreview(null); setChosen(''); setError('')
                   }}
                   className="border border-border-light px-4 py-1.5 text-sm text-text-secondary hover:bg-bg-page cursor-pointer"
                 >

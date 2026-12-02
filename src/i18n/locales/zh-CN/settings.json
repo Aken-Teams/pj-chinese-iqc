@@ -678,6 +678,11 @@
     "rulesPage": "审核规则",
     "goProduct": "前往「{{name}}」的审核规则",
     "askTitle": "模板已保存，要导入这份文件的规格吗？",
-    "skip": "先不导入"
+    "skip": "先不导入",
+    "askProduct": "这份 CP 档里没有型号（模板设为「上传时选择」）。请选择这份规格要导入到哪个型号：",
+    "pickProduct": "选择或输入型号",
+    "useNewProduct": "使用「{{code}}」（新型号）",
+    "next": "下一步",
+    "sampleChooseProduct": "下一步选择型号"
   }
 }
