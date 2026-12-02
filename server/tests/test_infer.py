@@ -95,13 +95,17 @@ class TestMetadataInference:
         assert DynamicParser._refine("H2XR46.1-05",
                                      best.fields["lot_id_pattern"]) == "H2XR46.1"
 
-    def test_path_like_value_offers_only_the_leaf(self):
-        """天狼芯 hides its model in the tester program path."""
+    def test_path_like_value_recommends_the_stable_folder(self):
+        """天狼芯 hides its model in the tester program path. The leaf carries
+        the program version ("-V3") and becomes a new product at the next
+        release, so the folder naming the model is recommended; the leaf is
+        still offered. See tests/test_product_from_program_path.py."""
         grid = _sample("天狼芯")
         result = infer_metadata(grid, 3, 2, "product", data_start_row=37)
         best = _recommended(result)
-        assert best.key == "leaf"
-        assert best.preview == "S0804NA-650V(P)-V3"
+        assert best.preview == "S0804NA"
+        leaf = next(o for o in result.options if o.key == "leaf")
+        assert leaf.preview == "S0804NA-650V(P)-V3" and not leaf.recommended
 
     def test_exactly_one_recommendation(self):
         grid = _sample("天狼芯")

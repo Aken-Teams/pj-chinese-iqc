@@ -246,16 +246,78 @@ def infer_metadata(grid: Grid, row: int, col: int, role: str,
         # being the recommendation.
         for existing in result.options:
             existing.recommended = False
+        stable = _stable_path_parts(value) if role == "product" else []
         leaf = re.split(r"[\\/]", value)[-1]
         leaf_no_ext = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", leaf)
+        for i, (shown, pattern, where) in enumerate(stable):
+            opt(f"path_{i}", f"取「{shown}」（{where}）", shown,
+                {**base, f"{prefix}_pattern": pattern}, recommended=(i == 0),
+                note="路徑裡穩定的部分，不含版本號；同廠商換型號也讀得到")
         opt("leaf", f"只取檔名部分「{leaf_no_ext}」", leaf_no_ext,
             {**base, f"{prefix}_pattern": r"([^\\/]+?)(?:\.[A-Za-z0-9]{1,5})?$"},
-            recommended=True, note="這格是路徑，只取最後一段")
+            recommended=not stable, note="這格是路徑，只取最後一段")
     elif re.search(r"\.[A-Za-z0-9]{1,5}$", value):
         stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", value)
         opt("stem", f"去掉副檔名「{stem}」", stem,
             {**base, f"{prefix}_pattern": r"^([^.]+)"}, note="去掉檔案副檔名")
+    elif role == "product":
+        # A program name with a revision on the end: 美格纳's Test Name
+        # "P63C1060R19AQ8_08R_R04". The part before the first "_" is the model;
+        # the rest changes with every program revision.
+        head = re.match(r"([^_\s]+)_", value)
+        if head and _looks_like_model(head.group(1)):
+            for existing in result.options:
+                existing.recommended = False
+            opt("head", f"取「{head.group(1)}」（去掉版本尾碼）", head.group(1),
+                {**base, f"{prefix}_pattern": r"^([^_\s]+)_"}, recommended=True,
+                note="「_」後面是程式版本，改版就會變；只取前段")
     return result
+
+
+def _looks_like_model(text: str) -> bool:
+    """A model code, not a word or a drive: letters and digits, four or more."""
+    return (len(text) >= 4 and bool(re.search(r"[A-Za-z]", text))
+            and bool(re.search(r"\d", text)) and not re.search(r"[一-鿿]", text))
+
+
+def _stable_path_parts(value: str) -> list[tuple[str, str, str]]:
+    """The parts of a test-program path that name the model and survive a
+    program revision, as (value, rule, where), best first.
+
+    無錫's 2026-12 files hide the model in a path, and the leaf carries a
+    version that changes with every program release:
+
+      天狼芯  …\\TESTFILE\\SI-SGPS12N120_CDZ26100001\\SGPS12N120-4DXXX-VDMOS-V1T.pgs
+      天狼芯  …\\SIS\\S0809NA\\S0809NA-1200V-V3.tst
+      博盛    …\\PM003B_60V_N_NGD_V01\\Debug\\PM003B_60V_N_NGD_V01.dll
+
+    Offered: the head (before any "_") of each folder that looks like a model,
+    nearest the file first, then the head of the file name. Each is a rule
+    counted from the end of the path, so the same vendor's next model reads
+    too. The rules are run back over the value here, so what is shown is what
+    an upload reads.
+    """
+    parts = re.split(r"[\\/]", value)
+    folders, leaf = parts[:-1], parts[-1]
+    out: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+    # Nearest folder first: k = how many folders sit between it and the file.
+    for k, folder in enumerate(reversed(folders)):
+        head = folder.split("_", 1)[0]
+        if not _looks_like_model(head) or head in seen or re.fullmatch(r"[A-Za-z]:", head):
+            continue
+        pattern = r"([^\\/_]+)[^\\/]*[\\/]" + (r"(?:[^\\/]*[\\/]){%d}" % k if k else "") + r"[^\\/]*$"
+        m = re.search(pattern, value)
+        if m and m.group(1) == head:
+            seen.add(head)
+            out.append((head, pattern, "路徑中的資料夾"))
+    leaf_head = re.match(r"([^_\-.\s]+)", leaf)
+    if leaf_head and _looks_like_model(leaf_head.group(1)) and leaf_head.group(1) not in seen:
+        pattern = r"([^\\/_\-.\s]+)[^\\/]*$"
+        m = re.search(pattern, value)
+        if m and m.group(1) == leaf_head.group(1):
+            out.append((leaf_head.group(1), pattern, "檔名開頭"))
+    return out[:4]
 
 
 # A file name that opens with "<lot>-<wafer>": CGNFP7-01_1992_9960_1341.
