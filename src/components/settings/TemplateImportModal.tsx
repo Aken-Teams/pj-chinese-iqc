@@ -172,7 +172,9 @@ export default function TemplateImportModal({
         )}
 
         {!preview && !done && !initialSampleId && (
-          <div className="flex flex-col gap-2 px-6 py-5">
+          // Its own vertical scroll: a template with many samples (绿星's has
+          // dozens) pushed the dialog past the screen, hint and all.
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-6 py-5">
             {samples === null ? (
               <div className="flex items-center justify-center gap-2 py-8 text-sm text-text-muted">
                 <Loader2 size={16} className="animate-spin text-accent" /> {t('tplImport.loadingSamples')}

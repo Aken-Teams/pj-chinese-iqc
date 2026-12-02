@@ -76,7 +76,8 @@ WAFER_HINTS = _rx(r"wafer", r"wfr", r"^slice$", r"片號", r"片号", r"晶圓",
 # neither starts with "bin": 金氏芯's SOFT_BIN was missed and the detector took
 # SITE_NUM instead, which happens to be 1 everywhere — a 100% yield on the
 # strength of a column that is not a bin at all.
-BIN_HINTS = _rx(r"^bin", r"bincode", r"^hbin$", r"^sbin$",
+# "SW_BIN" (广闳) normalises to "swbin", which none of the others match.
+BIN_HINTS = _rx(r"^bin", r"bincode", r"^hbin$", r"^sbin$", r"^swbin$", r"^hwbin$",
                 r"soft_?bin", r"hard_?bin", r"bin_?no", r"_bin$",
                 r"分箱", r"分選", r"分选")
 X_HINTS = _rx(r"^x$", r"^xcord$", r"^xcoord$", r"xaxis", r"^xpos$", r"x座標", r"x坐标")
@@ -391,6 +392,9 @@ def _is_key_value_row(grid: Grid, row: int, max_col: int) -> bool:
     filled = [c for c in range(1, max_col + 1) if grid.cell(row, c) is not None]
     if len(filled) < 2:
         return False
+    # One pair alone: "LOT ID: | CGMAB1-01". The colon says label, not header.
+    if len(filled) == 2 and str(grid.cell(row, filled[0])).rstrip().endswith((":", "：")):
+        return True
     runs, longest, prev, cur = 0, 0, None, 0
     for c in filled:
         cur = cur + 1 if prev is not None and c == prev + 1 else 1
@@ -399,6 +403,28 @@ def _is_key_value_row(grid: Grid, row: int, max_col: int) -> bool:
         longest = max(longest, cur)
         prev = c
     return runs >= 2 and longest <= 2
+
+
+def _electrical_start_by_data(grid: Grid, data_start: int, after_col: int,
+                              max_col: int) -> Optional[Candidate]:
+    """The first column past the id block whose values are measurements.
+
+    For files with no limit rows at all — 广闳's DUT_DATA_PASS sheet has a
+    header and the dies, nothing between — so the "first column with a limit"
+    rule has nothing to go on. A measurement column carries fractional values
+    (1.8542, 13.88); id and counter columns beside it are whole numbers
+    (DATA_NUM: 10 on every die) or text (DUT_PASS: True). Only offered when
+    the id columns were found by their labels, so there is a block to be past.
+    """
+    if not after_col or not data_start:
+        return None
+    sample = range(data_start, min(grid.n_rows, data_start + 50) + 1)
+    for c in range(after_col + 1, max_col + 1):
+        values = [parse_measure(grid.cell(r, c)).value for r in sample]
+        nums = [v for v in values if v is not None]
+        if len(nums) >= 5 and sum(1 for v in nums if v != int(v)) >= len(nums) * 0.5:
+            return Candidate(c, 0.7, f"第 {c} 欄起是帶小數的量測值（檔案沒有上下限列可依據）")
+    return None
 
 
 def _split_header_rows(grid: Grid, candidates: list[tuple[int, int]],
@@ -736,6 +762,8 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     after_col = max((c for c, _r, _l in labelled_cols.values()), default=0)
 
     elec = _detect_electrical_start(grid, upper, lower, max_col, after_col=after_col)
+    if elec is None:
+        elec = _electrical_start_by_data(grid, data_start, after_col, max_col)
     det.fields["electrical_start_col"] = elec
     elec_start = elec.value if elec else None
 
