@@ -23,7 +23,9 @@
   "warning": {
     "vendorMismatch": "This file looks more like \"{{detected}}\" format, but \"{{selected}}\" is currently selected.",
     "switchTo": "Switch to {{vendor}}",
-    "noData": "No data rows could be parsed with the current settings. Please check the file, or select a different vendor."
+    "noData": "No data rows could be parsed with the current settings. Please check the file, or select a different vendor.",
+    "noProduct": "The file names no product. Choose one above; otherwise this lot goes to \"{{bucket}}\" with every other unnamed lot, and no review rules apply.",
+    "productRequired": "This template takes the product at upload (the file names none). Choose one above, then confirm."
   },
   "preview": {
     "title": "Upload Preview",
@@ -40,7 +42,8 @@
     "variable": "Variable",
     "product": "Product",
     "lot": "Lot",
-    "success": "Lot {{lot}} imported: {{wafers}} wafers, {{rows}} rows"
+    "success": "Lot {{lot}} imported: {{wafers}} wafers, {{rows}} rows",
+    "productChosen": "(chosen)"
   },
   "batch": {
     "title": "Batch Upload",
@@ -66,5 +69,15 @@
   "noTemplateForSite": "No template",
   "uploadSite": "Upload into",
   "uploadSitePick": "Choose a site",
-  "uploadSiteRequired": "Required before uploading"
+  "uploadSiteRequired": "Required before uploading",
+  "product": {
+    "label": "Product (optional)",
+    "fromFile": "Read from file",
+    "pickVendorFirst": "Choose a vendor first",
+    "useNew": "Use \"{{code}}\"",
+    "clear": "Clear — use the file's product",
+    "labelRequired": "Product (required)",
+    "readFromFile": "From file: {{code}}",
+    "pickRequired": "Choose a product"
+  }
 }

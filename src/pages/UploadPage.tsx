@@ -7,7 +7,7 @@ import Select from '@/components/ui/Select'
 import { siteOptions } from '@/config/sites'
 import { useAuthStore } from '@/store/authStore'
 import { uploadCpData, confirmUpload, batchUploadOne, type UploadPreview, type BatchUploadResult } from '@/services/upload'
-import { getVendors, cannotUpload } from '@/services/vendors'
+import { getVendors, cannotUpload, getProducts, type Product } from '@/services/vendors'
 
 type Mode = 'single' | 'batch'
 
@@ -22,10 +22,64 @@ interface TabProps {
   vendorCodes: string[]
   unusableVendors: Record<string, string>
   site: string
+  /** 型號 chosen at upload; '' = take it from the file. */
+  product: string
+  setProduct: (v: string) => void
+  /** This site's products, every vendor; each tab narrows to the vendor chosen. */
+  products: Product[]
+}
+
+/** The 型號 a file is filed under, when the file does not say.
+ *
+ *  广闳 (無錫) names lot and wafer in the file name and the product nowhere;
+ *  the uploader reads it off the shipping list. A file that does name its
+ *  product still uses it — the server refuses the two disagreeing. Disabled
+ *  until a vendor is chosen: the list is that vendor's products. */
+function ProductField({ vendor, product, setProduct, products, className = '',
+                       fromFile, required = false }: {
+  vendor: string; product: string; setProduct: (v: string) => void
+  products: Product[]; className?: string
+  /** What the file says, shown in the empty field: nothing to choose. Shown,
+   *  not filled in, so the next file is not held to this one's product. */
+  fromFile?: string | null
+  /** The template takes the product at upload (广闳). */
+  required?: boolean
+}) {
+  const { t } = useTranslation('upload')
+  const mine = products.filter((p) => p.vendor_code === vendor)
+  const labels: Record<string, string> = {}
+  for (const p of mine) if (p.display_name) labels[p.product_code] = p.display_name
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <label className={`text-[11px] font-bold uppercase tracking-[0.5px] ${
+        required && !product ? 'text-error' : 'text-text-tertiary'}`}>
+        {required ? t('product.labelRequired') : t('product.label')}
+      </label>
+      <SearchSelect
+        items={mine.map((p) => p.product_code)}
+        labels={labels}
+        value={product}
+        onChange={setProduct}
+        disabled={!vendor}
+        allowCustom
+        customLabel={(q) => t('product.useNew', { code: q })}
+        placeholder={!vendor ? t('product.pickVendorFirst')
+          : fromFile ? t('product.readFromFile', { code: fromFile })
+            : required ? t('product.pickRequired') : t('product.fromFile')}
+      />
+      {product && (
+        <button type="button" onClick={() => setProduct('')}
+                className="self-start text-[11px] text-text-muted hover:text-accent">
+          {t('product.clear')}
+        </button>
+      )}
+    </div>
+  )
 }
 
 function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
-                       pickedByUser, vendorCodes, unusableVendors, site }: TabProps) {
+                       pickedByUser, vendorCodes, unusableVendors, site,
+                       product, setProduct, products }: TabProps) {
   const { t, i18n } = useTranslation('upload')
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -38,18 +92,19 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
   const [cachedFile, setCachedFile] = useState<File | null>(null)
   // The (file, vendor) pair the current preview was produced from, so changing
   // the vendor to the one just detected does not re-upload the same file.
-  const lastRun = useRef<{ file: File | null; vendor: string }>({ file: null, vendor: '' })
+  const lastRun = useRef<{ file: File | null; vendor: string; product: string }>(
+    { file: null, vendor: '', product: '' })
 
-  const runPreview = async (file: File, vendor: string) => {
-    lastRun.current = { file, vendor }
+  const runPreview = async (file: File, vendor: string, chosen = product) => {
+    lastRun.current = { file, vendor, product: chosen }
     setCachedFile(file)
     setError(''); setSuccess(''); setUploading(true)
     try {
-      const result = await uploadCpData(file, vendor, i18n.language)
+      const result = await uploadCpData(file, vendor, i18n.language, chosen)
       setPreview(result)
       // No vendor chosen → adopt the auto-detected one so the field reflects it.
       if (!vendor && result.detectedVendor) {
-        lastRun.current = { file, vendor: result.detectedVendor }
+        lastRun.current = { file, vendor: result.detectedVendor, product: chosen }
         setSelectedVendor(result.detectedVendor)
       }
     } catch (err: unknown) {
@@ -74,13 +129,15 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
   // Re-run the preview when the vendor changes while a file is loaded, so a
   // wrong choice can be corrected without reloading the page. Skipped when the
   // vendor is the one this preview already used.
+  // Same for the 型號: the preview says what the lot will be filed under.
   useEffect(() => {
     if (!cachedFile || !selectedVendor) return
     if (lastRun.current.file === cachedFile
-        && lastRun.current.vendor === selectedVendor) return
-    void runPreview(cachedFile, selectedVendor)
+        && lastRun.current.vendor === selectedVendor
+        && lastRun.current.product === product) return
+    void runPreview(cachedFile, selectedVendor, product)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedVendor])
+  }, [selectedVendor, product])
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragOver(true) }, [])
   const handleDragLeave = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragOver(false) }, [])
@@ -102,11 +159,11 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
     if (!preview) return
     setConfirming(true); setError('')
     try {
-      const result = await confirmUpload(preview.fileName, preview.format, site)
+      const result = await confirmUpload(preview.fileName, preview.format, site, product)
       setSuccess(t('preview.success', { lot: result.lotCode, wafers: result.waferCount, rows: result.totalRows }))
       setPreview(null)
       setCachedFile(null)
-      lastRun.current = { file: null, vendor: '' }
+      lastRun.current = { file: null, vendor: '', product: '' }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('error.confirmFailed'))
     } finally { setConfirming(false) }
@@ -117,6 +174,11 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
   const vendorMismatch = !!(preview && detected && selectedVendor && detected !== selectedVendor)
   // Selected vendor parsed nothing and no other vendor matched either.
   const noDataNoMatch = !!(preview && preview.dataRows === 0 && !vendorMismatch)
+  // Neither the file nor the uploader names a 型號: the lot would be filed
+  // under "<vendor>_default" with every other unnamed lot of this vendor.
+  const noProduct = !!(preview && preview.dataRows > 0 && !preview.productId)
+  // The template says the product is chosen here, and none is.
+  const needsProduct = !!(preview?.productRequired && !product)
 
   return (
     <>
@@ -133,6 +195,10 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
               unavailable={unusableVendors}
             />
           </div>
+          <ProductField vendor={selectedVendor} product={product} setProduct={setProduct}
+                        products={products} className="w-[240px]"
+                        fromFile={preview?.productFromFile ? preview.productId : null}
+                        required={!!preview?.productRequired} />
           <div className="w-[280px] flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('formatConfig.formatId')}</label>
             <div className="border border-border-light bg-bg-page px-3 py-2 text-[13px] text-text-muted">
@@ -163,6 +229,15 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
       {noDataNoMatch && (
         <div className="mt-4 border border-error/30 bg-badge-fail px-4 py-3 text-[13px] text-error">
           {t('warning.noData')}
+        </div>
+      )}
+      {needsProduct ? (
+        <div className="mt-4 border border-error/30 bg-badge-fail px-4 py-3 text-[13px] text-error">
+          {t('warning.productRequired')}
+        </div>
+      ) : noProduct && (
+        <div className="mt-4 border border-warning/40 bg-badge-warn px-4 py-3 text-[13px] text-warning">
+          {t('warning.noProduct', { bucket: `${preview?.format ?? selectedVendor}_default` })}
         </div>
       )}
 
@@ -202,7 +277,11 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                 { label: t('preview.diePerWafer'), value: preview.diePerWafer ?? t('preview.variable') },
                 { label: t('preview.rows'), value: preview.dataRows.toLocaleString() },
                 { label: t('preview.formatMapped'), value: preview.format },
-                ...(preview.productId ? [{ label: t('preview.product'), value: preview.productId }] : []),
+                ...(preview.productId ? [{
+                  label: t('preview.product'),
+                  value: preview.productFromFile === false
+                    ? `${preview.productId} ${t('preview.productChosen')}` : preview.productId,
+                }] : []),
                 ...(preview.lotId ? [{ label: t('preview.lot'), value: preview.lotId }] : []),
               ].map(({ label, value }) => (
                 <div key={label} className="flex items-center justify-between">
@@ -212,7 +291,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
               ))}
             </div>
             <button
-              type="button" onClick={handleConfirm} disabled={confirming}
+              type="button" onClick={handleConfirm} disabled={confirming || needsProduct}
               className="mt-5 w-full bg-accent px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
             >
               {confirming ? t('preview.processing') : t('preview.confirm')}
@@ -234,7 +313,7 @@ interface BatchRow {
 }
 
 function BatchUpload({ selectedVendor, chooseVendor,
-                      vendorCodes, unusableVendors, site }: TabProps) {
+                      vendorCodes, unusableVendors, site, product, setProduct, products }: TabProps) {
   const { t, i18n } = useTranslation('upload')
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -268,7 +347,8 @@ function BatchUpload({ selectedVendor, chooseVendor,
     for (let i = 0; i < files.length; i++) {
       patch(i, { status: 'running' })
       try {
-        const r = await batchUploadOne(files[i], selectedVendor, i18n.language, site)
+        // One 型號 for the whole batch: a shipping list's wafers, uploaded together.
+        const r = await batchUploadOne(files[i], selectedVendor, i18n.language, site, product)
         patch(i, { status: r.success ? 'ok' : 'fail', result: r })
       } catch (err: unknown) {
         // A transport failure kills this file, not the run: the remaining
@@ -306,6 +386,9 @@ function BatchUpload({ selectedVendor, chooseVendor,
             unavailable={unusableVendors}
           />
         </div>
+
+        <ProductField vendor={selectedVendor} product={product} setProduct={setProduct}
+                      products={products} className="min-w-[200px]" />
 
         <div className="flex flex-col gap-1.5 flex-1">
           <label className="text-[11px] font-bold uppercase tracking-[0.5px] text-text-tertiary">{t('batch.title')}</label>
@@ -395,7 +478,7 @@ function BatchUpload({ selectedVendor, chooseVendor,
                   </div>
                   {r.status === 'ok' && r.result ? (
                     <span className="text-xs text-text-secondary">
-                      {r.result.lotCode} · {t('batch.wafers', { count: r.result.waferCount })} · {t('batch.rows', { count: r.result.totalRows })}
+                      {r.result.productCode ? `${r.result.productCode} · ` : ''}{r.result.lotCode} · {t('batch.wafers', { count: r.result.waferCount })} · {t('batch.rows', { count: r.result.totalRows })}
                     </span>
                   ) : r.status === 'fail' ? (
                     <span className="text-xs text-error">{r.result?.error}</span>
@@ -425,10 +508,16 @@ export default function UploadPage() {
   // from the last file's detection. Only the second kind may be replaced: a
   // vendor someone picked on purpose is an instruction, not a leftover.
   const pickedByUser = useRef(false)
+  // A 型號 belongs to one vendor, so a different vendor clears it.
+  const [product, setProduct] = useState('')
+  // Kept with the site it was loaded for, so a site change shows nothing stale
+  // while the next list loads.
+  const [loaded, setLoaded] = useState<{ site: string; list: Product[] }>({ site: '', list: [] })
   const chooseVendor = useCallback((v: string) => {
     pickedByUser.current = true
+    if (v !== selectedVendor) setProduct('')
     setSelectedVendor(v)
-  }, [])
+  }, [selectedVendor])
   const switchMode = (m: Mode) => {
     // The other tab is a different upload. A vendor the last file merely
     // detected says nothing about the files about to be chosen here.
@@ -460,6 +549,15 @@ export default function UploadPage() {
       // Leave vendor blank so the server auto-detects it from the dropped file.
     }).catch(() => {})
   }, [user, t])
+
+  // This site's products, for the 型號 field. An administrator sees the site
+  // picked above; nothing until one is.
+  useEffect(() => {
+    if (!site) return
+    getProducts(site).then((list) => setLoaded({ site, list }))
+      .catch(() => setLoaded({ site, list: [] }))
+  }, [site])
+  const products = site && loaded.site === site ? loaded.list : []
 
   return (
     <div className="p-12">
@@ -507,11 +605,13 @@ export default function UploadPage() {
         ? <SingleUpload site={site} selectedVendor={selectedVendor}
                         setSelectedVendor={setSelectedVendor} chooseVendor={chooseVendor}
                         pickedByUser={pickedByUser}
-                        vendorCodes={vendorCodes} unusableVendors={unusableVendors} />
+                        vendorCodes={vendorCodes} unusableVendors={unusableVendors}
+                        product={product} setProduct={setProduct} products={products} />
         : <BatchUpload site={site} selectedVendor={selectedVendor}
                        setSelectedVendor={setSelectedVendor} chooseVendor={chooseVendor}
                        pickedByUser={pickedByUser}
-                       vendorCodes={vendorCodes} unusableVendors={unusableVendors} />}
+                       vendorCodes={vendorCodes} unusableVendors={unusableVendors}
+                       product={product} setProduct={setProduct} products={products} />}
     </div>
   )
 }

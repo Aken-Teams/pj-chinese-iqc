@@ -61,6 +61,7 @@ class _LayoutExtras(BaseModel):
     param_cols: list[int] | None = None
     text_delimiter: str | None = None
     merge_sheets: bool = False
+    product_at_upload: bool = False
 
     wafer_id_source: WaferIdSource = "column"
     wafer_id_cell: str | None = None

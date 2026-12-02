@@ -378,7 +378,13 @@ export default function FormatWizard({
   }
 
   const setField = (patch: Draft) => {
-    setDraft((d) => ({ ...d, ...patch }))
+    // Pointing the 型號 at the file — a cell, a column, a label, the name —
+    // ends 「上傳時選擇」: the two are alternatives, never both.
+    const readsProduct = (['product_id_cell', 'product_id_col', 'product_id_label',
+                           'product_id_filename_pattern'] as const).some((k) => patch[k])
+    const next = readsProduct && !('product_at_upload' in patch)
+      ? { ...patch, product_at_upload: false } : patch
+    setDraft((d) => ({ ...d, ...next }))
     setDry(null)
   }
 
@@ -1407,6 +1413,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
     const col = draft[`${prefix}_col` as keyof VendorFormat] as number | null
     const label = draft[`${prefix}_label` as keyof VendorFormat] as string | null
     const fromName = draft[`${prefix}_filename_pattern` as keyof VendorFormat] as string | null
+    if (prefix === 'product_id' && draft.product_at_upload) return t('wizard.atUpload')
     if (fromName) return t('wizard.fromFileName')
     if (cell) return cell
     if (label) return `「${label}」`
@@ -1486,10 +1493,24 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                                  text-text-tertiary hover:border-accent hover:text-accent">
                 {t('wizard.useFileName')}
               </button>
+              {/* 广闳: the product is in neither the file nor its name; 無錫 picks
+                  it from the shipping list when uploading. */}
+              {role === 'product' && !draft.product_at_upload && (
+                <button onClick={() => onChange({
+                  product_id_cell: null, product_id_col: null, product_id_label: null,
+                  product_id_filename_pattern: null, product_id_pattern: null,
+                  product_at_upload: true,
+                })} title={t('wizard.atUploadHint')}
+                        className="text-[11.5px] px-2 py-1 border border-border-light
+                                   text-text-tertiary hover:border-accent hover:text-accent">
+                  {t('wizard.useAtUpload')}
+                </button>
+              )}
               {desc && (
                 <button onClick={() => onChange({
                   [`${prefix}_cell`]: null, [`${prefix}_col`]: null,
                   [`${prefix}_label`]: null, [`${prefix}_filename_pattern`]: null,
+                  ...(role === 'product' ? { product_at_upload: false } : {}),
                 } as Draft)}
                         className="text-[11.5px] px-2 py-1 border border-border-light
                                    text-text-tertiary hover:border-error hover:text-error">
@@ -1600,6 +1621,7 @@ const HISTORY_FIELD_LABEL: Record<string, string> = {
   ...FIELD_LABEL,
   format_name: 'wizard.templateName',
   merge_sheets: 'wizard.mergeSheets',
+  product_at_upload: 'wizard.useAtUpload',
   wafer_id_source: 'wizard.roleWafer',
   wafer_id_col: 'wizard.waferColumn',
   wafer_id_cell: 'wizard.cellAddress',

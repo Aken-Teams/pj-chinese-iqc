@@ -136,6 +136,12 @@ class VendorFormat(Base):
     # DUT_DATA_FAIL; reading one sheet dropped every failing die and over-stated
     # the yield. Off by default: no existing template reads differently.
     merge_sheets = Column(Boolean, nullable=False, default=False, server_default=sa_false())
+
+    # The 型號 is not in the file at all and is chosen when uploading. 广闳's
+    # files name lot and wafer, never the product; 無錫 reads it off the
+    # shipping list. Set, an upload through this template must name one — or
+    # its lots would all land in "<vendor>_default".
+    product_at_upload = Column(Boolean, nullable=False, default=False, server_default=sa_false())
     # AD site (廠區) this template belongs to. The SAME supplier can ship a
     # different CP file format to different sites, so templates are per-site;
     # upload detection only tries the uploader's own templates (no cross-site

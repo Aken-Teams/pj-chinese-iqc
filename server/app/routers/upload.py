@@ -37,6 +37,9 @@ _ERR = {
         "detect_other_site": "此檔案比對到的是{sites}的格式模板（{vendor}），本廠區無法使用。請至「廠商管理」將模板加掛本廠區，或改選本廠區已設定的廠商。",
         "unsupported_format": "不支援此檔案格式，請上傳 .xlsx、.xlsm、.xls、.csv 或 .txt 格式",
         "product_vendor_mismatch": "產品 {code} 已屬於廠商 {existing}，無法以 {new} 匯入。請確認廠商選擇，或先在「審核規則」刪除衝突的產品規則。",
+        "product_choice_mismatch": "檔案裡的型號是 {file}，與選擇的型號 {chosen} 不一致。請確認型號，或清空型號欄位改用檔案裡的型號。",
+        "product_choice_invalid": "型號「{chosen}」格式不正確，請重新選擇。",
+        "product_required": "這份模板的型號要在上傳時選擇（檔案裡沒有型號），請先選擇型號再上傳。",
     },
     "zh-CN": {
         "cannot_detect": "无法识别文件格式，请先选择厂商再上传",
@@ -48,6 +51,9 @@ _ERR = {
         "detect_other_site": "此文件比对到的是{sites}的格式模板（{vendor}），本厂区无法使用。请至「厂商管理」将模板加挂本厂区，或改选本厂区已设定的厂商。",
         "unsupported_format": "不支持此文件格式，请上传 .xlsx、.xlsm、.xls、.csv 或 .txt 格式",
         "product_vendor_mismatch": "产品 {code} 已属于厂商 {existing}，无法以 {new} 导入。请确认厂商选择，或先在\"审核规则\"删除冲突的产品规则。",
+        "product_choice_mismatch": "文件里的型号是 {file}，与选择的型号 {chosen} 不一致。请确认型号，或清空型号栏位改用文件里的型号。",
+        "product_choice_invalid": "型号「{chosen}」格式不正确，请重新选择。",
+        "product_required": "这份模板的型号要在上传时选择（文件里没有型号），请先选择型号再上传。",
     },
     "en": {
         "cannot_detect": "Cannot detect file format. Please select a vendor and try again.",
@@ -59,6 +65,9 @@ _ERR = {
         "detect_other_site": "This file matches a {sites} format template ({vendor}), which this site cannot use. Add the template to your site in Vendor Management, or pick a vendor configured for this site.",
         "unsupported_format": "Unsupported file format. Please upload .xlsx, .xlsm, .xls, .csv or .txt files.",
         "product_vendor_mismatch": "Product {code} already belongs to vendor {existing}, cannot import as {new}. Please verify the vendor selection, or remove the conflicting product rules first.",
+        "product_choice_mismatch": "The file says product {file}, but {chosen} was chosen. Check the product, or clear the field to use the file's.",
+        "product_choice_invalid": "Product \"{chosen}\" is not a valid product code; please choose again.",
+        "product_required": "This template takes the product at upload (the file names none). Choose a product, then upload.",
     },
 }
 
@@ -360,8 +369,33 @@ def _purge_wafer(db: Session, wafer_id: int) -> None:
     db.execute(text("DELETE FROM wafers WHERE id = :w"), {"w": wafer_id})
 
 
+def _choose_product(file_value, chosen: str | None, err: dict) -> str | None:
+    """The product code a lot is filed under, given what the file says and what
+    the uploader picked.
+
+    广闳 (無錫) ships files that name the lot and wafer but never the product;
+    the uploader knows it from the shipping list and now says so at upload. The
+    file still wins when it states one, and the two disagreeing is refused:
+    filing a lot under the wrong product applies the wrong rules, silently.
+    """
+    from_file = _clean_id(file_value)
+    pick = (chosen or "").strip() or None
+    if pick and not _looks_like_id(pick):
+        raise HTTPException(400, err["product_choice_invalid"].format(chosen=pick))
+    if from_file and pick and from_file.lower() != pick.lower():
+        raise HTTPException(400, err["product_choice_mismatch"].format(file=from_file, chosen=pick))
+    return from_file or pick
+
+
+def _require_product(parser, chosen: str | None, err: dict) -> None:
+    """Refuse an upload through a 「上傳時選擇型號」 template that names none."""
+    if getattr(parser, "PRODUCT_AT_UPLOAD", False) and not (chosen or "").strip():
+        raise HTTPException(400, err["product_required"])
+
+
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
-                    user=None, file_name: str | None = None) -> dict:
+                    user=None, file_name: str | None = None,
+                    product_code: str | None = None) -> dict:
     """Persist parsed CP data to DB, return import summary.
 
     `domain` tags the lot with the uploader's AD site (廠區) so later reads can
@@ -380,7 +414,7 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     # product in the preview but writing it anyway would be worse than either
     # alone: it created real products named after stray labels ("End Time:")
     # that then had to be cleaned out of 審核規則 by hand.
-    product_code = _clean_id(result.product_id) or ""
+    product_code = _choose_product(result.product_id, product_code, err) or ""
     lot_code = _clean_id(result.lot_id)
     if not product_code:
         product_code = f"{result.vendor_code}_default"
@@ -578,6 +612,8 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         "success": True,
         "lotId": lot.id,
         "lotCode": lot.lot_id,
+        # Which 型號 it was filed under — chosen at upload or read from the file.
+        "productCode": product_code,
         # The lot's wafer count, not the file's: after a merge the second
         # number is what the user needs to see.
         "waferCount": lot_wafers,
@@ -596,6 +632,7 @@ async def upload_cp_data(
     file: UploadFile = File(...),
     vendor: str = Form(""),
     lang: str = Form("zh-TW"),
+    product: str = Form(""),
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ):
@@ -642,7 +679,11 @@ async def upload_cp_data(
         # "End Time:" and its lot as a timestamp. _looks_like_id already gates
         # these for ranking; showing them unfiltered claimed a reading the
         # parse had not actually made. Blank is the honest answer.
-        productId=_clean_id(preview.get("productId")),
+        # What the lot will be filed under: the file's product, else the one
+        # chosen at upload. A disagreement is refused here, before confirming.
+        productId=_choose_product(preview.get("productId"), product, err),
+        productFromFile=bool(_clean_id(preview.get("productId"))),
+        productRequired=bool(getattr(parser, "PRODUCT_AT_UPLOAD", False)),
         lotId=_clean_id(preview.get("lotId")),
         paramNames=preview.get("paramNames", []),
         detectedVendor=det_vendor,
@@ -684,10 +725,12 @@ def confirm_upload(
     # Same ranking as the preview step, so confirming imports the file the
     # preview showed rather than whatever template happened to read most rows.
     parser = _best_format_parser(vendor_code, fmts, file_path)
+    _require_product(parser, req.product_code, err)
 
     result = parser.parse(file_path)
     return _persist_result(result, db, err, domain=domain, user=user,
-                           file_name=os.path.basename(file_path))
+                           file_name=os.path.basename(file_path),
+                           product_code=req.product_code)
 
 
 @router.post("/batch")
@@ -696,6 +739,7 @@ async def batch_upload(
     vendor: str = Form(""),
     lang: str = Form("zh-TW"),
     site: str = Form(""),
+    product: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -714,9 +758,12 @@ async def batch_upload(
             # labelling, since "which vendor did it think this was" is usually
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
+            _require_product(parser, product, err)
             parsed = parser.parse(actual_path)
+            # One product for the whole batch: 無錫 uploads a shipping list's
+            # wafers together, and the list names the product once.
             summary = _persist_result(parsed, db, err, domain=domain, user=user,
-                                      file_name=file.filename)
+                                      file_name=file.filename, product_code=product or None)
             entry.update(summary)
         except HTTPException as exc:
             entry["error"] = exc.detail

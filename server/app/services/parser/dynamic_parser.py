@@ -59,7 +59,8 @@ class DynamicParser(BaseParser):
                  sheet_selector: str | None = None,
                  param_cols: list | None = None,
                  text_delimiter: str | None = None,
-                 merge_sheets: bool | None = False):
+                 merge_sheets: bool | None = False,
+                 product_at_upload: bool | None = False):
         self.vendor_code = vendor_code
         self.HEADER_ROW = header_row
         self.DATA_START_ROW = data_start_row
@@ -105,6 +106,8 @@ class DynamicParser(BaseParser):
         self.PARAM_COLS = list(param_cols) if param_cols else None
         self.TEXT_DELIMITER = text_delimiter or None
         self.MERGE_SHEETS = bool(merge_sheets)
+        # Not read from the file: the uploader names the product (see upload).
+        self.PRODUCT_AT_UPLOAD = bool(product_at_upload)
 
     # ------------------------------------------------------------------
     @classmethod
@@ -153,6 +156,7 @@ class DynamicParser(BaseParser):
             param_cols=g("param_cols"),
             text_delimiter=g("text_delimiter"),
             merge_sheets=g("merge_sheets"),
+            product_at_upload=g("product_at_upload"),
         )
 
     # --- helpers -------------------------------------------------------

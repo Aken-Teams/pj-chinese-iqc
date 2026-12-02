@@ -6,7 +6,12 @@ export interface UploadPreview {
   diePerWafer: number | null
   dataRows: number
   format: string
+  /** What the lot will be filed under: the file's product, else the one chosen. */
   productId: string | null
+  /** False when productId is the one chosen at upload (the file names none). */
+  productFromFile?: boolean
+  /** The template takes the product at upload: confirming needs one chosen. */
+  productRequired?: boolean
   lotId: string | null
   paramNames: string[]
   /** Vendor auto-detected from file content (independent of selection). */
@@ -22,11 +27,16 @@ export interface UploadConfirmResult {
   totalRows: number
 }
 
-export async function uploadCpData(file: File, vendor: string, lang: string = 'zh-TW'): Promise<UploadPreview> {
+/** `product` is the 型號 chosen at upload, for files that name none (广闳).
+ *  The file's own product wins; the two disagreeing is refused. */
+export async function uploadCpData(
+  file: File, vendor: string, lang: string = 'zh-TW', product = '',
+): Promise<UploadPreview> {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('vendor', vendor)
   formData.append('lang', lang)
+  formData.append('product', product)
 
   const token = localStorage.getItem('iqc-auth-token')
   const headers: Record<string, string> = {}
@@ -47,11 +57,12 @@ export async function uploadCpData(file: File, vendor: string, lang: string = 'z
 /** `site` is required of an administrator, who has no 廠區 of their own — a lot
  *  written without one is invisible to every site user. Ignored otherwise. */
 export async function confirmUpload(
-  filePath: string, vendorCode: string, site = '',
+  filePath: string, vendorCode: string, site = '', product = '',
 ): Promise<UploadConfirmResult> {
   return apiFetch<UploadConfirmResult>('/upload/confirm', {
     method: 'POST',
-    body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode, site }),
+    body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode, site,
+                           product_code: product || null }),
   })
 }
 
@@ -61,6 +72,8 @@ export interface BatchUploadResult {
   error: string | null
   lotId?: number
   lotCode?: string
+  /** The 型號 the lot was filed under. */
+  productCode?: string
   waferCount?: number
   totalRows?: number
   /** Which supplier the file was read as. With auto-detect on this is not
@@ -75,14 +88,14 @@ export interface BatchUploadResult {
  * returns nothing until the last file lands, which reads as a hung page.
  */
 export async function batchUploadOne(
-  file: File, vendor: string, lang: string = 'zh-TW', site = '',
+  file: File, vendor: string, lang: string = 'zh-TW', site = '', product = '',
 ): Promise<BatchUploadResult> {
-  const [result] = await batchUpload([file], vendor, lang, site)
+  const [result] = await batchUpload([file], vendor, lang, site, product)
   return result ?? { fileName: file.name, success: false, error: 'No response' }
 }
 
 export async function batchUpload(
-  files: File[], vendor: string, lang: string = 'zh-TW', site = '',
+  files: File[], vendor: string, lang: string = 'zh-TW', site = '', product = '',
 ): Promise<BatchUploadResult[]> {
   const formData = new FormData()
   for (const file of files) {
@@ -91,6 +104,7 @@ export async function batchUpload(
   formData.append('vendor', vendor)
   formData.append('lang', lang)
   formData.append('site', site)
+  formData.append('product', product)
 
   const token = localStorage.getItem('iqc-auth-token')
   const headers: Record<string, string> = {}

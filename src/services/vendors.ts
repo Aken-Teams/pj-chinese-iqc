@@ -91,6 +91,8 @@ export interface VendorFormat {
   text_delimiter?: string | null
   /** Read every worksheet whose header row matches as one block (广闳: PASS + FAIL sheets). */
   merge_sheets?: boolean
+  /** The 型號 is chosen at upload, not read from the file (广闳). */
+  product_at_upload?: boolean
 
   /** AD site (廠區) this template belongs to; null = unassigned (all sites). */
   domain?: string | null

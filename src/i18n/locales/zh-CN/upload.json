@@ -23,7 +23,9 @@
   "warning": {
     "vendorMismatch": "此文件内容比较像「{{detected}}」格式，但目前选择的是「{{selected}}」。",
     "switchTo": "改用 {{vendor}}",
-    "noData": "目前设定解析不到任何数据行，请确认文件内容是否正确，或改选其他厂商。"
+    "noData": "目前设定解析不到任何数据行，请确认文件内容是否正确，或改选其他厂商。",
+    "noProduct": "文件里没有型号，请在上方选择型号。不选的话，这批会归到「{{bucket}}」，与其他没有型号的批次混在一起，审核规则也套不上去。",
+    "productRequired": "这份模板的型号要在上传时选择（文件里没有型号），请在上方选择型号后再确认导入。"
   },
   "preview": {
     "title": "上传预览",
@@ -40,7 +42,8 @@
     "variable": "不固定",
     "product": "产品",
     "lot": "批次",
-    "success": "Lot {{lot}} 上传成功：{{wafers}} 片晶圆，{{rows}} 条数据"
+    "success": "Lot {{lot}} 上传成功：{{wafers}} 片晶圆，{{rows}} 条数据",
+    "productChosen": "（手动选择）"
   },
   "batch": {
     "title": "批量上传",
@@ -66,5 +69,15 @@
   "noTemplateForSite": "未设定格式模板",
   "uploadSite": "上传到厂区",
   "uploadSitePick": "请选择厂区",
-  "uploadSiteRequired": "请先选择，否则无法上传"
+  "uploadSiteRequired": "请先选择，否则无法上传",
+  "product": {
+    "label": "型号（选填）",
+    "fromFile": "从文件读取",
+    "pickVendorFirst": "请先选择厂商",
+    "useNew": "使用「{{code}}」",
+    "clear": "清除，改用文件里的型号",
+    "labelRequired": "型号（必填）",
+    "readFromFile": "从文件读取：{{code}}",
+    "pickRequired": "请选择型号"
+  }
 }
