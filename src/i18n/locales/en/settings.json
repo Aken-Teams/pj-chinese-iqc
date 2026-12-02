@@ -83,6 +83,7 @@
     "noTemplateWarning": "No format template — uploads will fail",
     "siteNoTemplate": "{{site}} has no usable template; uploads from that site will fail",
     "createdHint": "Vendor created. Set up a format template next, or its files cannot be uploaded.",
+    "linkedExisting": "Code {{code}} ({{name}}) was already used by another site. This site has been added to that vendor — templates stay separate per site; set up this site's template below.",
     "editFields": "Edit raw field values",
     "formatSiteAll": "All sites",
     "formatSiteHint": "Which site may use this template; All sites makes it shared",

@@ -25,6 +25,9 @@ class VendorResponse(BaseModel):
     code: str
     # AD sites (廠區) this vendor is visible to; empty = unassigned (all sites).
     domains: list[str] = []
+    # Set on create when the code already existed in another site and this site
+    # was linked to that vendor rather than a new one made.
+    linkedExisting: bool = False
     # Template coverage, so the vendor list can show a vendor that cannot
     # actually receive an upload. Three vendors sat in that state unnoticed
     # because the gap only surfaced as a failed upload.

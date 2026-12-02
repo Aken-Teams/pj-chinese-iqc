@@ -8,6 +8,9 @@ export interface Vendor {
    *  Recorded from whoever created the vendor, so it describes history rather
    *  than contents — not shown in the UI. */
   domains?: string[]
+  /** Set on create when the code was another site's vendor and this site was
+   *  linked to it instead of a new vendor made. */
+  linkedExisting?: boolean
   /** How many format templates exist. Zero means uploads for this vendor fail. */
   formatCount?: number
   /** Every site that has a template; '' is an unassigned one usable by all. */

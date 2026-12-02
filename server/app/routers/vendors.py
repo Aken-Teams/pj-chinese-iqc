@@ -88,12 +88,17 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
     return out
 
 
+def _same_name(a: str | None, b: str | None) -> bool:
+    return (a or "").strip().casefold() == (b or "").strip().casefold()
+
+
 @router.post("", response_model=VendorResponse)
 def create_vendor(req: VendorCreate, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user)):
-    existing = db.query(Vendor).filter(Vendor.code == req.code.upper()).first()
+    code = req.code.strip().upper()
+    existing = db.query(Vendor).filter(Vendor.code == code).first()
     if existing:
-        raise HTTPException(400, f"Vendor code {req.code} already exists")
+        return _link_existing_vendor(db, user, existing, req.name)
     vendor = Vendor(code=req.code.upper(), name=req.name)
     db.add(vendor)
     db.flush()
@@ -106,6 +111,40 @@ def create_vendor(req: VendorCreate, db: Session = Depends(get_db),
     db.commit()
     db.refresh(vendor)
     return VendorResponse(id=vendor.id, name=vendor.name, code=vendor.code, domains=domains)
+
+
+def _link_existing_vendor(db: Session, user: User, vendor: Vendor, name: str) -> VendorResponse:
+    """A code another site already uses.
+
+    A vendor is a company and its code is shared by every site; what a site
+    sees is the vendors linked to it. 無錫 went to add 莫迅 as MX, which 徐州 had
+    already created — invisible to 無錫, and refused as a duplicate with no way
+    forward. The same company under the same name now gets 無錫 linked to it.
+    Templates stay per site: linking shows neither site the other's.
+
+    A different name is a different company that happens to want the code, and
+    is refused with the name in the way.
+    """
+    domains = [d.domain for d in
+               db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor.id).all()]
+    site = None if can_see_all_domains(user) else user.domain
+    if not site or site in domains or not domains:
+        # An administrator, a site that already has it, or a vendor every site
+        # already sees: there is nothing to link.
+        raise HTTPException(400, "廠商代碼 %s 已存在（%s）" % (vendor.code, vendor.name))
+    if not _same_name(vendor.name, name):
+        raise HTTPException(
+            400, "廠商代碼 %s 已被其他廠區的「%s」使用。若是同一家廠商，請把名稱填成「%s」；"
+                 "不是的話，請換一個代碼。" % (vendor.code, vendor.name, vendor.name))
+    db.add(VendorDomain(vendor_id=vendor.id, domain=site))
+    audit.record(db, user, "link_vendor", audit.VENDOR, vendor.id, domain=site,
+                 summary="廠商 %s（%s）加入廠區 %s" % (vendor.code, vendor.name, site),
+                 detail={"code": vendor.code, "name": vendor.name, "site": site,
+                         "alreadyIn": domains})
+    db.commit()
+    # Shown as this site sees it: its own link, no templates yet.
+    return VendorResponse(id=vendor.id, name=vendor.name, code=vendor.code,
+                          domains=[site], linkedExisting=True)
 
 
 @router.put("/{vendor_id}", response_model=VendorResponse)

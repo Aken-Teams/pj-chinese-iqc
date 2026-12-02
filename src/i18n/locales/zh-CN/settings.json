@@ -83,6 +83,7 @@
     "noTemplateWarning": "尚未设定格式模板，无法上传",
     "siteNoTemplate": "{{site}} 厂区没有可用的格式模板，该厂区上传会失败",
     "createdHint": "厂商已创建。请接着设定格式模板，否则这家的文件无法上传。",
+    "linkedExisting": "代码 {{code}}（{{name}}）其他厂区已经在用，已把本厂区加入这家厂商。模板仍是各厂区各自的，请在下方设定本厂区的模板。",
     "editFields": "直接编辑字段数值",
     "formatSiteAll": "不分厂区",
     "formatSiteHint": "此模板可供哪个厂区使用；「不分厂区」代表所有厂区皆可用",

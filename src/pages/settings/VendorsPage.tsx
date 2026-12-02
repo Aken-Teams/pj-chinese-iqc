@@ -1089,6 +1089,11 @@ export default function VendorsPage() {
   const [newName, setNewName] = useState('')
   const [saving, setSaving] = useState(false)
   const [justCreated, setJustCreated] = useState<string | null>(null)
+  // Why adding failed — it used to fail silently (the error only reached the
+  // console), so a code taken by another site looked like a broken button.
+  const [addError, setAddError] = useState('')
+  // The code was another site's vendor and this site was linked to it.
+  const [linked, setLinked] = useState<{ code: string; name: string } | null>(null)
   const [page, setPage] = useState(1)
 
   useEffect(() => {
@@ -1108,15 +1113,21 @@ export default function VendorsPage() {
   async function addVendor() {
     if (!newCode.trim() || !newName.trim()) return
     setSaving(true)
+    setAddError('')
+    setLinked(null)
     try {
       const v = await createVendor({ code: newCode.trim(), name: newName.trim() })
-      setVendors((prev) => [...prev, v])
+      setVendors((prev) => (prev.some((x) => x.id === v.id) ? prev : [...prev, v])
+        .sort((a, b) => a.code.localeCompare(b.code)))
       setNewCode('')
       setNewName('')
       setShowAddForm(false)
+      if (v.linkedExisting) setLinked({ code: v.code, name: v.name })
       // A vendor with no template cannot receive an upload, and nothing used to
       // say so — one vendor sat half-configured for two months that way.
       setJustCreated(v.code)
+    } catch (e) {
+      setAddError(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(false)
     }
@@ -1187,10 +1198,24 @@ export default function VendorsPage() {
             <Check size={14} /> Save
           </button>
           <button
-            onClick={() => setShowAddForm(false)}
+            onClick={() => { setShowAddForm(false); setAddError('') }}
             className="flex items-center gap-1.5 px-4 py-2 text-sm border border-border-light text-text-secondary hover:text-text-primary cursor-pointer"
           >
             <X size={14} /> Cancel
+          </button>
+        </div>
+      )}
+      {showAddForm && addError && (
+        <div className="-mt-3 px-4 py-2.5 border border-error/30 bg-badge-fail text-error text-[13px]">
+          {addError}
+        </div>
+      )}
+      {linked && (
+        <div className="flex items-center gap-2 px-4 py-2.5 border border-accent/40 bg-accent/5
+                        text-text-secondary text-[13px]">
+          <span className="flex-1">{t('vendors.linkedExisting', linked)}</span>
+          <button onClick={() => setLinked(null)} className="hover:opacity-70 cursor-pointer">
+            <X size={14} />
           </button>
         </div>
       )}
