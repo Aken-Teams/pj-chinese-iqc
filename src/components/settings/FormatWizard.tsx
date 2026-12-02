@@ -1197,6 +1197,12 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
 
 const WAFER_MODES = ['column', 'cell', 'label', 'filename', 'single'] as const
 
+/** A label cell folded the way the parser folds it (grid._norm): case, spaces
+ *  and separator punctuation dropped, so "Serial ID:" matches "serial id". */
+function normLabel(v: unknown): string {
+  return v == null ? '' : String(v).replace(/[\s:：#\-_.,，、]+/g, '').toLowerCase()
+}
+
 /** The one field the file often cannot supply. Each way of providing it gets
  *  its own input and shows the value it would read, so "not set" is actionable
  *  rather than just a warning. */
@@ -1246,12 +1252,47 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
     }
   }
 
+  // 「标签旁的值」, read the way the parser reads it (grid.label_value): the
+  // label matched loosely, its value the first filled cell to the right, else
+  // the one below. Without this the preview had no case for labels, read
+  // 「尚未获取」 for a source that worked (博盛's "Serial ID: CGLRX0-01"), and
+  // the section turned red.
+  const labelHit = (() => {
+    const want = normLabel(draft.wafer_id_label as string | null)
+    if (mode !== 'label' || !want || !grid) return null
+    for (const exact of [true, false]) {
+      for (let r = 0; r < grid.rows.length; r++) {
+        const row = grid.rows[r] ?? []
+        for (let c = 0; c < Math.min(row.length, 12); c++) {
+          const hay = normLabel(row[c])
+          if (!hay || (exact ? hay !== want : !hay.includes(want))) continue
+          for (let cc = c + 1; cc < Math.min(c + 8, row.length); cc++) {
+            const v = row[cc]
+            if (v != null && String(v).trim() !== '') return String(v).trim()
+          }
+          const below = grid.rows[r + 1]?.[c]
+          return below == null ? '' : String(below).trim()
+        }
+      }
+    }
+    return null
+  })()
+
+  // A cell or label past the rows loaded for the preview cannot be judged
+  // here; the dry run reads the whole file. Not red for that.
+  const cellBeyond = (() => {
+    const rc = parseCellRef(draft.wafer_id_cell)
+    return mode === 'cell' && !!rc && !!grid && rc[0] > grid.rows.length
+  })()
+  const unknown = cellBeyond || (mode === 'label' && !!draft.wafer_id_label && labelHit === null)
+
   const preview = mode === 'cell' ? applyPattern(cellValue)
-    : mode === 'filename' ? applyPattern(fileName.replace(/\.[^.]+$/, ''))
-      : mode === 'single' ? fileName.replace(/\.[^.]+$/, '')
-        : mode === 'column' && draft.wafer_id_col
-          ? t('wizard.perRowValue', { col: colName(Number(draft.wafer_id_col)) })
-          : ''
+    : mode === 'label' ? applyPattern(labelHit)
+      : mode === 'filename' ? applyPattern(fileName.replace(/\.[^.]+$/, ''))
+        : mode === 'single' ? fileName.replace(/\.[^.]+$/, '')
+          : mode === 'column' && draft.wafer_id_col
+            ? t('wizard.perRowValue', { col: colName(Number(draft.wafer_id_col)) })
+            : ''
 
   // A mode alone is not a source: 「数据列」 with no column read 0 wafers and
   // still showed the green check (XSW). Each mode needs what the parser reads.
@@ -1260,7 +1301,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       : mode === 'label' && !draft.wafer_id_label ? t('wizard.labelText')
         : null
 
-  const met = !!mode && !missingField && !!preview
+  const met = !!mode && !missingField && (!!preview || unknown)
   // An existing template opens as it was saved; nothing is changed behind the
   // user's back. But when its wafer source is unfinished (XSW: 「数据列」, no
   // column), or reads the whole file name as the wafer (「从文件名称取」 with the
@@ -1356,12 +1397,12 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       )}
 
       {mode && (
-        <div className={`mt-1 px-2.5 py-1.5 border ${preview
+        <div className={`mt-1 px-2.5 py-1.5 border ${preview || unknown
           ? 'bg-bg-page border-border-light' : 'bg-error/5 border-error/60'}`}>
           <span className="text-[11.5px] text-text-muted">{t('wizard.willRead')}</span>
           <span className={`ml-2 font-mono text-[13.5px] ${
-            preview ? 'text-text-primary' : 'text-error'}`}>
-            {preview || t('wizard.nothingYet')}
+            preview ? 'text-text-primary' : unknown ? 'text-text-muted' : 'text-error'}`}>
+            {preview || (unknown ? t('wizard.checkOnDryRun') : t('wizard.nothingYet'))}
           </span>
         </div>
       )}

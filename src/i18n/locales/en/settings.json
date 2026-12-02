@@ -512,6 +512,7 @@
     "filenamePatternHint": "Current file name: {{name}}",
     "willRead": "Will read:",
     "nothingYet": "(nothing yet)",
+    "checkOnDryRun": "(beyond the preview rows — confirmed by the dry run)",
     "localModel": "on-premise model",
     "example": "e.g.",
     "historyAfterSave": "History starts once the template is saved",

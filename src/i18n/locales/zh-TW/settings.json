@@ -512,6 +512,7 @@
     "filenamePatternHint": "目前檔名：{{name}}",
     "willRead": "會讀到：",
     "nothingYet": "（尚未取得）",
+    "checkOnDryRun": "（在預覽範圍外，請按「試解析」確認）",
     "localModel": "地端模型",
     "example": "例",
     "historyAfterSave": "儲存後才會開始記錄修改履歷",
