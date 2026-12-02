@@ -59,3 +59,10 @@
     background: var(--color-border-light);
   }
 }
+
+/* The wizard's "what is this cell?" panel flashes once when a cell, row or
+   column is clicked, so the choice is seen at the top of the side panel. */
+@keyframes choice-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}

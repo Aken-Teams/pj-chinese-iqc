@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ChevronRight, Loader2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle, ChevronRight, Loader2, X } from 'lucide-react'
 import {
   confirmTemplateImport, listTemplateSamples, previewTemplateImport,
   type TemplateImportPreview, type TemplateImportResult, type TemplateImportRow,
@@ -336,10 +336,28 @@ export default function TemplateImportModal({
           <div className="flex flex-col gap-3 pb-6">
             <Destination vendor={done.vendor_code} name={done.display_name}
                          code={done.product_code} site={done.domain} isNew={false} />
-            <div className="flex flex-col gap-2 px-6">
-              <p className="text-sm text-text-primary">
-                {t('tplImport.done', { create: done.created, update: done.updated, version: done.version })}
-              </p>
+            <div className="flex flex-col gap-3 px-6">
+              {/* The outcome, at a size it can be read at a glance. It was one
+                  line of body text, easy to miss under the destination above. */}
+              <div className="flex items-center gap-2 text-success">
+                <CheckCircle size={18} className="shrink-0" />
+                <span className="font-heading text-[15px] font-bold">{t('tplImport.doneTitle')}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { label: t('tplImport.statCreated'), value: done.created, strong: done.created > 0 },
+                  { label: t('tplImport.statUpdated'), value: done.updated, strong: done.updated > 0 },
+                  { label: t('tplImport.statVersion'), value: `v${done.version}`, strong: false },
+                ].map((s) => (
+                  <div key={s.label} className="border border-border-light bg-bg-page px-4 py-3">
+                    <div className="text-[11.5px] text-text-muted">{s.label}</div>
+                    <div className={`mt-1 font-heading text-[26px] font-bold leading-none tabular-nums ${
+                      s.strong ? 'text-accent' : 'text-text-primary'}`}>
+                      {s.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
               <p className="text-[12px] text-text-muted">{t('tplImport.doneNext')}</p>
               <div className="mt-2 flex justify-end gap-2">
                 <button onClick={onClose}

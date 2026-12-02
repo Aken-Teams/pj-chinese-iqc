@@ -201,6 +201,10 @@ export default function FormatWizard({
   const [hovered, setHovered] = useState<string | null>(null)
   const [panel, setPanel] = useState<'history' | 'samples' | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  // The right-hand panel. A click on the sheet answers "what is this?" at its
+  // top; someone who scrolled down to the 型號 card clicked C4 and saw nothing
+  // happen, the menu being out of view above. Bring it into view instead.
+  const sidePanelRef = useRef<HTMLDivElement>(null)
 
   const [selection, setSelection] = useState<Selection | null>(null)
   const [infer, setInfer] = useState<{ role: InferRole; result: InferResult } | null>(null)
@@ -562,6 +566,11 @@ export default function FormatWizard({
     )
   }
 
+  /** After a click on the sheet: the panel's top, where its choices are. */
+  const showChoices = () => {
+    requestAnimationFrame(() => sidePanelRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))
+  }
+
   /* ── step 2: confirm by clicking ── */
   const selectedValue = selection?.kind === 'cell'
     ? grid?.rows[selection.row - 1]?.[selection.col - 1] ?? '' : ''
@@ -632,7 +641,7 @@ export default function FormatWizard({
                     const lit = spotlight?.kind === 'col' && spotlight.index === c
                     return (
                       <th key={c} data-col={c}
-                          onClick={() => { setSelection({ kind: 'col', col: c }); setInfer(null) }}
+                          onClick={() => { setSelection({ kind: 'col', col: c }); setInfer(null); showChoices() }}
                           className={`border border-border-light px-2 py-1 font-semibold cursor-pointer
                             hover:bg-accent/20 transition-colors relative
                             ${tone ? TONE[tone].band : 'bg-bg-page'}
@@ -660,7 +669,7 @@ export default function FormatWizard({
                   return (
                     <tr key={r} data-row={r} className={`${rowTone ? TONE[rowTone].band : ''} ${
                       rowLit ? 'outline outline-2 -outline-offset-2 outline-accent bg-accent/15' : ''}`}>
-                      <td onClick={() => { setSelection({ kind: 'row', row: r }); setInfer(null) }}
+                      <td onClick={() => { setSelection({ kind: 'row', row: r }); setInfer(null); showChoices() }}
                           className={`border border-border-light px-2 py-1 text-right text-text-muted
                             font-semibold sticky left-0 bg-bg-page z-10 cursor-pointer relative
                             hover:bg-accent/20 ${rowActive ? 'ring-2 ring-inset ring-accent' : ''}
@@ -682,7 +691,7 @@ export default function FormatWizard({
                           && selection.row === r && selection.col === c
                         return (
                           <td key={c}
-                              onClick={() => { setSelection({ kind: 'cell', row: r, col: c }); setInfer(null) }}
+                              onClick={() => { setSelection({ kind: 'cell', row: r, col: c }); setInfer(null); showChoices() }}
                               className={`border border-border-light px-2 py-1 max-w-[150px]
                                 overflow-hidden cursor-pointer hover:bg-accent/20
                                 ${cellTone ? TONE[cellTone].band : ''}
@@ -716,13 +725,15 @@ export default function FormatWizard({
         </div>
 
         {/* right: every field, editable */}
-        <div className="w-full lg:w-[430px] shrink-0 overflow-auto max-h-[80vh] p-4 flex flex-col gap-4">
+        <div ref={sidePanelRef}
+             className="w-full lg:w-[430px] shrink-0 overflow-auto max-h-[80vh] p-4 flex flex-col gap-4">
           {detected.stats && <StatsBar stats={detected.stats} t={t} />}
 
           {/* What a click on the sheet means, when there is one. Kept above the
               field list so the answer appears where the user is looking. */}
           {selection?.kind === 'cell' && (
-            <Section title={t('wizard.cellIs', {
+            <ChoicePanel key={`c${selection.row},${selection.col}`} hint={t('wizard.choiceHint')}
+                         title={t('wizard.cellIs', {
               ref: `${colName(selection.col)}${selection.row}`,
               value: String(selectedValue ?? '').slice(0, 40) || '—',
             })}>
@@ -756,7 +767,7 @@ export default function FormatWizard({
                   )}
                 </>
               )}
-            </Section>
+            </ChoicePanel>
           )}
 
           {(selection?.kind === 'row' || selection?.kind === 'col') && focused && (
@@ -773,7 +784,9 @@ export default function FormatWizard({
           )}
 
           {(selection?.kind === 'row' || selection?.kind === 'col') && !focused && (
-            <Section title={selection.kind === 'row'
+            <ChoicePanel key={selection.kind === 'row' ? `r${selection.row}` : `k${selection.col}`}
+                         hint={t('wizard.choiceHint')}
+                         title={selection.kind === 'row'
               ? t('wizard.rowIs', { row: selection.row })
               : t('wizard.colIs', { col: colName(selection.col) })}>
               <div className="flex flex-wrap gap-1.5">
@@ -797,7 +810,7 @@ export default function FormatWizard({
                               })} />
                 )}
               </div>
-            </Section>
+            </ChoicePanel>
           )}
 
           <WaferSourceEditor draft={draft} grid={grid} fileName={detected.fileName}
@@ -1033,6 +1046,24 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <div className="font-heading text-[11px] font-bold uppercase tracking-[1.5px] text-text-muted">
         {title}
       </div>
+      {children}
+    </div>
+  )
+}
+
+/** "What is this cell / row / column?" — the answer to a click on the sheet.
+ *  Framed and briefly flashed, because as one grey caption over three small
+ *  buttons it read as part of the settings below it, and people scrolled past
+ *  it looking for where to choose. Remounted per selection (key) so each new
+ *  click flashes again. */
+function ChoicePanel({ title, hint, children }: {
+  title: string; hint: string; children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2 border-2 border-accent bg-accent/5 px-3 py-2.5
+                    animate-[choice-flash_0.9s_ease-out]">
+      <div className="text-[12.5px] font-semibold text-accent break-all">{title}</div>
+      <div className="text-[11.5px] text-text-secondary -mt-1">{hint}</div>
       {children}
     </div>
   )
@@ -1523,6 +1554,9 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                 {desc || t('wizard.unset')}
               </span>
             </div>
+            {!desc && (
+              <p className="text-[11.5px] text-text-muted pl-[18px]">{t('wizard.metaClickHint')}</p>
+            )}
             {!!(draft[`${prefix}_cell` as keyof VendorFormat]) && (
               <div className="flex items-center gap-2 pl-[18px]">
                 <span className="text-[11px] text-text-muted shrink-0">

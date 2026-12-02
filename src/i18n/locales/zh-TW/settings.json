@@ -503,6 +503,8 @@
     "useAtUpload": "上傳時選擇",
     "atUpload": "上傳時選擇",
     "atUploadHint": "檔案裡沒有型號，每次上傳時由使用者選擇（例如依出貨清單）。用這份模板上傳時必須選擇型號。",
+    "metaClickHint": "在左邊表格點它所在的格子，再到本面板最上方選擇這個角色。",
+    "choiceHint": "請在下方選擇它是什麼：",
     "mergeSheetsHint": "把標題列相同的工作表一起讀取（例如不良品放在另一個工作表）。標題不同的工作表（如統計表）不會合併。",
     "waferColumn": "片號所在欄",
     "cellAddressHint": "可輸入 B4 或 4,2；也可點左側表格的儲存格",
@@ -683,6 +685,10 @@
     "pickProduct": "選擇或輸入型號",
     "useNewProduct": "使用「{{code}}」（新型號）",
     "next": "下一步",
-    "sampleChooseProduct": "下一步選擇型號"
+    "sampleChooseProduct": "下一步選擇型號",
+    "doneTitle": "導入完成",
+    "statCreated": "新增規則",
+    "statUpdated": "更新規則",
+    "statVersion": "規則版本"
   }
 }
