@@ -13,6 +13,7 @@ import re
 
 from .base import BaseParser, ParseResult, ParsedWafer, ParsedDie, ParsedCpSpec
 from .grid import Grid, merge_matching_sheets, open_grid, parse_cell_ref, split_sheet_ref
+from .limit_table import limits_for, read_limits as read_limit_table
 from .measure import to_float
 from .testdate import parse_test_date
 
@@ -85,6 +86,8 @@ class DynamicParser(BaseParser):
         # A cell may name the sheet it lives on: "Summary information!A8".
         self.PRODUCT_ID_SHEET = split_sheet_ref(product_id_cell)[0]
         self.LOT_ID_SHEET = split_sheet_ref(lot_id_cell)[0]
+        # 微矽 states lot and wafer on "Summary information", dies on DUT_DATA.
+        self.WAFER_ID_SHEET = split_sheet_ref(wafer_id_cell)[0]
 
         self.WAFER_ID_SOURCE = (wafer_id_source or "column").strip().lower()
         if self.WAFER_ID_SOURCE not in WAFER_ID_SOURCES:
@@ -304,7 +307,12 @@ class DynamicParser(BaseParser):
         src = self.WAFER_ID_SOURCE
         raw = None
         if src == "cell" and self.WAFER_ID_CELL:
-            raw = grid.cell(*self.WAFER_ID_CELL)
+            source = grid
+            if self.WAFER_ID_SHEET:
+                other = self._other_sheet(filepath, self.WAFER_ID_SHEET)
+                if other is not None:
+                    source = other
+            raw = source.cell(*self.WAFER_ID_CELL)
         elif src == "label" and self.WAFER_ID_LABEL:
             raw = grid.label_value(self.WAFER_ID_LABEL)
         elif src == "filename":
@@ -414,11 +422,31 @@ class DynamicParser(BaseParser):
             raw = grid.cell(self.DATA_START_ROW, col)
         return (self._refine(raw, pattern) if raw is not None else "") or None
 
+    def _marker_row(self, grid: Grid, row: int, param_cols: list[int]) -> bool:
+        """A heading row inside the dies: an id and nothing measured.
+
+        茂矽 opens each wafer with a line holding only "01", then "01_1",
+        "01_2" ... Counted as a die, every wafer gained one that was never
+        tested. Under the last-column rule (大中) an id-only row is a die that
+        failed its first test, so it stays.
+        """
+        if self.PASS_RULE == "filled":
+            return False
+        if (self.BIN_COL and self.BIN_COL != self.WAFER_ID_COL
+                and grid.cell(row, self.BIN_COL) not in (None, "")):
+            return False
+        return all(grid.cell(row, c) in (None, "") for c in param_cols)
+
     def _row_is_blank(self, grid: Grid, row: int, param_cols: list[int]) -> bool:
         """A row counts as blank when it carries no id and no measurement."""
         for c in (self.WAFER_ID_COL, self.BIN_COL, self.X_COORD_COL, self.Y_COORD_COL):
             if c and grid.cell(row, c) is not None:
                 return False
+        # 大中: a die that failed the first test has nothing but its id
+        # ("01_7") in column 1. Under the last-column rule it is a failed die,
+        # and skipping it shrank the wafer (2371 for 2383).
+        if self.PASS_RULE == "filled" and grid.cell(row, 1) not in (None, ""):
+            return False
         for c in param_cols:
             if grid.cell(row, c) is not None:
                 return False
@@ -525,6 +553,9 @@ class DynamicParser(BaseParser):
 
         # CP spec limits, read through the unit-aware parser.
         cp_specs = []
+        # No limit rows: the limits may be a table, one test per row (創圓).
+        table = ({} if (self.LOWER_LIMIT_ROW or self.UPPER_LIMIT_ROW)
+                 else read_limit_table(grid, self.HEADER_ROW))
         for pname, col in zip(param_names, param_cols):
             unit = grid.cell(self.UNIT_ROW, col) if self.UNIT_ROW else None
             # A format with no limit rows simply yields no limits.
@@ -532,6 +563,11 @@ class DynamicParser(BaseParser):
                      if self.LOWER_LIMIT_ROW else None)
             upper = (to_float(grid.cell(self.UPPER_LIMIT_ROW, col))
                      if self.UPPER_LIMIT_ROW else None)
+            hit = limits_for(table, pname) if table else None
+            if hit:
+                lower, upper = hit[0], hit[1]
+                # The table states each test's unit beside its limits.
+                unit = hit[2] if hit[2] is not None else unit
             cp_specs.append(ParsedCpSpec(
                 param_name=pname,
                 lower_limit=lower,
@@ -571,6 +607,8 @@ class DynamicParser(BaseParser):
                     # No id on a row that does carry data: keep scanning rather
                     # than truncating the file, but do not invent a wafer.
                     continue
+                if self._marker_row(grid, r, param_cols):
+                    continue
                 wid = self._apply_pattern(raw) or str(raw).strip()
             else:
                 wid = self._row_wafer(grid, r, file_wafer)
@@ -596,7 +634,11 @@ class DynamicParser(BaseParser):
                 raw = grid.cell(r, self.PASS_COL)
                 text = "" if raw is None else str(raw).strip()
                 want = self.PASS_VALUE.lower()
-                if self.PASS_RULE == "prefix":
+                if self.PASS_RULE == "filled":
+                    # 大中: the tester stops at the first failing test, so a
+                    # die with a reading in the last test passed them all.
+                    passed = text != ""
+                elif self.PASS_RULE == "prefix":
                     passed = text.lower().startswith(want)
                 else:
                     # A bin read from Excel is 81.0; the rule says "81".

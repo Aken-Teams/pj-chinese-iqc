@@ -74,10 +74,10 @@ def _draft_parser(vendor_code: str, draft: dict) -> DynamicParser:
     """A parser for a template still being edited in the wizard."""
     kwargs = dict(draft)
     kwargs.pop("format_name", None)
-    # The parser needs limit rows; a template without them still parses, it just
-    # yields no spec limits.
-    kwargs["lower_limit_row"] = draft.get("lower_limit_row") or 1
-    kwargs["upper_limit_row"] = draft.get("upper_limit_row") or 1
+    # A template without limit rows still parses: it yields no limits, or reads
+    # them from a vertical limit table (創圓) - which a stand-in row 1 would hide.
+    kwargs["lower_limit_row"] = draft.get("lower_limit_row") or None
+    kwargs["upper_limit_row"] = draft.get("upper_limit_row") or None
     kwargs["bin_col"] = draft.get("bin_col") or 1
     for k in ("pass_rule", "pass_col", "pass_value"):
         kwargs[k] = draft.get(k)
@@ -196,6 +196,110 @@ def _wafer_per_sheet(detection, sheets: list[str]) -> bool:
     return True
 
 
+def _data_sheet(path: str) -> str | None:
+    """The worksheet that holds the dies, when it is not the one opened by default.
+
+    微矽 opens on "Summary information" (227 rows) and keeps its 1,736 dies on
+    the third sheet, DUT_DATA. Only a new sample is steered this way - the
+    template then records the sheet - so saved templates read as before.
+    Returns None to keep the default.
+    """
+    try:
+        first = open_grid(path)
+    except Exception:  # noqa: BLE001
+        return None
+    if len(first.sheets) < 2:
+        return None
+    best, rows = None, first.n_rows
+    for name in first.sheets:
+        if name == first.sheet_used:
+            continue
+        try:
+            n = open_grid(path, sheet_selector=name).n_rows
+        except Exception:  # noqa: BLE001
+            continue
+        if n > rows:
+            best, rows = name, n
+    # Clearly bigger only: two sheets of similar size are a choice for the user.
+    return best if best and rows >= max(first.n_rows * 3, 100) else None
+
+
+def _ids_from_first_sheet(detection, path: str) -> None:
+    """Lot, 型號 and wafer stated on the summary sheet when dies are elsewhere.
+
+    Detection reads the die sheet; 微矽 writes "Lot Id: RWQW3-01" on the first
+    one. Cells are recorded with the sheet name, so the parser reads them there.
+    """
+    from app.services.parser.layout_detect import (
+        WAFER_TAIL_PATTERN, WAFER_TAIL_PATTERN_LOOSE, _detect_metadata, _tail_match)
+    try:
+        first = open_grid(path)
+    except Exception:  # noqa: BLE001
+        return
+    sheet = first.sheet_used
+    meta = _detect_metadata(first, first.n_rows + 1, set())
+    for key in ("lot_id_cell", "product_id_cell"):
+        if not detection.value(key) and meta.get(key):
+            c = meta[key]
+            detection.fields[key] = Candidate(f"{sheet}!{c.value}", c.confidence,
+                                              f"「{sheet}」工作表：{c.evidence}")
+            pat = key.replace("_cell", "_pattern")
+            if meta.get(pat) and not detection.value(pat):
+                detection.fields[pat] = meta[pat]
+    if detection.value("wafer_id_source") in (None, "single"):
+        for label in ("Wafer ID", "Wafer_ID", "WaferID", "Lot Id", "LOT ID", "Lot No."):
+            pos = first.find_label(label, search_rows=60)
+            if not pos:
+                continue
+            r, c = pos
+            for cc in range(c + 1, c + 6):
+                val = first.cell(r, cc)
+                if val is None:
+                    continue
+                m, loose = _tail_match(val)
+                if m:
+                    why = f"「{sheet}」工作表「{label}」的值「{val}」，取尾段「{m.group(2)}」為片號"
+                    detection.fields["wafer_id_source"] = Candidate("cell", 0.8, why)
+                    detection.fields["wafer_id_cell"] = Candidate(f"{sheet}!{r},{cc}", 0.8, why)
+                    detection.fields["wafer_id_pattern"] = Candidate(
+                        WAFER_TAIL_PATTERN_LOOSE if loose else WAFER_TAIL_PATTERN, 0.8, why)
+                    detection.missing = [x for x in detection.missing if x != "wafer_id_source"]
+                    detection.warnings = [w for w in detection.warnings if "找不到片號" not in w]
+                    return
+                break
+
+
+def _same_dies(grid, path: str, sheet: str, data_start, elec_start=None) -> bool:
+    """True when another sheet holds the same measurements as this one.
+
+    晶新微 and 新順微 keep a "Scientific" sheet beside "Data": the same dies
+    again, in scientific notation. Same header, so it looked like 广闳's
+    PASS / FAIL split; merged, every die was counted twice (1768 for 884).
+    Serial numbers cannot tell a copy apart - 杰利's five wafer sheets all
+    count 1, 2, 3 - so the readings are compared, as numbers.
+    """
+    if not data_start or not elec_start:
+        return False
+    try:
+        other = open_grid(path, sheet_selector=sheet, delimiter=grid.delimiter)
+    except Exception:  # noqa: BLE001
+        return False
+    from app.services.parser.measure import parse_measure
+    pairs = []
+    for r in range(data_start, data_start + 30):
+        for c in range(elec_start, elec_start + 3):
+            a = parse_measure(grid.cell(r, c)).value
+            b = parse_measure(other.cell(r, c)).value
+            if a is not None and b is not None:
+                pairs.append((a, b))
+    if len(pairs) < 10:
+        return False
+    same = sum(1 for a, b in pairs if abs(a - b) <= 1e-6 + 1e-3 * max(abs(a), abs(b)))
+    # Not all: the copy writes flagged readings ("f 2.362") as 0. Different
+    # wafers agree on almost nothing; a copy on most of it.
+    return same >= len(pairs) * 0.6
+
+
 def _propose_merge(detection, grid, path: str) -> None:
     """Offer to read matching worksheets together (广闳: PASS + FAIL sheets).
 
@@ -204,6 +308,10 @@ def _propose_merge(detection, grid, path: str) -> None:
     """
     header = detection.value("header_row")
     others = matching_sheets(grid, path, header, delimiter=grid.delimiter)
+    copies = [n for n in others
+              if _same_dies(grid, path, n, detection.value("data_start_row"),
+                            detection.value("electrical_start_col"))]
+    others = [n for n in others if n not in copies]
     if not others:
         return
     names = "、".join([grid.sheet_used] + others)
@@ -234,6 +342,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         # that this is the one decision the user has to make.
         "wafer_id_source": v("wafer_id_source"),
         "wafer_id_col": v("wafer_id_col"),
+        "wafer_id_cell": v("wafer_id_cell"),
         "wafer_id_label": v("wafer_id_label"),
         "wafer_id_pattern": v("wafer_id_pattern"),
         "bin_col": v("bin_col"),
@@ -298,7 +407,8 @@ async def detect(
         path = _resolve(token)
 
     try:
-        grid = open_grid(path, sheet_selector=sheet or None)
+        data_sheet = None if sheet else _data_sheet(path)
+        grid = open_grid(path, sheet_selector=sheet or data_sheet)
     except Exception as exc:  # noqa: BLE001 — report, don't 500
         raise HTTPException(400, "檔案讀取失敗：%s" % exc)
 
@@ -309,6 +419,8 @@ async def detect(
     detection, conflicts = detect_layout_full(
         grid, use_ai=use_ai, verify=verify, user_id=user.id)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+    if data_sheet:
+        _ids_from_first_sheet(detection, path)
     _wafer_from_filename(detection, (file.filename if file else token) or token)
     _lot_from_filename(detection, (file.filename if file else token) or token)
     _propose_merge(detection, grid, path)

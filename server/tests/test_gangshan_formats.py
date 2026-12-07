@@ -47,7 +47,8 @@ def test_jingmao_dbf_id_columns_at_both_ends():
     # BINNO in column 3, X/Y in columns 32-33: the electrical block is between.
     tpl, r = _read("01.璟茂/SK268218-01-01.dbf")
     assert tpl["electrical_start_col"] == 4
-    assert len(r.param_names) == 30
+    # RXDATA1..28; X / Y after them are coordinates, not parameters.
+    assert len(r.param_names) == 28
     assert _dies(r) == 1712 and _good(r) == 1449
 
 
@@ -113,3 +114,84 @@ def test_vendors_that_read_cleanly(rel, lot, dies):
     assert r.lot_id == lot
     assert len(r.wafers) == 1 and _dies(r) == dies
     assert _good(r) > dies * 0.7
+
+
+def test_dazhong_last_test_column_filled_means_good():
+    # 大中's VBA: the tester stops at the first failure, so a die with a
+    # reading in the last test passed. 2366 / 2383 = 99.29%, the yield the file
+    # itself states; dies with no readings at all still count.
+    tpl, r = _read("12.大中/HAUC71.1_01_CP2_20260603.csv")
+    assert (tpl.get("pass_rule"), tpl.get("pass_col")) == ("filled", 9)
+    assert _dies(r) == 2383 and _good(r) == 2366
+
+
+@pytest.mark.parametrize("rel,dies", [
+    ("36.晶新微/Z2V4DB-2652178-02.xls", 884),     # VBA: CP 總Die數 884
+    ("34.新順微/S1XK101E-65124G_01.xls", 1059),   # 徐州's template: 1059
+])
+def test_scientific_copy_sheet_is_not_merged(rel, dies):
+    tpl, r = _read(rel)
+    assert not tpl.get("merge_sheets")
+    assert _dies(r) == dies
+
+
+def test_maoxi_many_wafers_by_die_id_and_table_metadata():
+    # Die ids "01_1": wafer before the underscore; a lone "01" line opens each
+    # wafer and is not a die; X / Y follow the measurements; lot and 型號 sit in
+    # a small table (labels over values).
+    tpl, r = _read("05.茂矽/NP92384.raw.xls")
+    assert len(r.wafers) == 25 and _dies(r) == 1250
+    assert len(r.param_names) == 9
+    assert (r.lot_id, r.product_id) == ("NP92384", "P40PJ009N60053")
+
+
+def test_weixi_dies_on_third_sheet_ids_on_the_first():
+    # Opens on "Summary information"; the dies are on DUT_DATA; "Lot Id:
+    # RWQW3-01" on the summary gives lot RWQW3, wafer 01. 1682 / 1736 good is
+    # the 96.89% the summary itself prints.
+    import os as _os
+    from app.routers.format_wizard import _data_sheet, _ids_from_first_sheet
+    path = _os.path.join(ROOT, "39.微矽", "RWQW31_2026-08-19_16_58_58.xls")
+    if not _os.path.exists(path):
+        pytest.skip("sample missing")
+    sheet = _data_sheet(path)
+    assert sheet == "DUT_DATA"
+    grid = open_grid(path, sheet_selector=sheet)
+    det = detect_layout(grid)
+    _ids_from_first_sheet(det, path)
+    tpl = _template_from(det, grid, _os.path.basename(path))
+    r = _draft_parser("X", tpl).parse(path)
+    assert (r.lot_id, [w.wafer_id for w in r.wafers]) == ("RWQW3", ["01"])
+    assert _dies(r) == 1736 and _good(r) == 1682
+
+
+def test_hanlei_dies_on_25_sheets_behind_the_report():
+    # Opens on a per-wafer summary (REP); the dies are on DAT_01..DAT_25, one
+    # wafer each, 4000 dies, "Wafer no." on every row. Read from the report
+    # alone it looked like a file with no die data at all.
+    import os as _os
+    from app.routers.format_wizard import _data_sheet
+    path = _os.path.join(ROOT, "13.漢磊", "B61200311-S_CP_DATA.xlsx")
+    if not _os.path.exists(path):
+        pytest.skip("sample missing")
+    sheet = _data_sheet(path)
+    assert sheet == "DAT_01"
+    grid = open_grid(path, sheet_selector=sheet)
+    det = detect_layout(grid)
+    _propose_merge(det, grid, path)
+    tpl = _template_from(det, grid, _os.path.basename(path))
+    r = _draft_parser("X", tpl).parse(path)
+    assert len(r.wafers) == 25 and _dies(r) == 100000
+    assert _good(r) == 99964
+
+
+def test_chuangyuan_vertical_limit_table():
+    # Limits listed one test per row (ITEM | … | L-LIM | H-LIM | UNIT) above
+    # the dies, matched to the die columns by test name, with the table's units.
+    tpl, r = _read("35.創圓/EK58962-01.xls")
+    assert tpl.get("upper_limit_row") is None and tpl.get("lower_limit_row") is None
+    specs = {s.param_name: (s.lower_limit, s.upper_limit, s.unit) for s in r.cp_specs}
+    assert specs["IR1"] == (0.0, 180.0, "uA")
+    assert specs["VB1"] == (51.0, 64.0, "V")
+    assert specs["VF1"] == (250.0, 340.0, "mV")
+    assert specs["DV"] == (0.0, 2.0, "V")

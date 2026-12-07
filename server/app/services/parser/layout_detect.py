@@ -299,6 +299,15 @@ def _detect_limit_rows(grid: Grid, sigs: list[str], data_start: int,
     if labelled_upper and labelled_lower:
         return labelled_upper, labelled_lower, warnings
 
+    # 創圓: limits in a table, one test per row (ITEM | … | L-LIM | H-LIM).
+    # The pairwise fallback below took two of its rows for limit rows. Leave
+    # the rows unset; the parser reads the table itself.
+    if not labelled_upper and not labelled_lower:
+        from .limit_table import read_limits
+        if read_limits(grid, data_start):
+            warnings.append("規格寫在直式表格（每個測項一列），會依測項名稱自動對應上下限")
+            return None, None, warnings
+
     # Structural fallback: pair sparse numeric rows and let magnitude decide.
     cands = [r for r in window
              if r not in excluded
@@ -360,6 +369,26 @@ def detect_param_cols(grid: Grid, header_row: Optional[int], elec_start: Optiona
     return cols if gaps and len(cols) >= 2 else None
 
 
+DIE_ID_WAFER_PATTERN = r"^(\d{1,3})_\d+$"
+_DIE_ID = re.compile(DIE_ID_WAFER_PATTERN)
+
+
+def _die_id_wafer(grid: Grid, data_start: int) -> Optional[str]:
+    """Evidence that column 1 names each die as <wafer>_<die> ("01_1").
+
+    茂矽 lists 25 wafers in one file this way, and 大中 its one. Returns the
+    reason when most rows match and more than one die per wafer is present.
+    """
+    vals = [str(grid.cell(r, 1)).strip() for r in range(data_start, min(grid.n_rows, data_start + 300) + 1)
+            if grid.cell(r, 1) not in (None, "")]
+    if len(vals) < 20:
+        return None
+    hits = [m.group(1) for m in (_DIE_ID.match(v) for v in vals) if m]
+    if len(hits) < len(vals) * 0.8:
+        return None
+    return f"第 1 欄是「片號_序號」（例：{vals[0]}），取底線前為片號"
+
+
 def _id_block_end(cols: list[int], gap: int = 3) -> int:
     """Last column of the id block that opens the table.
 
@@ -372,6 +401,10 @@ def _id_block_end(cols: list[int], gap: int = 3) -> int:
         if end and c - end > gap:
             break
         end = c
+    # 茂矽 names only X / Y, in columns 11-12 after the measurements: there is
+    # no id block in front, and the measurements start at the left.
+    if cols and cols[0] > 4:
+        return 0
     return end
 
 
@@ -621,8 +654,27 @@ PASS_HINTS = _rx(r"^pass", r"passfg", r"pass/?fail", r"^p/?f$", r"^result$",
 _PASS_WORDS = ("true", "pass", "p", "ok", "good", "1")
 
 
+def _stop_on_fail_column(grid: Grid, data_start: int, sample_to: int,
+                         max_col: int, skip: set = frozenset()) -> Optional[int]:
+    """The last test column, when blanks there mark dies that failed earlier."""
+    rows = [r for r in range(data_start, sample_to) if grid.cell(r, 1) not in (None, "")]
+    if len(rows) < 20:
+        return None
+    last = None
+    for c in range(max_col, 1, -1):
+        if c in skip:
+            continue
+        if sum(1 for r in rows if grid.cell(r, c) not in (None, "")) >= len(rows) * 0.5:
+            last = c
+            break
+    # A die that failed the very first test has no readings at all (HAUC71.1
+    # has three), so only the last column is asked about.
+    return last
+
+
 def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
-                     bin_col: Optional[int], max_col: int) -> Optional[dict]:
+                     bin_col: Optional[int], max_col: int,
+                     skip_cols: set = frozenset(), has_limits: bool = False) -> Optional[dict]:
     """How this file says a die passed, when bin 1 is not how.
 
     Only proposed when bin 1 is genuinely absent: every vendor that does use it
@@ -649,6 +701,18 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
                             "why": f"Bin {int(top)} 佔 {share}%，bin 1 很少，判定 Bin {int(top)} 為良品"}
             elif ones:
                 return None
+
+    # No bin at all, and the last test column empty on some dies while the
+    # first is filled on all: the tester stopped at a failure. 大中's VBA counts
+    # a die good when its last test column has a value (99.29% on HAUC71.1,
+    # the yield the file itself states).
+    # Not when the file states limits (茂矽): with no bin, those are what a
+    # die is judged by, and that is a different rule.
+    if not bin_col and not has_limits:
+        filled = _stop_on_fail_column(grid, data_start, sample_to, max_col, skip_cols)
+        if filled:
+            return {"pass_rule": "filled", "pass_col": filled, "pass_value": "",
+                    "why": f"沒有 Bin 欄；第 {filled} 欄是最後一個測項，有值代表全部測項都通過"}
 
     # A labelled pass/fail column, read by its own values.
     for hrow in header_rows:
@@ -777,6 +841,18 @@ def _detect_metadata(grid: Grid, data_start: int,
                         f"{r},{c}", 0.85, f'{label}：第 {r} 列「{v}」標籤與值在同一格')
                     out[cell_key.replace("_cell", "_pattern")] = Candidate(
                         INLINE_VALUE_PATTERN, 0.85, "取冒號後的值")
+                    done = True
+                    break
+                below = grid.cell(r + 1, c)
+                if (below is not None and not _is_label_cell(below)
+                        and not _is_label_cell(v)
+                        and len(_row_texts(grid, r, 12)) >= 3
+                        and not _is_key_value_row(grid, r, 12)
+                        and not pat.search(_norm(below))):
+                    # 茂矽: "LOT_ID | CUSTOMER_PART_NO | PRODUCT …" over
+                    # "NP92384 | WAF009287_OP | …" - a table, read downwards.
+                    out[cell_key] = Candidate(
+                        f"{r + 1},{c}", 0.85, f'{label}：第 {r} 列「{v}」下方為「{below}」')
                     done = True
                     break
                 for cc in range(c + 1, min(c + 6, MAX_SCAN_COLS)):
@@ -938,7 +1014,11 @@ def detect_layout(grid: Grid) -> LayoutDetection:
                                 if pc else None)
 
     unit_row = None
+    from .limit_table import find_table
+    vtable = find_table(grid, data_start)
     for r in range(max(1, data_start - HEADER_LOOKBACK), data_start):
+        if vtable and r == vtable["row"]:
+            continue   # 創圓's "ITEM … L-LIM | H-LIM | UNIT" names table columns
         hit = _row_matches(grid, r, max_col, UNIT_HINTS)
         if hit:
             unit_row = Candidate(r, 0.9, f'第 {r} 列標示「{hit}」')
@@ -947,8 +1027,24 @@ def detect_layout(grid: Grid) -> LayoutDetection:
 
     cols = _detect_id_columns(grid, data_start, elec_start, labelled_cols, max_col)
     det.fields.update(cols)
+    # 茂矽: X / Y follow the measurements. The default scan runs to the end of
+    # the header and would read them as two more parameters.
+    coords = [c.value for c in (cols.get("x_coord_col"), cols.get("y_coord_col")) if c]
+    if elec_start and coords and min(coords) > elec_start:
+        listed = (det.value("param_cols")
+                  or list(range(elec_start, max_col + 1)))
+        keep = [c for c in listed if c < min(coords) and _is_text(grid.cell(header.value, c))] \
+            if header else []
+        if keep:
+            det.fields["param_cols"] = Candidate(keep, 0.85, "座標欄在電性欄之後，電性欄到座標欄前為止")
 
+    die_ids = _die_id_wafer(grid, data_start)
+    if die_ids and not cols.get("wafer_id_col"):
+        cols["wafer_id_col"] = Candidate(1, 0.9, die_ids)
+        det.fields["wafer_id_col"] = cols["wafer_id_col"]
     source, label, pattern, warns = _detect_wafer_source(grid, cols.get("wafer_id_col"), data_start)
+    if die_ids and source and source.value == "column" and cols["wafer_id_col"].value == 1:
+        pattern = Candidate(DIE_ID_WAFER_PATTERN, 0.9, die_ids)
     det.fields["wafer_id_source"] = source
     det.fields["wafer_id_label"] = label
     det.fields["wafer_id_pattern"] = pattern
@@ -968,8 +1064,10 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     det.fields.setdefault("pass_rule", None)
     det.fields.setdefault("pass_col", None)
     det.fields.setdefault("pass_value", None)
+    coord = {c.value for c in (cols.get("x_coord_col"), cols.get("y_coord_col")) if c}
     rule = detect_pass_rule(grid, sorted(header_rows), data_start,
-                            bin_c.value if bin_c else None, max_col)
+                            bin_c.value if bin_c else None, max_col,
+                            skip_cols=coord, has_limits=bool(upper or lower))
     if rule:
         det.fields["pass_rule"] = Candidate(rule["pass_rule"], 0.9, rule["why"])
         det.fields["pass_col"] = Candidate(rule["pass_col"], 0.9, rule["why"])
@@ -977,6 +1075,10 @@ def detect_layout(grid: Grid) -> LayoutDetection:
         det.warnings.append(
             "這個檔案沒有 bin 1，良率改由「%s」判定。若不正確請於進階欄位修改。"
             % rule["why"])
+        if rule["pass_rule"] == "filled" and not bin_c:
+            # A template must name a bin column; the judged column serves, and
+            # the pass rule turns its readings into good (1) / failed (0).
+            det.fields["bin_col"] = Candidate(rule["pass_col"], 0.8, rule["why"])
 
     required = ["data_start_row", "header_row", "electrical_start_col", "bin_col"]
     det.missing = [k for k in required if not det.fields.get(k)]
