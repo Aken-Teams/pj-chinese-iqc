@@ -21,7 +21,8 @@ from .testdate import parse_test_date
 # row after it; only a sustained run of blanks now means "end of data".
 _BLANK_RUN_LIMIT = 25
 
-WAFER_ID_SOURCES = ("column", "cell", "label", "filename", "single")
+# "sheet": one wafer per worksheet, named by the sheet (杰利: 64709223-01-11#).
+WAFER_ID_SOURCES = ("column", "cell", "label", "filename", "single", "sheet")
 
 
 class DynamicParser(BaseParser):
@@ -173,7 +174,7 @@ class DynamicParser(BaseParser):
     def _open(self, filepath: str, max_rows: int | None = None) -> Grid:
         grid = open_grid(filepath, sheet_selector=self.SHEET_SELECTOR,
                          delimiter=self.TEXT_DELIMITER, max_rows=max_rows)
-        if self.MERGE_SHEETS:
+        if self.MERGE_SHEETS or self.WAFER_ID_SOURCE == "sheet":
             grid = merge_matching_sheets(grid, filepath, self.HEADER_ROW, self.DATA_START_ROW,
                                          delimiter=self.TEXT_DELIMITER, max_rows=max_rows)
         return grid
@@ -311,7 +312,17 @@ class DynamicParser(BaseParser):
         elif src == "single":
             # No id anywhere in the file; the file itself is the wafer.
             raw = os.path.splitext(os.path.basename(filepath))[0]
+        elif src == "sheet":
+            # Unmerged (one matching sheet only): that sheet is the wafer.
+            raw = grid.sheet_used
         return self._apply_pattern(raw)
+
+    def _row_wafer(self, grid: Grid, row: int, file_wafer: str | None) -> str | None:
+        """Wafer of one data row, for the sources not read row by row."""
+        if self.WAFER_ID_SOURCE == "sheet" and grid.row_sheet:
+            name = grid.row_sheet.get(row)
+            return self._apply_pattern(name) if name else file_wafer
+        return file_wafer
 
     def _other_sheet(self, filepath: str | None, sheet: str) -> "Grid | None":
         """The same workbook, read on another sheet. Cached for one parse."""
@@ -341,7 +352,9 @@ class DynamicParser(BaseParser):
         choice and is left alone; so is a lot whose suffix is not this file's
         wafer, which may be a genuine part of the lot number.
         """
-        if not lot_id or self.LOT_ID_PATTERN:
+        # A pattern that itself trims digits ("^(.*)-\d+$") is a deliberate
+        # choice; one that only lifts the value out of "Lot_ID:..." is not.
+        if not lot_id or (self.LOT_ID_PATTERN and r"\d" in self.LOT_ID_PATTERN):
             return lot_id
         ids = {str(w).strip() for w in wafer_ids if w is not None}
         if len(ids) != 1:
@@ -468,8 +481,10 @@ class DynamicParser(BaseParser):
                 v = grid.cell(r, self.WAFER_ID_COL)
                 if v is not None:
                     wafer_ids.add(self._apply_pattern(v) or str(v).strip())
-            elif file_wafer:
-                wafer_ids.add(file_wafer)
+            else:
+                w = self._row_wafer(grid, r, file_wafer)
+                if w:
+                    wafer_ids.add(w)
 
         product_id = self._meta_value(
             grid, self.PRODUCT_ID_CELL, self.PRODUCT_ID_LABEL,
@@ -558,7 +573,7 @@ class DynamicParser(BaseParser):
                     continue
                 wid = self._apply_pattern(raw) or str(raw).strip()
             else:
-                wid = file_wafer
+                wid = self._row_wafer(grid, r, file_wafer)
             if not wid:
                 continue
 
@@ -581,8 +596,12 @@ class DynamicParser(BaseParser):
                 raw = grid.cell(r, self.PASS_COL)
                 text = "" if raw is None else str(raw).strip()
                 want = self.PASS_VALUE.lower()
-                passed = (text.lower().startswith(want) if self.PASS_RULE == "prefix"
-                          else text.lower() == want)
+                if self.PASS_RULE == "prefix":
+                    passed = text.lower().startswith(want)
+                else:
+                    # A bin read from Excel is 81.0; the rule says "81".
+                    a, b = to_float(text), to_float(want)
+                    passed = (a == b) if a is not None and b is not None else text.lower() == want
                 # A failing die keeps the vendor's own code, so what it failed
                 # for is still on record; only "good" is made to agree.
                 bin_num = 1 if passed else (bin_num if bin_num != 1 else 0)

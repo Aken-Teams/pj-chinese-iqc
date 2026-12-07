@@ -63,8 +63,15 @@ NOT_A_LIMIT_HINTS = _rx(
     r"testnumber", r"test#", r"testno", r"measureitem", r"itemno",
     r"average", r"^ave$", r"^avg$", r"stdev", r"stdef", r"sigma",
     r"mindata", r"maxdata", r"^count$", r"^sum$", r"yield",
+    # 杰利 prints GO: / NG: pass and fail counts above its dies.
+    r"^go$", r"^ng$",
     r"平均", r"標準差", r"标准差", r"測項編號", r"测项编号",
+    r"^median$", r"中位數", r"中位数",
 )
+# A Median row beside Max / Min rows makes them statistics, not limits.
+# Only Median: 世界先进 has real Max / Min limit rows with Average / STDEV
+# statistics below them, so those words prove nothing.
+STATS_BLOCK_HINTS = _rx(r"^median$", r"中位數", r"中位数")
 UNIT_HINTS = _rx(r"^unit$", r"limitunit", r"^units$", r"單位", r"单位")
 # Auxiliary rows that sit among the header rows but never name the parameters.
 NOT_A_HEADER_HINTS = _rx(r"^bias", r"limitunit", r"^unit", r"^testnumber",
@@ -82,7 +89,7 @@ BIN_HINTS = _rx(r"^bin", r"bincode", r"^hbin$", r"^sbin$", r"^swbin$", r"^hwbin$
                 r"分箱", r"分選", r"分选")
 X_HINTS = _rx(r"^x$", r"^xcord$", r"^xcoord$", r"xaxis", r"^xpos$", r"x座標", r"x坐标")
 Y_HINTS = _rx(r"^y$", r"^ycord$", r"^ycoord$", r"yaxis", r"^ypos$", r"y座標", r"y坐标")
-LOT_HINTS = _rx(r"^lotid$", r"lotname", r"lotnumber", r"^lot$", r"批號", r"批号")
+LOT_HINTS = _rx(r"^lotid$", r"lotname", r"lotnumber", r"^lotno$", r"^lot$", r"批號", r"批号")
 PRODUCT_HINTS = _rx(r"productid", r"devicename", r"^device$", r"^product$",
                     r"partname", r"型號", r"型号", r"品名")
 
@@ -261,7 +268,7 @@ def _detect_limit_rows(grid: Grid, sigs: list[str], data_start: int,
     labelled_upper = labelled_lower = None
     excluded: set[int] = set()
     for r in window:
-        if _row_matches(grid, r, max_col, NOT_A_LIMIT_HINTS):
+        if _row_matches(grid, r, max_col, NOT_A_LIMIT_HINTS) or _formula_row(grid, r, max_col):
             excluded.add(r)
             continue
         if labelled_upper is None:
@@ -273,6 +280,21 @@ def _detect_limit_rows(grid: Grid, sigs: list[str], data_start: int,
             hit = _row_matches(grid, r, max_col, LOWER_LIMIT_HINTS)
             if hit:
                 labelled_lower = Candidate(r, 0.97, f'第 {r} 列標示「{hit}」')
+
+    # 大中 prints Median / Max / Min of each column above its dies: "Max" and
+    # "Min" there are what the wafer measured, not what it must meet.
+    medians = [r for r in window if _row_matches(grid, r, max_col, STATS_BLOCK_HINTS)]
+    if medians:
+        for cand in ("upper", "lower"):
+            c = labelled_upper if cand == "upper" else labelled_lower
+            if c is not None and min(abs(c.value - m) for m in medians) <= 2:
+                txt = _norm(grid.cell(c.value, 1) or "")
+                if txt in ("max", "min"):
+                    excluded.add(c.value)
+                    if cand == "upper":
+                        labelled_upper = None
+                    else:
+                        labelled_lower = None
 
     if labelled_upper and labelled_lower:
         return labelled_upper, labelled_lower, warnings
@@ -313,6 +335,69 @@ def _detect_limit_rows(grid: Grid, sigs: list[str], data_start: int,
     return labelled_upper, labelled_lower, warnings
 
 
+def detect_param_cols(grid: Grid, header_row: Optional[int], elec_start: Optional[int],
+                      max_col: int) -> Optional[list[int]]:
+    """Electrical columns when the header skips columns between them.
+
+    Phenitec writes VBE, (blank), BVCEO, (blank), BVCBO …: the parser's default
+    scan stops at the first blank header cell and read one parameter of
+    seventeen. Returned only when there are such gaps; otherwise None and the
+    default scan applies, exactly as before.
+    """
+    if not header_row or not elec_start:
+        return None
+    cols, blanks, gaps = [], 0, False
+    for c in range(elec_start, max(max_col, grid.n_cols or 0) + 1):
+        if _is_text(grid.cell(header_row, c)):
+            if blanks and cols:
+                gaps = True
+            cols.append(c)
+            blanks = 0
+        else:
+            blanks += 1
+            if blanks > 1:
+                break
+    return cols if gaps and len(cols) >= 2 else None
+
+
+def _id_block_end(cols: list[int], gap: int = 3) -> int:
+    """Last column of the id block that opens the table.
+
+    Id columns sit together, but not always only at the front: 璟茂's .dbf
+    has BINNO in column 3 and X/Y in columns 32-33, after thirty measurements.
+    Taking the furthest one put the electrical start past the end of the table.
+    """
+    end = 0
+    for c in cols:
+        if end and c - end > gap:
+            break
+        end = c
+    return end
+
+
+def _formula_row(grid: Grid, row: int, max_col: int) -> bool:
+    """A row whose values are spreadsheet formulas kept as text.
+
+    大中's FA67 CSV labels two rows Max / Min, and every cell after the label
+    reads "=MAX(B13:B3708)": a statistic someone meant Excel to compute, not a
+    spec limit. Chosen as the limit rows, they also hid the electrical block.
+    """
+    vals = [grid.cell(row, c) for c in range(2, max_col + 1)]
+    texts = [str(v).strip() for v in vals if v is not None and str(v).strip()]
+    return len(texts) >= 2 and sum(t.startswith("=") for t in texts) >= len(texts) * 0.6
+
+
+# Labels of a per-test statistics table: "Item | Count | Min | Max | Avg | Sigma".
+_STAT_HEADER_WORDS = {"count", "min", "max", "avg", "average", "ave", "sigma",
+                      "stdev", "std", "mean"}
+
+
+def _is_stats_header(labels: set[str]) -> bool:
+    """杰利 summarises each test in a table whose header out-counts the real
+    die header below it; it must not be taken for the parameter row."""
+    return len(labels & _STAT_HEADER_WORDS) >= 3
+
+
 def _header_candidates(grid: Grid, data_start: int, max_col: int) -> list[tuple[int, int]]:
     """Rows above the data ranked by how many distinct labels they carry.
 
@@ -328,6 +413,8 @@ def _header_candidates(grid: Grid, data_start: int, max_col: int) -> list[tuple[
         # Bias / Unit / Test-number rows carry one entry per parameter and can
         # out-count the real header row (天狼芯 has six Bias rows), so drop them.
         if _row_matches(grid, r, max_col, NOT_A_HEADER_HINTS):
+            continue
+        if _is_stats_header(labels):
             continue
         score = len(labels)
         if _row_matches(grid, r, max_col, PARAM_HEADER_HINTS):
@@ -416,20 +503,25 @@ def _electrical_start_by_data(grid: Grid, data_start: int, after_col: int,
     (DATA_NUM: 10 on every die) or text (DUT_PASS: True). Only offered when
     the id columns were found by their labels, so there is a block to be past.
     """
-    if not after_col or not data_start:
+    if not data_start:
         return None
+    # No labelled id columns (大中 FA67: die ids like "01_1" in column 1 with
+    # no header naming them): scan from the first column, but ask more of the
+    # evidence, since nothing marks where the id block ends.
+    need = 0.5 if after_col else 0.7
     sample = range(data_start, min(grid.n_rows, data_start + 50) + 1)
     for c in range(after_col + 1, max_col + 1):
         values = [parse_measure(grid.cell(r, c)).value for r in sample]
         nums = [v for v in values if v is not None]
-        if len(nums) >= 5 and sum(1 for v in nums if v != int(v)) >= len(nums) * 0.5:
+        if len(nums) >= 5 and sum(1 for v in nums if v != int(v)) >= len(nums) * need:
             return Candidate(c, 0.7, f"第 {c} 欄起是帶小數的量測值（檔案沒有上下限列可依據）")
     return None
 
 
 def _split_header_rows(grid: Grid, candidates: list[tuple[int, int]],
                        elec_start: Optional[int],
-                       max_col: int) -> tuple[Optional[Candidate], Optional[Candidate]]:
+                       max_col: int, data_start: Optional[int] = None,
+                       ) -> tuple[Optional[Candidate], Optional[Candidate]]:
     """Separate the parameter-name row from an id-column header row.
 
     东部高科 splits them: r10 names the parameters (all at/after the electrical
@@ -444,9 +536,19 @@ def _split_header_rows(grid: Grid, candidates: list[tuple[int, int]],
 
     param_row = param_score = None
     id_row = id_score = None
+    # A parameter name sits over a column that holds data. 杰利's summary row
+    # ("Label4 … TOTAL | BIN1 | BIN2 …") carries more text than the die header
+    # but over columns the dies leave empty; counting only columns with data
+    # under them lets the real header win.
+    if data_start:
+        data_cols = {c for c in range(elec_start, max_col + 1)
+                     if any(grid.cell(r, c) is not None
+                            for r in range(data_start, min(grid.n_rows, data_start + 5) + 1))}
+    else:
+        data_cols = set(range(elec_start, max_col + 1))
     for r, _ in candidates:
         after = {_norm(grid.cell(r, c)) for c in range(elec_start, max_col + 1)
-                 if _is_text(grid.cell(r, c))}
+                 if c in data_cols and _is_text(grid.cell(r, c))}
         before = {_norm(grid.cell(r, c)) for c in range(1, elec_start)
                   if _is_text(grid.cell(r, c))}
         if len(after) >= 2 and (param_score is None or len(after) > param_score):
@@ -528,10 +630,25 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
     well is not a reason to start reading that instead.
     """
     sample_to = min(grid.n_rows, data_start + 400)
+    dominant = None
     if bin_col:
-        for r in range(data_start, sample_to):
-            if parse_measure(grid.cell(r, bin_col)).value == 1:
-                return None   # bin 1 exists; nothing to explain
+        bins = [parse_measure(grid.cell(r, bin_col)).value for r in range(data_start, sample_to)]
+        bins = [b for b in bins if b is not None]
+        if bins:
+            from collections import Counter
+            top, n = Counter(bins).most_common(1)[0]
+            ones = sum(1 for b in bins if b == 1)
+            if ones >= len(bins) * 0.05:
+                return None   # bin 1 is in real use; nothing to explain
+            # 創圓 bins its good dies 81 (94%), with a stray handful of bin 1.
+            # Counting bin 1 as good gave a 0.4% yield. Kept for last: a
+            # labelled pass column or P/F serials explain a file better.
+            if top != 1 and top == int(top) and n >= len(bins) * 0.6:
+                share = n * 100 // len(bins)
+                dominant = {"pass_rule": "equals", "pass_col": bin_col, "pass_value": str(int(top)),
+                            "why": f"Bin {int(top)} 佔 {share}%，bin 1 很少，判定 Bin {int(top)} 為良品"}
+            elif ones:
+                return None
 
     # A labelled pass/fail column, read by its own values.
     for hrow in header_rows:
@@ -562,7 +679,7 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
         if heads == {"P", "F"}:
             return {"pass_rule": "prefix", "pass_col": c, "pass_value": "P",
                     "why": f"第 {c} 欄以 P / F 開頭區分通過與失敗"}
-    return None
+    return dominant
 
 
 def _detect_id_columns(grid: Grid, data_start: int, elec_start: Optional[int],
@@ -610,6 +727,14 @@ def _detect_id_columns(grid: Grid, data_start: int, elec_start: Optional[int],
     return out
 
 
+INLINE_VALUE_PATTERN = r"[:：]\s*(.+)$"
+
+
+def _is_label_cell(v) -> bool:
+    """A cell that is itself a label ("LOT NAME  :"), not a value."""
+    return _is_text(v) and str(v).strip().endswith((":", "："))
+
+
 def _detect_metadata(grid: Grid, data_start: int,
                      header_rows: set[int]) -> dict[str, Optional[Candidate]]:
     """Locate the lot / product identifiers.
@@ -632,7 +757,10 @@ def _detect_metadata(grid: Grid, data_start: int,
         for r in range(1, min(data_start, MAX_SCAN_ROWS)):
             for c in range(1, 12):
                 v = grid.cell(r, c)
-                if not _is_text(v) or not pat.search(_norm(v)):
+                if not _is_text(v):
+                    continue
+                # Match the label part only, so "Lot_ID:FA67-3634-01" counts.
+                if not (pat.search(_norm(v)) or pat.search(_norm(re.split(r"[:：]", str(v))[0]))):
                     continue
                 if r in header_rows:
                     sample = grid.cell(data_start, c)
@@ -642,14 +770,28 @@ def _detect_metadata(grid: Grid, data_start: int,
                         + (f'，資料為「{sample}」' if sample is not None else ""))
                     done = True
                     break
+                # "Lot_ID:FA67-3634-01" - label and value in one cell (大中).
+                inline = re.match(r"^(.*?)[:：]\s*(\S.*)$", str(v).strip())
+                if inline and pat.search(_norm(inline.group(1))):
+                    out[cell_key] = Candidate(
+                        f"{r},{c}", 0.85, f'{label}：第 {r} 列「{v}」標籤與值在同一格')
+                    out[cell_key.replace("_cell", "_pattern")] = Candidate(
+                        INLINE_VALUE_PATTERN, 0.85, "取冒號後的值")
+                    done = True
+                    break
                 for cc in range(c + 1, min(c + 6, MAX_SCAN_COLS)):
                     val = grid.cell(r, cc)
-                    if val is not None:
-                        out[cell_key] = Candidate(
-                            f"{r},{cc}", 0.9,
-                            f'{label}：第 {r} 列「{v}」右方為「{val}」')
-                        done = True
+                    if val is None:
+                        continue
+                    if _is_label_cell(val):
+                        # "DEVICE : | (blank) | LOT NAME :" - the value is
+                        # missing; the next label is not it (元隆, 晶新微).
                         break
+                    out[cell_key] = Candidate(
+                        f"{r},{cc}", 0.9,
+                        f'{label}：第 {r} 列「{v}」右方為「{val}」')
+                    done = True
+                    break
                 if done:
                     break
             if done:
@@ -661,10 +803,21 @@ def _detect_metadata(grid: Grid, data_start: int,
 # Not a date: 2026-11-03 ends in "-03" too.
 _WAFER_TAIL = re.compile(r"^(?!\d{2,4}-\d{1,2}-\d{1,2}$)(.+)-(\d{1,3})$")
 WAFER_TAIL_PATTERN = r"-(\d+)$"
+# 杰利 ends its lot with a stray mark: "64709223-01-11#".
+WAFER_TAIL_PATTERN_LOOSE = r"-(\d+)\W*$"
+LOT_HEAD_PATTERN_LOOSE = r"^(.*)-\d+\W*$"
+
+
+def _tail_match(value):
+    """Match "<lot>-<wafer>", tolerating trailing marks. Returns (match, loose)."""
+    text = str(value).strip()
+    core = re.sub(r"\W+$", "", text)
+    m = _WAFER_TAIL.match(core)
+    return m, (m is not None and core != text)
 # Read only when no wafer label exists. 博盛 writes its wafer as "Serial ID:
 # CGLRX0-01" and 绿星 as "LOT ID: CGMAB1-01"; the tail is the wafer, and the
 # head is the lot (trimmed off the lot in detect_layout when they share a cell).
-_TAIL_LABELS = ("Serial ID", "LOT ID", "Lot Id", "Lot")
+_TAIL_LABELS = ("Serial ID", "LOT ID", "Lot Id", "Lot No.", "Lot No", "Lot")
 
 
 def _detect_wafer_source(grid: Grid, wafer_col: Optional[Candidate], data_start: int,
@@ -693,11 +846,12 @@ def _detect_wafer_source(grid: Grid, wafer_col: Optional[Candidate], data_start:
 
     for label in _TAIL_LABELS:
         val = grid.label_value(label, search_rows=rows) if grid.find_label(label, search_rows=rows) else None
-        m = _WAFER_TAIL.match(str(val).strip()) if val is not None else None
+        m, loose = _tail_match(val) if val is not None else (None, False)
         if m:
             why = f'表頭「{label}」的值「{val}」，取尾段「{m.group(2)}」為片號'
             return (Candidate("label", 0.8, why), Candidate(label, 0.8, why),
-                    Candidate(WAFER_TAIL_PATTERN, 0.8, why), warnings)
+                    Candidate(WAFER_TAIL_PATTERN_LOOSE if loose else WAFER_TAIL_PATTERN, 0.8, why),
+                    warnings)
 
     if wafer_col:
         return Candidate("column", wafer_col.confidence, wafer_col.evidence), None, None, warnings
@@ -727,10 +881,14 @@ def _lot_without_wafer(grid: Grid, det: "LayoutDetection", data_start: int) -> O
         return None
     lot = grid.cell(r, c)
     wafer = grid.label_value(det.value("wafer_id_label"), search_rows=min(data_start + 5, MAX_SCAN_ROWS))
-    if lot is None or str(lot).strip() != str(wafer).strip() or not _WAFER_TAIL.match(str(lot).strip()):
+    if lot is None or str(lot).strip() != str(wafer).strip():
         return None
-    head = _WAFER_TAIL.match(str(lot).strip()).group(1)
-    return Candidate(LOT_HEAD_PATTERN, 0.8, f'批號與片號同一格「{lot}」，批號取「{head}」')
+    m, loose = _tail_match(lot)
+    if not m:
+        return None
+    head = m.group(1)
+    return Candidate(LOT_HEAD_PATTERN_LOOSE if loose else LOT_HEAD_PATTERN, 0.8,
+                     f'批號與片號同一格「{lot}」，批號取「{head}」')
 
 
 # --- entry point --------------------------------------------------------
@@ -757,9 +915,13 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     # Header rows are ranked first so the id columns can be named, because the
     # electrical block can only start after the last id column.
     hdr_candidates = _header_candidates(grid, data_start, max_col)
+    # Closest to the data first: id columns are named right above the dies.
+    # 杰利 has a summary block higher up ("TOTAL | BIN1 | BIN2") whose BIN1
+    # out-ranked the die header and was taken for the bin column.
     labelled_cols = _label_id_columns(
-        grid, [r for r, _ in hdr_candidates if not _is_key_value_row(grid, r, max_col)], max_col)
-    after_col = max((c for c, _r, _l in labelled_cols.values()), default=0)
+        grid, sorted((r for r, _ in hdr_candidates if not _is_key_value_row(grid, r, max_col)),
+                     reverse=True), max_col)
+    after_col = _id_block_end(sorted(c for c, _r, _l in labelled_cols.values()))
 
     elec = _detect_electrical_start(grid, upper, lower, max_col, after_col=after_col)
     if elec is None:
@@ -767,9 +929,13 @@ def detect_layout(grid: Grid) -> LayoutDetection:
     det.fields["electrical_start_col"] = elec
     elec_start = elec.value if elec else None
 
-    header, id_header = _split_header_rows(grid, hdr_candidates, elec_start, max_col)
+    header, id_header = _split_header_rows(grid, hdr_candidates, elec_start, max_col, data_start)
     det.fields["header_row"] = header
     det.fields["id_header_row"] = id_header
+
+    pc = detect_param_cols(grid, header.value if header else None, elec_start, max_col)
+    det.fields["param_cols"] = (Candidate(pc, 0.85, "標題列的參數之間隔著空白欄，逐欄列出電性欄位")
+                                if pc else None)
 
     unit_row = None
     for r in range(max(1, data_start - HEADER_LOOKBACK), data_start):
@@ -790,7 +956,9 @@ def detect_layout(grid: Grid) -> LayoutDetection:
 
     header_rows = {c.value for c in (header, id_header) if c}
     det.fields.update(_detect_metadata(grid, data_start, header_rows))
-    det.fields["lot_id_pattern"] = _lot_without_wafer(grid, det, data_start)
+    trimmed = _lot_without_wafer(grid, det, data_start)
+    if trimmed or not det.value("lot_id_pattern"):
+        det.fields["lot_id_pattern"] = trimmed
 
     # Only when bin 1 is genuinely absent, so no existing vendor changes.
     bin_c = cols.get("bin_col")

@@ -31,6 +31,8 @@ class Grid:
         self.sheet_used = sheet_used
         self.encoding = encoding
         self.delimiter = delimiter
+        # Row number -> worksheet it came from, set only on a merged grid.
+        self.row_sheet: dict[int, str] | None = None
 
     # --- dimensions ------------------------------------------------------
     @property
@@ -282,15 +284,21 @@ def merge_matching_sheets(grid: Grid, path: str, header_row: int | None,
     if not others or not data_start_row:
         return grid
     rows = [list(r) for r in grid._rows]
+    row_sheet = {r: grid.sheet_used for r in range(data_start_row, len(rows) + 1)}
     for name in others:
         # Trailing blank rows would read as the end of the data block, and the
         # appended dies after them would never be reached.
         while rows and not any(v not in (None, "") for v in rows[-1]):
             rows.pop()
+        start = len(rows) + 1
         rows.extend(list(r) for r in open_grid(path, sheet_selector=name, delimiter=delimiter,
                                                max_rows=max_rows)._rows[data_start_row - 1:])
+        for r in range(start, len(rows) + 1):
+            row_sheet[r] = name
     merged = Grid(rows, grid.sheets, grid.sheet_used, grid.encoding, grid.delimiter)
     merged.merged_sheets = [grid.sheet_used] + others
+    # 杰利 keeps one wafer per sheet; the wafer id is read off the sheet name.
+    merged.row_sheet = row_sheet
     return merged
 
 
@@ -369,7 +377,14 @@ def _open_grid_uncached(path: str, sheet_selector: str | None = None,
     if ext == ".xls":
         # Legacy BIFF; pandas+xlrd reads it without a conversion round-trip.
         import pandas as pd
-        sheets = pd.read_excel(path, sheet_name=None, header=None, engine="xlrd")
+        try:
+            sheets = pd.read_excel(path, sheet_name=None, header=None, engine="xlrd")
+        except Exception as exc:  # noqa: BLE001
+            # 創圓's workbooks declare a stream size their own writer did not
+            # keep to; xlrd refuses them as "corrupt?" though Excel opens them.
+            if "corrupt" not in str(exc):
+                raise
+            sheets = _read_xls_leniently(path)
         names = list(sheets)
         name = _pick_sheet(names, sheet_selector)
         df = sheets[name]
@@ -397,6 +412,27 @@ def _open_grid_uncached(path: str, sheet_selector: str | None = None,
 
 
 SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".dbf")
+
+
+def _read_xls_leniently(path: str) -> dict:
+    """Read a legacy workbook whose container xlrd rejects.
+
+    The Workbook stream itself is intact; only the compound-file bookkeeping
+    is off. olefile is tolerant of that, and xlrd reads the bare stream.
+    """
+    import olefile
+    import pandas as pd
+    import xlrd
+    with olefile.OleFileIO(path) as ole:
+        name = "Workbook" if ole.exists("Workbook") else "Book"
+        data = ole.openstream(name).read()
+    book = xlrd.open_workbook(file_contents=data)
+    out = {}
+    for sh in book.sheets():
+        rows = [sh.row_values(r) for r in range(sh.nrows)]
+        df = pd.DataFrame(rows).replace("", None)
+        out[sh.name] = df
+    return out
 
 
 def _is_ole2(path: str) -> bool:

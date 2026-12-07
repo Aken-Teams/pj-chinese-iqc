@@ -48,9 +48,17 @@ def test_preview_agrees_with_parse():
 
 @needs_samples
 def test_a_configured_lot_pattern_is_left_alone():
-    # Someone chose this pattern on purpose (keep the whole cell).
-    p = _parser(lot_id_pattern=r"^(.*)$")
+    # Someone chose a pattern about the digits on purpose (keep the suffix).
+    p = _parser(lot_id_pattern=r"^(.*-\d+)$")
     assert p.parse(VIS_01).lot_id == "H2XR46.1-01"
+
+
+@needs_samples
+def test_a_pattern_that_only_extracts_still_gets_the_suffix_dropped():
+    # 大中's "Lot_ID:FA67-3634-01" is lifted out with a colon pattern; that
+    # says nothing about the wafer suffix.
+    p = _parser(lot_id_pattern=r"^(.*)$")
+    assert p.parse(VIS_01).lot_id == "H2XR46.1"
 
 
 def _bare():

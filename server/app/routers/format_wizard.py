@@ -121,6 +121,7 @@ def _wafer_from_filename(detection, file_name: str) -> None:
     options = infer_wafer_from_filename(file_name)
     best = next((o for o in options if o.recommended), None)
     if not best:
+        _one_wafer_per_file(detection)
         return
     why = "檔案內找不到片號；%s，讀到「%s」" % (best.note, best.preview)
     detection.fields["wafer_id_source"] = Candidate("filename", 0.8, why)
@@ -130,6 +131,22 @@ def _wafer_from_filename(detection, file_name: str) -> None:
     detection.warnings = [w for w in detection.warnings if "找不到片號" not in w]
     detection.warnings.append(
         "檔案內沒有片號，已改從檔名取「%s」。若不正確請在「片號來源」修改。" % best.preview)
+
+
+def _one_wafer_per_file(detection) -> None:
+    """Last resort: no wafer id in the file or its name - treat the file as one wafer.
+
+    A template left with no wafer source parses to nothing, and users do not
+    come back to fill the field in (杰利, 岡山 2026-12). Most vendors whose
+    files name no wafer send one file per wafer, so that is assumed, with a
+    warning; the preview's die count shows when it is wrong.
+    """
+    detection.fields["wafer_id_source"] = Candidate(
+        "single", 0.4, "檔案和檔名都沒有片號，預設整份檔案為一片")
+    detection.missing = [m for m in detection.missing if m != "wafer_id_source"]
+    detection.warnings = [w for w in detection.warnings if "找不到片號" not in w]
+    detection.warnings.append(
+        "檔案和檔名都找不到片號，已先當作整份檔案是一片。若一個檔案含多片，請在「片號來源」修改。")
 
 
 def _lot_from_filename(detection, file_name: str) -> None:
@@ -152,6 +169,33 @@ def _lot_from_filename(detection, file_name: str) -> None:
         "檔案內沒有批號，已改從檔名取「%s」。若不正確請在「產品型號與批號」修改。" % best.preview)
 
 
+def _wafer_per_sheet(detection, sheets: list[str]) -> bool:
+    """Same header on every sheet, and each sheet named for a different wafer.
+
+    杰利 puts one wafer per worksheet: 64709223-01-11# … 64709223-01-15#.
+    Merged as one block, five wafers became one; read singly, four were lost.
+    """
+    from app.services.parser.layout_detect import (
+        WAFER_TAIL_PATTERN, WAFER_TAIL_PATTERN_LOOSE, _tail_match)
+    tails = [_tail_match(n) for n in sheets]
+    if not all(m for m, _ in tails):
+        return False
+    wafers = [m.group(2) for m, _ in tails]
+    if len(set(wafers)) != len(wafers):
+        return False
+    loose = any(lo for _, lo in tails)
+    why = "%d 個工作表標題相同，名稱尾段是不同片號（%s），每個工作表當作一片" % (
+        len(sheets), "、".join(wafers))
+    detection.fields["wafer_id_source"] = Candidate("sheet", 0.85, why)
+    detection.fields["wafer_id_pattern"] = Candidate(
+        WAFER_TAIL_PATTERN_LOOSE if loose else WAFER_TAIL_PATTERN, 0.85, why)
+    detection.fields["wafer_id_label"] = None
+    detection.missing = [m for m in detection.missing if m != "wafer_id_source"]
+    detection.warnings = [w for w in detection.warnings if "找不到片號" not in w]
+    detection.warnings.append("這個檔案每個工作表是一片（%s），已設為依工作表名稱取片號。" % "、".join(wafers))
+    return True
+
+
 def _propose_merge(detection, grid, path: str) -> None:
     """Offer to read matching worksheets together (广闳: PASS + FAIL sheets).
 
@@ -163,6 +207,8 @@ def _propose_merge(detection, grid, path: str) -> None:
     if not others:
         return
     names = "、".join([grid.sheet_used] + others)
+    if _wafer_per_sheet(detection, [grid.sheet_used] + others):
+        return
     why = "工作表 %s 的標題列相同，合併讀取" % names
     detection.fields["merge_sheets"] = Candidate(True, 0.9, why)
     detection.warnings.append(
@@ -182,6 +228,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "upper_limit_row": v("upper_limit_row"),
         "unit_row": v("unit_row"),
         "electrical_start_col": v("electrical_start_col"),
+        "param_cols": v("param_cols"),
         # Left unset when nothing could be resolved, rather than defaulted to
         # "column": proposing a source the file cannot supply hides the fact
         # that this is the one decision the user has to make.
@@ -198,6 +245,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "x_coord_col": v("x_coord_col"),
         "y_coord_col": v("y_coord_col"),
         "product_id_cell": v("product_id_cell"),
+        "product_id_pattern": v("product_id_pattern"),
         "product_id_col": v("product_id_col"),
         "lot_id_cell": v("lot_id_cell"),
         "lot_id_col": v("lot_id_col"),

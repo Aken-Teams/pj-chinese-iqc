@@ -48,7 +48,7 @@ class VendorResponse(BaseModel):
         from_attributes = True
 
 
-WaferIdSource = Literal["column", "cell", "label", "filename", "single"]
+WaferIdSource = Literal["column", "cell", "label", "filename", "single", "sheet"]
 
 
 class _LayoutExtras(BaseModel):

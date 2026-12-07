@@ -145,12 +145,18 @@ def test_detection_never_overrides_a_source_in_the_file():
     assert det.fields.get("wafer_id_pattern") is None
 
 
-def test_detection_still_asks_when_the_name_has_no_number():
+def test_no_number_anywhere_falls_back_to_one_wafer_per_file():
+    # Users do not come back to fill an empty wafer source (杰利, 2026-12), so
+    # rather than a template that parses nothing, the file is taken as one
+    # wafer - with a warning saying so.
     det = _nothing_found()
     _wafer_from_filename(det, "AM267444M.xls")
 
-    assert det.value("wafer_id_source") is None
-    assert "wafer_id_source" in det.missing
+    assert det.value("wafer_id_source") == "single"
+    assert det.fields["wafer_id_source"].confidence < 0.5
+    assert "wafer_id_source" not in det.missing
+    assert any("當作整份檔案是一片" in w for w in det.warnings)
+    assert not any("請選擇來源" in w for w in det.warnings)
 
 
 def test_the_endpoint_answers_for_the_wafer():

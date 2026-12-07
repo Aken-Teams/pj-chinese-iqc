@@ -67,6 +67,14 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 .w-all { background: var(--all); } .w-pj { background: var(--pj); } .w-opt { background: var(--opt); }
 .item small { color: var(--muted); font-size: 12px; }
 
+
+.item.done { border-color: var(--all); }
+.item.part { border-color: var(--opt); }
+.st { font-size: 12px; margin-top: 2px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.st b { font-weight: 700; }
+.item.done .st b { color: var(--all); }
+.item.part .st b { color: var(--opt); }
+
 /* 4. checklist */
 .check { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .check li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; font-size: 14px; }
@@ -207,17 +215,18 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序</h2>
-  <p class="sub">一次做完，每一階段都附測試。<span class="w w-all">三廠</span> 三廠共用 <span class="w w-pj">強茂</span> 只有強茂 <span class="w w-opt">可開關</span> 各廠自選</p>
+  <p class="sub">一次做完，每一階段都附測試。<b>全部自動測試：866 個通過（2026-12-07）。</b><span class="w w-all">三廠</span> 三廠共用 <span class="w w-pj">強茂</span> 只有強茂 <span class="w w-opt">可開關</span> 各廠自選</p>
   <div class="phases">
 
     <div class="phase"><div class="rail"><div class="num">1</div><div class="bar"></div></div>
       <div class="pbody"><h3>模板與基礎設定</h3>
         <div class="items">
-          <div class="item">新增強茂廠區與管理者帳號<small>比照無錫、徐州的管理者帳號</small><div class="who"><span class="w w-pj">強茂</span></div></div>
-          <div class="item">模板可勾選多個廠區（共用模板）<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">岡山 23 家樣本導入模板<small>修好 XSW、JXW；對照無錫共用的廠商</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">支援 .dbf、.txt、.raw.xls<small>璟茂是 .dbf，茂矽是 .raw.xls</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">規格等級名稱依廠區設定<small>徐州 CP/TMTT/特規，強茂 CP/內規/QC</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item done">新增強茂廠區與管理者帳號<small>帳號 pjadmin，廠區 PANJIT</small><div class="who"><span class="w w-pj">強茂</span></div><div class="st"><b>✓ 完成</b>　測試：pjadmin 可登入、錯誤密碼被拒、只看得到強茂資料、看不到徐州未共用的模板</div></div>
+          <div class="item part">模板可勾選多個廠區（共用模板）<div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 程式完成，待畫面驗證</b>　測試：10 個自動測試通過（看得到、能用、能改、不能刪、不能搶走）；共用後的畫面要用 xzadmin 實際操作一次</div></div>
+          <div class="item part">岡山 23 家樣本導入模板<small>修好 XSW、JXW；對照無錫共用的廠商；同時補強「認不出就說認不出」</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>進行中</b>　自動辨識已能正確讀出 14 家（14 個新測試通過）；9 家需要強茂說明檔案規則；模板尚未寫入系統。已清除強茂 9 月測試資料</div></div>
+          <div class="item done">支援 .dbf、.txt、.raw.xls<small>璟茂是 .dbf，茂矽是 .raw.xls</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 完成</b>　測試：4 個自動測試通過；璟茂、茂矽的真實樣本可讀，上傳不再被擋成「不支援格式」</div></div>
+          <div class="item done">批號自動去掉片號尾碼（額外）<small>無錫 VIS 25 片被拆成 25 批的根本修正：模板沒設也會自動處理</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 完成</b>　測試：7 個自動測試通過；無錫被拆開的 7 批已合併或刪除重複</div></div>
+          <div class="item part">規格等級名稱依廠區設定<small>徐州 CP/TMTT/特規，強茂 CP/內規/QC</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 程式完成，待畫面驗證</b>　測試：6 個替換案例通過（繁中、簡中、英文；徐州、無錫不變）；畫面待用 pjadmin 看一次</div></div>
         </div></div></div>
 
     <div class="phase"><div class="rail"><div class="num">2</div><div class="bar"></div></div>
