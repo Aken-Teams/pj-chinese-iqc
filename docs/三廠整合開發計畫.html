@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三廠整合開發計畫</title>
+<style>
+:root {
+  --bg: #f4f6f8; --card: #fff; --fg: #1b2530; --muted: #66727e; --line: #cfd7de;
+  --all: #3a9a5b; --pj: #d64d6f; --opt: #e0a020; --no: #b8c0c8; --ext: #3b7dd8;
+  --xz: #3b7dd8; --wx: #e0a020; --gs: #d64d6f;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12181e; --card: #1b232c; --fg: #e3e9ef; --muted: #9aa6b2; --line: #33404c; --no: #4d5964; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 32px 16px 64px; display: flex; flex-direction: column; gap: 32px; }
+h1 { margin: 0; font-size: 26px; }
+h2 { margin: 0 0 6px; font-size: 19px; }
+.sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; }
+.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; margin-right: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+
+/* 1. scope matrix */
+.scope { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(3, minmax(70px, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 14px; }
+.scope > div { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }
+.scope .h { background: var(--bg); font-weight: 700; font-size: 13px; }
+.scope .f { font-weight: 500; }
+.scope .f small { color: var(--muted); font-weight: 400; display: block; font-size: 12px; }
+.scope .f { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
+.scope > div:nth-last-child(-n+4) { border-bottom: 0; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 4px; color: #fff; white-space: nowrap; }
+.t-need { background: var(--all); } .t-opt { background: var(--opt); } .t-fmt { background: var(--ext); } .t-no { background: var(--no); }
+
+/* 2. shared templates */
+.share { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 16px; align-items: center; }
+.site-box { border: 2px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.site-box h3 { margin: 0; font-size: 15px; }
+.site-box.xz { border-color: var(--xz); } .site-box.wx { border-color: var(--wx); } .site-box.gs { border-color: var(--gs); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { font-size: 13px; border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px; background: var(--card); }
+.pill.shared-xz { border-color: var(--xz); border-width: 2px; }
+.pill.shared-wx { border-color: var(--wx); border-width: 2px; }
+.pill.own { border-style: dashed; color: var(--muted); }
+.link { text-align: center; color: var(--muted); font-size: 13px; }
+.link b { display: block; font-size: 20px; color: var(--fg); }
+.callout { margin-top: 16px; border-left: 4px solid var(--ext); background: var(--bg); padding: 10px 14px; border-radius: 0 6px 6px 0; font-size: 14px; }
+.callout + .callout { margin-top: 10px; }
+.callout.warn { border-color: var(--pj); }
+
+/* 3. phases */
+.phases { display: flex; flex-direction: column; gap: 0; }
+.phase { display: grid; grid-template-columns: 56px 1fr; gap: 0 16px; }
+.rail { display: flex; flex-direction: column; align-items: center; }
+.num { width: 40px; height: 40px; border-radius: 50%; background: var(--fg); color: var(--bg); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+.bar { width: 2px; flex: 1; background: var(--line); margin: 4px 0; }
+.phase:last-child .bar { display: none; }
+.pbody { padding-bottom: 22px; }
+.pbody h3 { margin: 8px 0 8px; font-size: 16px; }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+.item .who { display: flex; gap: 4px; flex-wrap: wrap; }
+.w { font-size: 11px; padding: 1px 6px; border-radius: 3px; color: #fff; }
+.w-all { background: var(--all); } .w-pj { background: var(--pj); } .w-opt { background: var(--opt); }
+.item small { color: var(--muted); font-size: 12px; }
+
+/* 4. checklist */
+.check { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.check li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; font-size: 14px; }
+.check .box { width: 18px; height: 18px; border: 2px solid var(--muted); border-radius: 4px; margin-top: 2px; }
+.check b { display: block; }
+.check span.rec { color: var(--muted); }
+
+/* spec flow */
+.sf { display: grid; grid-template-columns: 1fr 70px 1fr; gap: 12px; align-items: start; }
+.sf-col { display: flex; flex-direction: column; align-items: stretch; }
+.sf-title { font-weight: 700; font-size: 14px; margin-bottom: 10px; text-align: center; }
+.src { display: flex; flex-direction: column; gap: 8px; }
+.sb { border: 2px solid var(--line); border-radius: 8px; padding: 9px 12px; background: var(--card); font-size: 14px; display: flex; flex-direction: column; gap: 3px; }
+.sb small { color: var(--muted); font-size: 12px; }
+.sb .who { display: flex; gap: 4px; }
+.sb.later { border-style: dashed; }
+.sb.dest { border-color: var(--all); background: color-mix(in srgb, var(--all) 8%, var(--card)); }
+.sb.pat { border-color: var(--pj); }
+.sf-arrow { text-align: center; color: var(--muted); font-size: 13px; padding: 4px 0; }
+.sf-mid { align-self: center; text-align: center; font-size: 26px; color: var(--muted); display: flex; flex-direction: column; }
+.sf-mid small { font-size: 12px; }
+
+@media (max-width: 760px) {
+  .sf { grid-template-columns: 1fr; }
+  .sf-mid { transform: none; }
+  .share { grid-template-columns: 1fr; }
+  .link b { transform: rotate(90deg); }
+  .scope { font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>三廠整合開發計畫</h1>
+  <p class="sub">依 PRD（三廠整合版）、強茂 VBA、徐州與無錫的回覆整理。確認後開始開發，全部做完、測過再一起討論 UI 和流程。</p>
+</header>
+
+<!-- 1 -->
+<section class="panel">
+  <h2>① 哪些功能三廠都要</h2>
+  <p class="sub">出自 PRD 3.7「三廠啟用範圍」：新功能三廠共用，各廠自己決定要不要開。</p>
+  <div class="scope">
+    <div class="h">功能</div><div class="h">強茂</div><div class="h">無錫</div><div class="h">徐州</div>
+
+    <div class="f">審核規格自動產生<small>資料來源各廠不同</small></div>
+    <div><span class="tag t-need">需要</span></div><div><span class="tag t-need">需要</span></div><div><span class="tag t-need">需要</span></div>
+
+    <div class="f">PAT / SYL / SBL</div>
+    <div><span class="tag t-need">需要</span></div><div><span class="tag t-opt">可開關</span></div><div><span class="tag t-opt">可開關</span></div>
+
+    <div class="f">良率報告匯出<small>三工作表 Excel</small></div>
+    <div><span class="tag t-need">需要</span></div><div><span class="tag t-fmt">沿用強茂格式</span></div><div><span class="tag t-fmt">沿用強茂格式</span></div>
+
+    <div class="f">既有模組擴充<small>上傳、審核、趨勢</small></div>
+    <div><span class="tag t-need">需要</span></div><div><span class="tag t-need">需要</span></div><div><span class="tag t-need">需要</span></div>
+
+    <div class="f">一晶片對多成品</div>
+    <div><span class="tag t-need">莫迅先做</span></div><div><span class="tag t-no">一對一</span></div><div><span class="tag t-no">一對一</span></div>
+  </div>
+  <div class="callout">結論：除了一對多和 PAT 之外，<b>其他功能都是三廠共用</b>。所以不是替強茂另做一套，而是把現有系統升級，再用廠區設定控制開關。</div>
+</section>
+
+<!-- spec flow -->
+<section class="panel">
+  <h2>② 規格從哪裡來、什麼時候用</h2>
+  <p class="sub">分成兩段：<b>事前設定</b>（偶爾做一次）和<b>每批作業</b>（每次上傳）。規格只在事前設定，上傳時不用選規格。</p>
+  <div class="sf">
+    <div class="sf-col">
+      <div class="sf-title">事前設定（偶爾做）</div>
+      <div class="src">
+        <div class="sb"><b>ERP 用料表</b><small>建立晶片料號，以及每個晶片對應哪些成品、測規文件編號</small><div class="who"><span class="w w-pj">強茂</span></div></div>
+        <div class="sb"><b>廠商模板 → 從 CP 檔帶入</b><small>CP 檔自帶的上下限 → CP 等級（現在就有）</small><div class="who"><span class="w w-all">三廠</span></div></div>
+        <div class="sb"><b>上傳 Excel</b><small>徐州、無錫：電性管控表（現在就有）<br>強茂：VBA 檔（新增一種可讀格式）→ 內規／QC</small><div class="who"><span class="w w-all">三廠</span></div></div>
+        <div class="sb later"><b>測規 PDF → 自動產生</b><small>PDF 解析出成品的內規／QC → 存進「測規管理」→ 和 CP 規格比對 → 相符的測項自動變成規則，人工複確<br>沿用現有「測規管理」與「規格比較」頁擴充，不另開新頁</small><div class="who"><span class="w w-all">三廠</span><span class="w w-opt">最後做</span></div></div>
+      </div>
+      <div class="sf-arrow">↓ 全部存進同一個地方</div>
+      <div class="sb dest"><b>審核規則</b><small>依晶片（產品）存放。強茂的晶片下面再分成品群組，每組各有 CP／內規／QC</small></div>
+    </div>
+    <div class="sf-mid">→<small>上傳時自動套用</small></div>
+    <div class="sf-col">
+      <div class="sf-title">每批作業（每次上傳）</div>
+      <div class="sb">上傳 CP 檔<small>自動辨識模板</small></div>
+      <div class="sf-arrow">↓</div>
+      <div class="sb">系統認出是哪個晶片<small>從檔案讀型號；強茂再用用料表對到 WAF 料號；對不到才讓人選</small></div>
+      <div class="sf-arrow">↓</div>
+      <div class="sb">CP 審核頁<small>套該晶片的審核規則算良率；強茂多一個「逐成品」分頁，並顯示 PAT 狀態</small></div>
+      <div class="sf-arrow">↓</div>
+      <div class="sb">人工確認判定 → 匯出 Excel</div>
+      <div class="sf-arrow">↓ 背景自動</div>
+      <div class="sb pat"><b>PAT／SYL／SBL 管制值</b><small>每批審核後累積計數，滿 10 批且 240 片自動重算。<br>不是獨立流程：結果顯示在 CP 審核頁；管制值和歷史在審核規則頁的晶片底下查。<br>累積不足時顯示「累積中 3／10 批」。</small></div>
+    </div>
+  </div>
+  <div class="callout"><b>和現在的差別：</b>徐州、無錫的規格入口完全不變。強茂多了兩個入口（VBA 檔、測規 PDF），但最後都進同一個審核規則，所以上傳和審核的操作三廠一樣。</div>
+</section>
+
+<!-- 2 -->
+<section class="panel">
+  <h2>③ 廠商模板三廠共用</h2>
+  <p class="sub">徐州：新順微（XSW）、晶新微（JXW）和岡山共用。無錫：除了祥瑞微、天狼芯，其他都和岡山共用。</p>
+  <div class="share">
+    <div class="site-box xz">
+      <h3>徐州</h3>
+      <div class="pills">
+        <span class="pill shared-xz">新順微 XSW</span>
+        <span class="pill shared-xz">晶新微 JXW</span>
+        <span class="pill own">其他：徐州自己的</span>
+      </div>
+    </div>
+    <div class="site-box gs">
+      <h3>強茂（岡山）23 家</h3>
+      <div class="pills">
+        <span class="pill">璟茂</span><span class="pill">Phenitec</span><span class="pill">山東強茂</span><span class="pill">芯旭</span>
+        <span class="pill">元隆</span><span class="pill">茂矽</span><span class="pill shared-wx">博盛</span><span class="pill">杰利</span>
+        <span class="pill shared-wx">莫迅</span><span class="pill shared-wx">廣閎</span><span class="pill">大中</span><span class="pill">漢磊</span>
+        <span class="pill">士蘭微</span><span class="pill">力源</span><span class="pill">昇陽</span><span class="pill">翰特</span>
+        <span class="pill">強茂 Fab3</span><span class="pill">安芯</span><span class="pill shared-wx">綠星</span>
+        <span class="pill shared-xz">新順微</span><span class="pill">創圓</span><span class="pill shared-xz">晶新微</span><span class="pill">微矽</span>
+      </div>
+      <div class="legend"><span><i class="dot" style="background:var(--xz)"></i>和徐州共用</span><span><i class="dot" style="background:var(--wx)"></i>和無錫共用</span></div>
+    </div>
+    <div class="site-box wx">
+      <h3>無錫</h3>
+      <div class="pills">
+        <span class="pill shared-wx">博盛</span><span class="pill shared-wx">莫迅</span>
+        <span class="pill shared-wx">綠星</span><span class="pill shared-wx">廣閎</span>
+        <span class="pill shared-wx">美格納？</span>
+        <span class="pill own">祥瑞微（自己的）</span><span class="pill own">天狼芯（自己的）</span>
+      </div>
+    </div>
+  </div>
+  <div class="callout"><b>要改的地方：</b>模板現在是「一個模板屬於一個廠區」，上傳時只會試自己廠區的模板。要改成<b>一個模板可以勾選多個廠區</b>，共用的模板只維護一份，三廠上傳都會用到。</div>
+  <div class="callout warn"><b>XSW 問題一併處理：</b>徐州回報的兩個問題，一是 XSW 模板片號來源沒設好，二是批次上傳時誤用 VIS 模板。導入岡山新順微模板時，會用岡山的 2 份樣本重建 XSW 模板，並確認批次上傳選得到正確的模板。</div>
+  <div class="callout warn"><b>美格納待對照：</b>岡山的清單裡沒有美格納。它可能對應某家廠商的另一個名字（例如大中），導入時用樣本比對就知道。</div>
+</section>
+
+<!-- 3 -->
+<section class="panel">
+  <h2>④ 開發順序</h2>
+  <p class="sub">一次做完，每一階段都附測試。<span class="w w-all">三廠</span> 三廠共用 <span class="w w-pj">強茂</span> 只有強茂 <span class="w w-opt">可開關</span> 各廠自選</p>
+  <div class="phases">
+
+    <div class="phase"><div class="rail"><div class="num">1</div><div class="bar"></div></div>
+      <div class="pbody"><h3>模板與基礎設定</h3>
+        <div class="items">
+          <div class="item">新增強茂廠區與管理者帳號<small>比照無錫、徐州的管理者帳號</small><div class="who"><span class="w w-pj">強茂</span></div></div>
+          <div class="item">模板可勾選多個廠區（共用模板）<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">岡山 23 家樣本導入模板<small>修好 XSW、JXW；對照無錫共用的廠商</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">支援 .dbf、.txt、.raw.xls<small>璟茂是 .dbf，茂矽是 .raw.xls</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">規格等級名稱依廠區設定<small>徐州 CP/TMTT/特規，強茂 CP/內規/QC</small><div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">2</div><div class="bar"></div></div>
+      <div class="pbody"><h3>規格來源</h3>
+        <div class="items">
+          <div class="item">產品加上晶片料號（WAF…），k／pcs 視為同一個<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">ERP 用料表 PJBMR011 匯入<small>晶片料號 → 成品、PJ Type、文件編號</small><div class="who"><span class="w w-pj">強茂</span></div></div>
+          <div class="item">成品群組：一個晶片下多組成品規格<small>徐州、無錫是一組，畫面不變</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">測項乘數（單位換算、正負號）<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">審核規則匯入支援 VBA 檔<small>和徐州上傳電性管控表同一個入口；約 980 份、661 個晶片料號，可批次、轉入前預覽</small><div class="who"><span class="w w-pj">強茂</span></div></div>
+          <div class="item">CP 規格庫：上傳時擷取 CP 上下限<small>同晶片各批不同時由人工決定</small><div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">3</div><div class="bar"></div></div>
+      <div class="pbody"><h3>上傳與審核</h3>
+        <div class="items">
+          <div class="item">上傳時選晶片料號<small>檔案讀得到型號就自動帶入</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">同批號重傳：覆蓋或保留舊版<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">逐成品的內規／QC 良率與 PASS／Fail<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">CP Yield 扣 Edge die、總 Die 數設定<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">單片統計補 5%、95% 分位<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">判定異常時必填原因<div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">4</div><div class="bar"></div></div>
+      <div class="pbody"><h3>PAT / SYL / SBL</h3>
+        <div class="items">
+          <div class="item">計算：照莫迅 VBA 公式<small>累積 10 批且 240 片自動重算，條件可在後台改</small><div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
+          <div class="item">管制值版本：記錄每次由哪幾批算出<div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
+          <div class="item">單批判定 PAT_SYL、PAT_SBL<div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">5</div><div class="bar"></div></div>
+      <div class="pbody"><h3>良率報告匯出</h3>
+        <div class="items">
+          <div class="item">三工作表 Excel：CP Yield、CP ELEC Summary、Yield Result<small>格式照良率報告範例，70～95% 黃底、70% 以下橘底</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">單批與歷史查詢都能匯出<small>K 槽不在範圍內，使用者下載後自己放</small><div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">6</div><div class="bar"></div></div>
+      <div class="pbody"><h3>良率趨勢擴充</h3>
+        <div class="items">
+          <div class="item">良率趨勢：CP／QC／內規／SYL，可依批或片<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">單片 bin yield trend（可跨批）<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">單片電性盒鬚圖，含 CP、PAT、QC、內規管制線<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">raw data 匯出；依晶片料號查規格與 PAT 歷史<div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+    <div class="phase"><div class="rail"><div class="num">7</div><div class="bar"></div></div>
+      <div class="pbody"><h3>審核規格自動產生</h3>
+        <div class="items">
+          <div class="item">測規 PDF 解析（PJ Type 測規）<small>不確定性最高，放最後</small><div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">名稱單位正規化、比對電性與 Test condition<div class="who"><span class="w w-all">三廠</span></div></div>
+          <div class="item">PJ Type 分組、人工複確畫面<div class="who"><span class="w w-all">三廠</span></div></div>
+        </div></div></div>
+
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="panel">
+  <h2>⑤ 開始前請確認</h2>
+  <ul class="check">
+    <li><span class="box"></span><div><b>共用模板誰能改？</b><span class="rec">建議：任一共用廠區都能改，但畫面上標示「此模板與 X 廠共用」，修改紀錄寫明是哪個廠改的。</span></div></li>
+    <li><span class="box"></span><div><b>資料庫異動</b><span class="rec">開發資料庫和正式機共用，所以每個 migration 只做「新增欄位、新增表」，不刪不改既有資料。migration 照舊由你執行。</span></div></li>
+    <li><span class="box"></span><div><b>徐州、無錫現有畫面</b><span class="rec">新功能預設關閉。徐州、無錫打開之前，看到的畫面和現在一樣。</span></div></li>
+    <li><span class="box"></span><div><b>驗證方式</b><span class="rec">用莫迅的樣本，把系統算出的結果和 VBA 輸出逐格比對（良率、PAT、SYL、SBL、三個工作表）。</span></div></li>
+    <li><span class="box"></span><div><b>暫不處理</b><span class="rec">ERP API 串接、K 槽自動存檔、莫迅 PAT 基準檔接續。這幾項不擋開發，之後再接。</span></div></li>
+  </ul>
+</section>
+
+</div>
+</body>
+</html>

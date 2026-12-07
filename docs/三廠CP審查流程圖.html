@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三廠 CP 審查流程圖</title>
+<style>
+:root {
+  --bg: #f4f6f8; --card: #fff; --fg: #1b2530; --muted: #66727e; --line: #cfd7de;
+  --live: #3a9a5b; --wip: #e0a020; --ext: #3b7dd8; --new: #d64d6f; --none: #b8c0c8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12181e; --card: #1b232c; --fg: #e3e9ef; --muted: #9aa6b2; --line: #33404c; --none: #4d5964; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; font-size: 15px; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 32px 16px 64px; display: flex; flex-direction: column; gap: 40px; }
+h1 { margin: 0; font-size: 26px; }
+h2 { margin: 0 0 16px; font-size: 19px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; margin-right: 5px; }
+.live { background: var(--live); } .wip { background: var(--wip); } .ext { background: var(--ext); }
+.new { background: var(--new); } .none { background: var(--none); }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px 0; }
+.step { flex: 1 1 120px; min-width: 120px; border: 2px solid var(--line); border-radius: 10px; padding: 12px 10px;
+  display: flex; flex-direction: column; gap: 8px; background: var(--card); }
+.step.hot { border-color: var(--new); }
+.step .no { font-size: 12px; color: var(--muted); }
+.step .name { font-weight: 700; font-size: 15px; }
+.sites { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.sites span { display: flex; align-items: center; }
+.step .pj { font-size: 12px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; margin-top: auto; }
+.arrow { flex: 0 0 22px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; }
+
+.models { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.tree { display: flex; flex-direction: column; align-items: center; }
+.tree h3 { margin: 0 0 12px; font-size: 15px; }
+.box { border: 2px solid var(--line); border-radius: 8px; padding: 8px 14px; text-align: center; background: var(--card); min-width: 180px; }
+.box small { display: block; color: var(--muted); font-size: 12px; }
+.box.added { border-color: var(--new); border-style: dashed; }
+.down { color: var(--muted); font-size: 18px; line-height: 26px; }
+.fan { display: flex; gap: 8px; }
+.fan .box { min-width: 0; padding: 6px 10px; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.col { display: flex; flex-direction: column; align-items: center; }
+.col h3 { margin: 0 0 12px; font-size: 15px; }
+.n { width: 100%; max-width: 330px; border: 2px solid var(--line); border-radius: 8px; padding: 10px 12px; text-align: center; background: var(--card); }
+.n.add { border-color: var(--new); }
+.n.chg { border-color: var(--ext); }
+.n small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.diamond-row { display: flex; align-items: center; gap: 10px; }
+.side-row { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: center; }
+.side-row .n { flex: 1 1 0; min-width: 0; }
+.side-row .branch { flex: 0 0 auto; }
+.n.ext-sys { border-style: dashed; color: var(--muted); }
+.diamond { width: 150px; height: 150px; display: flex; align-items: center; justify-content: center; position: relative; }
+.diamond::before { content: ""; position: absolute; inset: 24px; border: 2px solid var(--new); transform: rotate(45deg); border-radius: 6px; background: var(--card); }
+.diamond span { position: relative; font-size: 12px; text-align: center; line-height: 1.4; }
+.branch { font-size: 12px; color: var(--muted); }
+.mini-legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 16px; justify-content: center; flex-wrap: wrap; }
+.sw { display: inline-block; width: 18px; height: 11px; border: 2px solid; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+
+@media (max-width: 760px) {
+  .models, .cols { grid-template-columns: 1fr; }
+  .arrow { display: none; }
+  .flow { gap: 10px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>三廠 CP 審查流程圖</h1>
+  <div class="legend">
+    <span><i class="dot live"></i>已有</span>
+    <span><i class="dot wip"></i>進行中</span>
+    <span><i class="dot ext"></i>要擴充</span>
+    <span><i class="dot new"></i>要新做</span>
+    <span><i class="dot none"></i>不需要</span>
+  </div>
+</header>
+
+<section class="panel">
+  <h2>① 審查流程與三廠狀況</h2>
+  <div class="flow">
+    <div class="step">
+      <div class="no">步驟 1</div><div class="name">廠商模板</div>
+      <div class="sites"><span><i class="dot live"></i>徐州</span><span><i class="dot wip"></i>無錫</span><span><i class="dot ext"></i>強茂</span></div>
+      <div class="pj">測 23 家樣本、加 .dbf</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step hot">
+      <div class="no">步驟 2</div><div class="name">審核規格</div>
+      <div class="sites"><span><i class="dot live"></i>徐州</span><span><i class="dot wip"></i>無錫</span><span><i class="dot new"></i>強茂</span></div>
+      <div class="pj">成品群組、VBA 轉入</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <div class="no">步驟 3</div><div class="name">上傳 CP data</div>
+      <div class="sites"><span><i class="dot live"></i>徐州</span><span><i class="dot wip"></i>無錫</span><span><i class="dot ext"></i>強茂</span></div>
+      <div class="pj">先選 Wafer Type</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <div class="no">步驟 4</div><div class="name">良率審核</div>
+      <div class="sites"><span><i class="dot live"></i>徐州</span><span><i class="dot live"></i>無錫</span><span><i class="dot ext"></i>強茂</span></div>
+      <div class="pj">逐成品良率</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step hot">
+      <div class="no">步驟 5</div><div class="name">PAT/SYL/SBL</div>
+      <div class="sites"><span><i class="dot none"></i>徐州</span><span><i class="dot none"></i>無錫</span><span><i class="dot new"></i>強茂</span></div>
+      <div class="pj">先做莫迅</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <div class="no">步驟 6</div><div class="name">良率趨勢</div>
+      <div class="sites"><span><i class="dot live"></i>徐州</span><span><i class="dot live"></i>無錫</span><span><i class="dot ext"></i>強茂</span></div>
+      <div class="pj">bin yield、盒鬚圖</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step hot">
+      <div class="no">步驟 7</div><div class="name">報表／投料</div>
+      <div class="sites"><span><i class="dot none"></i>徐州</span><span><i class="dot none"></i>無錫</span><span><i class="dot new"></i>強茂</span></div>
+      <div class="pj">做到匯出 Excel，投料系統由強茂自己讀</div>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>② 規格結構：差在多一層「成品群組」</h2>
+  <div class="models">
+    <div class="tree">
+      <h3>徐州・無錫（現在）</h3>
+      <div class="box">產品<small>供應商晶片型號</small></div>
+      <div class="down">↓</div>
+      <div class="box">審核規則<small>CP / TMTT / 特規</small></div>
+      <div class="down">↓</div>
+      <div class="box">一片晶圓 → 一個良率<small>PASS / WARN / HOLD</small></div>
+    </div>
+    <div class="tree">
+      <h3>強茂（要的）</h3>
+      <div class="box">產品 = Wafer Type<small>例 WAF004595</small></div>
+      <div class="down">↓ 一對多（目前只有莫迅）</div>
+      <div class="fan">
+        <div class="box added">成品 A</div>
+        <div class="box added">成品 B</div>
+        <div class="box added">成品 C</div>
+      </div>
+      <div class="down">↓ 每個成品一套</div>
+      <div class="box">審核規則<small>PAT / 內規 / QC</small></div>
+      <div class="down">↓</div>
+      <div class="box">一片晶圓 → 每個成品一個良率<small>逐成品 PASS / Fail</small></div>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>③ 上傳到判定的流程</h2>
+  <div class="cols">
+    <div class="col">
+      <h3>徐州・無錫（現在）</h3>
+      <div class="n">選廠商</div>
+      <div class="down">↓</div>
+      <div class="n">上傳檔案<small>自動辨識模板</small></div>
+      <div class="down">↓</div>
+      <div class="n">從檔案讀產品、批號</div>
+      <div class="down">↓</div>
+      <div class="n">計算良率<small>CP / TMTT / 特規</small></div>
+      <div class="down">↓</div>
+      <div class="n">人工確認判定</div>
+    </div>
+    <div class="col">
+      <h3>強茂（建議）</h3>
+      <div class="n add">選 Wafer Type<small>下拉選單來自 ERP 用料表；檔案讀得到型號就自動帶入</small></div>
+      <div class="down">↓</div>
+      <div class="n add">輸入批號</div>
+      <div class="down">↓</div>
+      <div class="n">上傳檔案<small>自動辨識模板</small></div>
+      <div class="down">↓</div>
+      <div class="n chg">計算良率<small>CP Yield・各成品 內規/QC・PAT 狀態</small></div>
+      <div class="down">↓</div>
+      <div class="n">人工確認判定<small>異常填原因</small></div>
+      <div class="down">↓</div>
+      <div class="side-row">
+        <div class="n add">匯出 Excel<small>CP Yield・CP ELEC Summary・Yield Result</small></div>
+        <div class="branch">存到 K 槽 →</div>
+        <div class="n ext-sys">生管投料系統<small>強茂既有，系統範圍外</small></div>
+      </div>
+      <div class="down">↓ 系統背景自動</div>
+      <div class="diamond-row">
+        <div class="diamond"><span>累積 ≥10 批<br>且 ≥240 片？</span></div>
+        <div class="branch">是 →</div>
+        <div class="n add" style="max-width:140px">重算<br>PAT/SYL/SBL</div>
+      </div>
+    </div>
+  </div>
+  <div class="mini-legend">
+    <span><i class="sw" style="border-color:var(--line)"></i>不變</span>
+    <span><i class="sw" style="border-color:var(--ext)"></i>要擴充</span>
+    <span><i class="sw" style="border-color:var(--new)"></i>新增</span>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

@@ -24,6 +24,9 @@ interface HoveredBar {
   top: number
 }
 
+/** Vendors listed in the dashboard's performance card. */
+const VENDORS_SHOWN = 5
+
 export default function DashboardPage() {
   const { t, i18n } = useTranslation('dashboard')
   const navigate = useNavigate()
@@ -158,8 +161,10 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      {/* Charts Row */}
-      <div className="flex gap-4">
+      {/* Charts Row. A fixed height: the row used to take its height from the
+          right column, so a long vendor list or a few long AI insights
+          stretched the trend chart beside them. */}
+      <div className="flex gap-4 h-[460px]">
         {/* Yield Trend Chart */}
         <div className="flex-1 bg-bg-card p-5 flex flex-col min-w-0">
           <div className="flex items-center justify-between mb-3 shrink-0 gap-2">
@@ -450,11 +455,12 @@ export default function DashboardPage() {
         </div>
 
         {/* Right Column */}
-        <div className="w-[280px] flex flex-col gap-4">
-          {/* Vendor Performance */}
-          <div className="bg-bg-card p-4 flex flex-col gap-3">
+        <div className="w-[280px] flex flex-col gap-4 min-h-0">
+          {/* Vendor Performance — the top five; the full ranking is on the
+              vendor-score page. */}
+          <div className="bg-bg-card p-4 flex flex-col gap-3 shrink-0">
             <h3 className="font-heading text-sm font-bold">{t('vendorPerformance')}</h3>
-            {data.vendorPerf.length > 0 ? data.vendorPerf.map((v, i) => (
+            {data.vendorPerf.length > 0 ? data.vendorPerf.slice(0, VENDORS_SHOWN).map((v, i) => (
               <div key={i} className="flex flex-col gap-1">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -480,8 +486,8 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {/* AI Insights */}
-          <div className="bg-bg-card p-4 flex flex-col gap-2">
+          {/* AI Insights — scrolls within what is left of the row. */}
+          <div className="bg-bg-card p-4 flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto">
             <div className="flex items-center gap-2">
               <Sparkles size={14} className="text-accent" />
               <h3 className="font-heading text-sm font-bold">{t('aiInsights')}</h3>
