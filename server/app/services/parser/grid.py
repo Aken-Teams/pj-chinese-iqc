@@ -357,6 +357,15 @@ def _open_grid_uncached(path: str, sheet_selector: str | None = None,
             rows, sheets, name = _read(False)
         return Grid(rows, sheets, name, None, None)
 
+    if ext == ".dbf":
+        rows = _read_dbf(path, max_rows)
+        return Grid(rows, ["-"], "-", None, None)
+
+    if ext == ".xls" and not _is_ole2(path):
+        # 茂矽's NP92384.raw.xls is tab-delimited text under an .xls name;
+        # xlrd refuses it outright. Read it for what it is.
+        ext = ".txt"
+
     if ext == ".xls":
         # Legacy BIFF; pandas+xlrd reads it without a conversion round-trip.
         import pandas as pd
@@ -387,7 +396,67 @@ def _open_grid_uncached(path: str, sheet_selector: str | None = None,
     return Grid(rows, ["-"], "-", enc, "tab" if delim == "\t" else "comma")
 
 
-SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".xls", ".csv", ".txt")
+SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".dbf")
+
+
+def _is_ole2(path: str) -> bool:
+    """True for a real legacy Excel workbook (an OLE2 compound file)."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(8) == bytes.fromhex("d0cf11e0a1b11ae1")
+    except OSError:
+        return False
+
+
+def _read_dbf(path: str, max_rows: int | None = None) -> list[list[Any]]:
+    """Read a dBase III/IV table: one header row of field names, then records.
+
+    璟茂 ships its CP data as .dbf (SK268218-01-01.dbf). The format is simple
+    and fixed-width, so it is read here rather than adding a dependency.
+    Numeric fields come back as numbers, everything else as trimmed text;
+    deleted records are skipped.
+    """
+    import struct
+    with open(path, "rb") as f:
+        head = f.read(32)
+        if len(head) < 32:
+            return []
+        n_records, header_len, record_len = struct.unpack("<IHH", head[4:12])
+        fields = []
+        while True:
+            desc = f.read(32)
+            if not desc or desc[0] == 0x0D:
+                break
+            name = desc[:11].split(bytes(1), 1)[0].decode("latin-1").strip()
+            ftype = chr(desc[11])
+            length = desc[16]
+            fields.append((name, ftype, length))
+        f.seek(header_len)
+        rows: list[list[Any]] = [[name for name, _, _ in fields]]
+        for _ in range(n_records):
+            if max_rows is not None and len(rows) >= max_rows:
+                break
+            rec = f.read(record_len)
+            if len(rec) < record_len:
+                break
+            if rec[:1] == b"*":
+                continue
+            pos, row = 1, []
+            for _, ftype, length in fields:
+                raw = rec[pos:pos + length]
+                pos += length
+                text, _ = _decode(raw)
+                text = text.strip()
+                if ftype in ("N", "F") and text:
+                    try:
+                        num = float(text)
+                        row.append(int(num) if num.is_integer() and "." not in text else num)
+                        continue
+                    except ValueError:
+                        pass
+                row.append(text or None)
+            rows.append(row)
+    return rows
 
 
 def is_supported(filename: str) -> bool:

@@ -160,6 +160,8 @@ def test_a_correct_vis_template_outranks_the_xrw_misreading():
     xrw = DynamicParser(vendor_code="XRW", **dict(VENDORS["祥微"], text_delimiter="comma")).preview(path)
 
     assert xrw["dataRows"] > vis["dataRows"]
-    assert (vis["productId"], vis["lotId"]) == ("RDWF0DAS5", "H2XN15.1-01")
+    # The lot drops its own wafer's suffix since 2026-12-07 (it split one lot
+    # into one-wafer lots); see test_lot_wafer_suffix.
+    assert (vis["productId"], vis["lotId"]) == ("RDWF0DAS5", "H2XN15.1")
     assert len(vis["paramNames"]) == 23
     assert _preview_quality(vis) > _preview_quality(xrw)

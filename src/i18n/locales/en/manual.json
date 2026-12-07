@@ -11,7 +11,7 @@
       },
       {
         "label": "Upload the file",
-        "desc": "Drag it onto the drop zone or press Browse. .xlsx, .xlsm, .xls, .csv and .txt are all accepted."
+        "desc": "Drag it onto the drop zone or press Browse. .xlsx, .xlsm, .xls, .csv, .txt and .dbf are all accepted."
       },
       {
         "label": "Check the preview",

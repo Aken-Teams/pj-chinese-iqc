@@ -11,7 +11,7 @@
       },
       {
         "label": "上传文件",
-        "desc": "将文件拖曳至上传区，或点「浏览文件」选取。支援 .xlsx、.xlsm、.xls、.csv、.txt。"
+        "desc": "将文件拖曳至上传区，或点「浏览文件」选取。支援 .xlsx、.xlsm、.xls、.csv、.txt、.dbf。"
       },
       {
         "label": "确认预览",

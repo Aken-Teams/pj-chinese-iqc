@@ -1,6 +1,7 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
+import { siteLevelsPostProcessor } from './siteLevels'
 
 import zhCNCommon from './locales/zh-CN/common.json'
 import zhCNLogin from './locales/zh-CN/login.json'
@@ -47,7 +48,10 @@ import enAudit from './locales/en/audit.json'
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
+  .use(siteLevelsPostProcessor)
   .init({
+    // 岡山 calls the grades 內規 / QC, not TMTT / 特規 — see siteLevels.ts.
+    postProcess: ['siteLevels'],
     resources: {
       'zh-CN': {
         common: zhCNCommon, login: zhCNLogin, dashboard: zhCNDashboard,

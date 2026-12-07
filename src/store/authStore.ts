@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { setLevelSite } from '@/i18n/siteLevels'
 
 export interface User {
   id: string
@@ -19,6 +20,7 @@ interface AuthState {
 
 const saved = localStorage.getItem('iqc-auth')
 const initial = saved ? JSON.parse(saved) : null
+setLevelSite(initial?.domain)
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: initial,
@@ -26,11 +28,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: (user, token) => {
     localStorage.setItem('iqc-auth', JSON.stringify(user))
     localStorage.setItem('iqc-auth-token', token)
+    setLevelSite(user.domain)
     set({ user, isAuthenticated: true })
   },
   logout: () => {
     localStorage.removeItem('iqc-auth')
     localStorage.removeItem('iqc-auth-token')
+    setLevelSite(null)
     set({ user: null, isAuthenticated: false })
   },
 }))

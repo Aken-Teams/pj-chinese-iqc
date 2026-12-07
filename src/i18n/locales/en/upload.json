@@ -5,7 +5,7 @@
   "modeBatch": "Batch Upload",
   "dropzone": {
     "title": "Drag & drop CP data files here",
-    "subtitle": "Supports .xlsx, .xlsm, .xls, .csv and .txt from any foundry",
+    "subtitle": "Supports .xlsx, .xlsm, .xls, .csv, .txt and .dbf from any foundry",
     "browse": "Browse Files",
     "uploading": "Uploading..."
   },

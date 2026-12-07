@@ -692,5 +692,17 @@
     "statCreated": "新增規則",
     "statUpdated": "更新規則",
     "statVersion": "規則版本"
+  },
+  "share": {
+    "title": "共用給其他廠區",
+    "hint": "設定哪些廠區也能使用這個模板",
+    "ownerOnly": "只有建立此模板的廠區可以設定共用",
+    "owner": "建立的廠區",
+    "withSites": "共用：{{sites}}",
+    "fromSite": "由{{site}}共用",
+    "none": "未共用",
+    "note": "勾選的廠區上傳時也會使用這個模板，也能修改它；只有建立的廠區可以刪除。各廠匯入的審核規則仍各自分開。",
+    "cancel": "取消",
+    "save": "儲存"
   }
 }

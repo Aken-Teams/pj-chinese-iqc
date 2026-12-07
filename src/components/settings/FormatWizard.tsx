@@ -520,14 +520,14 @@ export default function FormatWizard({
                 </span>
                 <span className="text-[13px] text-text-muted">{t('wizard.orClick')}</span>
                 <span className="flex flex-wrap justify-center gap-1.5 mt-1">
-                  {['.xlsx', '.xlsm', '.xls', '.csv', '.txt'].map((ext) => (
+                  {['.xlsx', '.xlsm', '.xls', '.csv', '.txt', '.dbf'].map((ext) => (
                     <span key={ext} className="px-2 py-0.5 bg-bg-page text-text-muted
                                                text-[12px] font-mono rounded">{ext}</span>
                   ))}
                 </span>
               </>
             )}
-            <input type="file" className="hidden" accept=".xlsx,.xlsm,.xls,.csv,.txt"
+            <input type="file" className="hidden" accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf"
                    disabled={busy === 'detect'}
                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void runDetect(f) }} />
           </label>

@@ -22,6 +22,7 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import OverflowMenu from '@/components/ui/OverflowMenu'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
+import ShareSitesButton from '@/components/ui/ShareSitesButton'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
 import TemplateImportModal from '@/components/settings/TemplateImportModal'
@@ -423,6 +424,15 @@ function FormatRow({
             </span>
           )
         )}
+        {fmt && (
+          <ShareSitesButton
+            ownerDomain={fmt.domain}
+            shared={fmt.shared_domains ?? []}
+            onSave={async (domains) => {
+              onSaved(await updateVendorFormat(vendorId, fmt.id, { shared_domains: domains }))
+            }}
+          />
+        )}
         {renaming !== null && (
           <span className="flex w-full items-center gap-2">
             <input
@@ -496,8 +506,11 @@ function FormatRow({
             onClick: () => setRenaming(fmt?.format_name ?? '') },
           { icon: <SlidersHorizontal size={14} />, label: t('vendors.editFields'),
             onClick: () => setEditing(true) },
-          { icon: <Trash2 size={14} />, label: t('vendors.deleteFormat'),
-            onClick: remove, danger: true },
+          // A site a template is only shared with may not delete it: the
+          // owning site's uploads would be left with nothing to read them.
+          ...(isAdmin || !fmt?.domain || fmt.domain === userDomain ? [{
+            icon: <Trash2 size={14} />, label: t('vendors.deleteFormat'),
+            onClick: remove, danger: true }] : []),
         ]} />
 
         {/* A failed download used to be silent: the click fired a promise with

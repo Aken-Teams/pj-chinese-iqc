@@ -261,7 +261,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
           >
             {t('dropzone.browse')}
           </button>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt" onChange={handleFileChange} className="hidden" />
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf" onChange={handleFileChange} className="hidden" />
         </div>
 
         {preview && (
@@ -404,7 +404,7 @@ function BatchUpload({ selectedVendor, chooseVendor,
                 {t('batch.selectedCount', { count: files.length })}
               </span>
             )}
-            <input ref={fileInputRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt" multiple onChange={handleFileChange} className="hidden" />
+            <input ref={fileInputRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf" multiple onChange={handleFileChange} className="hidden" />
           </div>
         </div>
 

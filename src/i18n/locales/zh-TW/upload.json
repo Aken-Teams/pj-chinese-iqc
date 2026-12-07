@@ -5,7 +5,7 @@
   "modeBatch": "批次上傳",
   "dropzone": {
     "title": "拖曳 CP 資料檔案至此處",
-    "subtitle": "支援 .xlsx、.xlsm、.xls、.csv、.txt 格式，來自任意晶圓廠",
+    "subtitle": "支援 .xlsx、.xlsm、.xls、.csv、.txt、.dbf 格式，來自任意晶圓廠",
     "browse": "瀏覽檔案",
     "uploading": "上傳中..."
   },

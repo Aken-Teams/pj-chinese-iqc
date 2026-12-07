@@ -692,5 +692,17 @@
     "statCreated": "Rules added",
     "statUpdated": "Rules updated",
     "statVersion": "Ruleset version"
+  },
+  "share": {
+    "title": "Share with other sites",
+    "hint": "Choose which other sites may use this template",
+    "ownerOnly": "Only the site that created this template can change sharing",
+    "owner": "Owned by",
+    "withSites": "Shared: {{sites}}",
+    "fromSite": "Shared by {{site}}",
+    "none": "Not shared",
+    "note": "Ticked sites use this template for their uploads and may edit it; only the owning site can delete it. Each site's imported review rules stay separate.",
+    "cancel": "Cancel",
+    "save": "Save"
   }
 }

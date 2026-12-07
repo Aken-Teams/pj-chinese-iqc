@@ -327,6 +327,33 @@ class DynamicParser(BaseParser):
                 cache[sheet] = None
         return cache[sheet]
 
+    _LOT_WAFER_SUFFIX = re.compile(r"^(.+?)-(\d{1,3})$")
+
+    def _lot_without_own_wafer(self, lot_id: str | None, wafer_ids) -> str | None:
+        """Drop a wafer suffix the lot number should never have carried.
+
+        One-file-per-wafer vendors (世界先进, 绿星) print "H2XR47.1-01" in the
+        LOT ID cell. Read as is, every file is its own lot: 無錫's 25-wafer lot
+        became 25 one-wafer lots, and nobody reads the template's 批號正則式
+        field to notice (2026-12-07). So when the file holds one wafer and the
+        lot ends in that wafer's own number, the suffix goes - the template
+        need not have been told. A configured lot pattern is a deliberate
+        choice and is left alone; so is a lot whose suffix is not this file's
+        wafer, which may be a genuine part of the lot number.
+        """
+        if not lot_id or self.LOT_ID_PATTERN:
+            return lot_id
+        ids = {str(w).strip() for w in wafer_ids if w is not None}
+        if len(ids) != 1:
+            return lot_id
+        m = self._LOT_WAFER_SUFFIX.match(str(lot_id).strip())
+        if not m:
+            return lot_id
+        (wafer,) = ids
+        suffix = m.group(2)
+        same = wafer == lot_id.strip() or (wafer.isdigit() and int(wafer) == int(suffix))
+        return m.group(1) if same else lot_id
+
     def _meta_value(self, grid: Grid, cell_ref, label, col,
                     pattern: str | None = None,
                     filename_pattern: str | None = None,
@@ -452,6 +479,7 @@ class DynamicParser(BaseParser):
             grid, self.LOT_ID_CELL, self.LOT_ID_LABEL, self.LOT_ID_COL,
             self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath,
             self.LOT_ID_SHEET)
+        lot_id = self._lot_without_own_wafer(lot_id, wafer_ids)
 
         return {
             "wafersDetected": len(wafer_ids),
@@ -577,6 +605,8 @@ class DynamicParser(BaseParser):
                         bin1_count=sum(1 for d in dies if d.bin == 1), dies=dies)
             for wid, dies in wafers_dict.items()
         ]
+
+        lot_id = self._lot_without_own_wafer(lot_id, wafers_dict.keys())
 
         return ParseResult(
             product_id=product_id or "",
