@@ -151,6 +151,36 @@ class VendorFormat(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
     vendor = relationship("Vendor", back_populates="formats")
+    shares = relationship("VendorFormatDomain", cascade="all, delete-orphan",
+                          back_populates="vendor_format")
+
+    @property
+    def shared_domains(self) -> list[str]:
+        return sorted(s.domain for s in self.shares)
+
+
+class VendorFormatDomain(Base):
+    """Other 廠區 that may use a template besides its own (`domain`).
+
+    岡山, 徐州 and 無錫 buy from many of the same suppliers, who send all three
+    the same file. 徐州 asked that their 新順微 and 晶新微 templates be the
+    ones 岡山 uses, and 無錫 that all theirs but 祥瑞微 and 天狼芯 be shared:
+    one template kept in one place, rather than three copies that drift. The
+    owning site stays in `domain`; these rows only widen who may read, use
+    and edit it. See migration 034.
+    """
+    __tablename__ = "vendor_format_domains"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    vendor_format_id = Column(Integer, ForeignKey("vendor_formats.id", ondelete="CASCADE"),
+                              nullable=False, index=True)
+    domain = Column(String(20), nullable=False, index=True)
+
+    vendor_format = relationship("VendorFormat", back_populates="shares")
+
+    __table_args__ = (
+        UniqueConstraint("vendor_format_id", "domain", name="uq_vendor_format_domain"),
+    )
 
 
 class VendorFormatSample(Base):

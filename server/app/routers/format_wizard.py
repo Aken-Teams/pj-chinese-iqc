@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import (
-    can_see_all_domains, get_current_user, get_db, scope_formats_by_domain,
+    can_see_all_domains, formats_for_site, get_current_user, get_db, scope_formats_by_domain,
 )
 from app.models.user import User
 from app.models.vendor import (
@@ -684,7 +684,7 @@ def same_format(req: SameFormatRequest, db: Session = Depends(get_db),
     target = (req.site or None) or user.domain if can_see_all_domains(user) else user.domain
     q = scope_formats_by_domain(
         db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor.id), user)
-    q = q.filter(VendorFormat.domain == target) if target else q.filter(VendorFormat.domain.is_(None))
+    q = formats_for_site(q, target) if target else q.filter(VendorFormat.domain.is_(None))
 
     matches = []
     for fmt in q.order_by(VendorFormat.id).all():

@@ -90,13 +90,33 @@ def scope_formats_by_domain(query, user: Optional[User]):
 
     A site account with no 廠區 sees nothing: comparing against None would
     become `IS NULL` and show it exactly the unassigned templates."""
-    from sqlalchemy import false
-    from app.models.vendor import VendorFormat
+    from sqlalchemy import false, or_, select
+    from app.models.vendor import VendorFormat, VendorFormatDomain
     if can_see_all_domains(user) or user is None:
         return query
     if not user.domain:
         return query.filter(false())
-    return query.filter(VendorFormat.domain == user.domain)
+    # Its own site's, plus any another site has shared with it (migration 034).
+    shared = select(VendorFormatDomain.vendor_format_id).where(
+        VendorFormatDomain.domain == user.domain)
+    return query.filter(or_(VendorFormat.domain == user.domain,
+                            VendorFormat.id.in_(shared)))
+
+
+def formats_for_site(query, site: str):
+    """Narrow a `VendorFormat` query to the templates one 廠區 may use."""
+    from sqlalchemy import or_, select
+    from app.models.vendor import VendorFormat, VendorFormatDomain
+    shared = select(VendorFormatDomain.vendor_format_id).where(VendorFormatDomain.domain == site)
+    return query.filter(or_(VendorFormat.domain == site, VendorFormat.id.in_(shared)))
+
+
+def format_sites(fmt) -> set:
+    """Every 廠區 that may use a template: its own and those it is shared with."""
+    sites = set(fmt.shared_domains)
+    if fmt.domain:
+        sites.add(fmt.domain)
+    return sites
 
 
 def scope_products_by_domain(query, user: Optional[User]):

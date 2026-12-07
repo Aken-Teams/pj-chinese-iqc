@@ -5,12 +5,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services import audit
-from app.dependencies import get_db, get_current_user, can_see_all_domains, scope_products_by_domain, scope_formats_by_domain
+from app.dependencies import get_db, get_current_user, can_see_all_domains, scope_products_by_domain, scope_formats_by_domain, formats_for_site
 from app.models.user import User
 from app.models.vendor import (
-    Vendor, VendorFormat, VendorDomain,
+    Vendor, VendorFormat, VendorDomain, VendorFormatDomain,
     VendorFormatSample, VendorFormatRevision,
 )
+from app.services.ad_auth import AD_DOMAINS
 from app.models.product import Product
 from app.models.lot import Lot
 from app.models.wafer import Wafer
@@ -47,11 +48,15 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
     # many per site, so a site user can be told about their own only.
     fmap: dict[int, list[str]] = defaultdict(list)
     fcount: dict[tuple, int] = defaultdict(int)
-    for vid, fdom in db.query(VendorFormat.vendor_id, VendorFormat.domain).all():
-        tag = fdom or ""
-        fcount[(vid, tag)] += 1
-        if tag not in fmap[vid]:
-            fmap[vid].append(tag)
+    shared: dict[int, list[str]] = defaultdict(list)
+    for fid, sdom in db.query(VendorFormatDomain.vendor_format_id, VendorFormatDomain.domain).all():
+        shared[fid].append(sdom)
+    for fid, vid, fdom in db.query(VendorFormat.id, VendorFormat.vendor_id, VendorFormat.domain).all():
+        # A shared template counts for every site that may use it.
+        for tag in dict.fromkeys([fdom or "", *shared.get(fid, [])]):
+            fcount[(vid, tag)] += 1
+            if tag not in fmap[vid]:
+                fmap[vid].append(tag)
 
     admin = can_see_all_domains(user)
     out = []
@@ -497,7 +502,7 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
     q = db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_id)
     q = scope_formats_by_domain(q, user)  # site user -> own + unassigned; admin -> all
     if site and can_see_all_domains(user):  # admin narrowing to one site
-        q = q.filter(VendorFormat.domain == site)
+        q = formats_for_site(q, site)
 
     out = []
     for fmt in q.all():
@@ -567,11 +572,16 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
         raise HTTPException(404, "Format not found")
 
     fields = req.model_dump(exclude_unset=True)
+    share_change = None
+    if "shared_domains" in fields:
+        share_change = _set_shares(fmt, fields.pop("shared_domains"), user)
     if "domain" in fields and not can_see_all_domains(user):
         # Only an administrator moves a template between sites or unassigns
         # it. A site user's screen has no 廠區 control, so this only refuses
         # what the screen cannot send.
-        if fields["domain"] != user.domain:
+        if fields["domain"] != user.domain or fmt.domain != user.domain:
+            # The second test: a site a template is merely shared with must
+            # not move it to itself and take it from the site that owns it.
             raise HTTPException(403, "Cannot assign a template to another site")
 
     tracked = list(fields.keys())
@@ -579,6 +589,8 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
     for field, value in fields.items():
         setattr(fmt, field, value)
     changed = audit.diff(before, {f: getattr(fmt, f, None) for f in tracked}, tracked)
+    if share_change:
+        changed = {**(changed or {}), "shared_domains": share_change}
     if changed:
         # 無錫 ran for weeks on a template built from 徐州's layout and nobody
         # could say when it had been changed or by whom. This row is that answer.
@@ -591,6 +603,30 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
     db.commit()
     db.refresh(fmt)
     return fmt
+
+
+_SITE_CODES = {d["code"] for d in AD_DOMAINS}
+
+
+def _set_shares(fmt: VendorFormat, wanted: list[str] | None, user: User) -> list | None:
+    """Replace the sites a template is shared with. Returns the audit diff.
+
+    Only the owning site, or an administrator, decides who else may use a
+    template; a site it was shared with may edit the layout but not hand it
+    on, or take it away from a third site."""
+    if not can_see_all_domains(user) and fmt.domain != user.domain:
+        raise HTTPException(403, "只有建立此模板的廠區可以設定共用")
+    codes = {(c or "").strip().upper() for c in (wanted or [])} - {""}
+    unknown = codes - _SITE_CODES
+    if unknown:
+        raise HTTPException(400, "未知的廠區：%s" % "、".join(sorted(unknown)))
+    codes.discard(fmt.domain or "")
+    before = fmt.shared_domains
+    if set(before) == codes:
+        return None
+    fmt.shares = [s for s in fmt.shares if s.domain in codes] + [
+        VendorFormatDomain(domain=c) for c in sorted(codes - set(before))]
+    return ["、".join(before) or None, "、".join(sorted(codes)) or None]
 
 
 @router.delete("/{vendor_id}/formats/{fmt_id}")
@@ -613,6 +649,10 @@ def delete_format(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
     if fmt.domain is None and not can_see_all_domains(user):
         # A shared template belongs to every site, so no single site may remove it.
         raise HTTPException(403, "不分廠區的模板只有系統管理者可以刪除")
+    if not can_see_all_domains(user) and fmt.domain != user.domain:
+        # Shared with this site, not owned by it: removing it would leave the
+        # owning site's uploads with nothing to parse against.
+        raise HTTPException(403, "此模板由其他廠區共用給你，只有建立的廠區可以刪除")
 
     vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
     audit.record(db, user, "delete_format", audit.FORMAT, fmt_id, domain=fmt.domain,

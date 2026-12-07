@@ -126,6 +126,9 @@ class VendorFormatUpdate(_LayoutExtras):
     # 無錫, their shared template was filed under 徐州, and 無錫's only recourse
     # was to delete and rebuild it. Send null for "every site".
     domain: str | None = None
+    # Other 廠區 that may also use it (migration 034). The full list each time:
+    # sending ["PJXZ"] shares with 徐州 and stops sharing with anyone else.
+    shared_domains: list[str] | None = None
     header_row: int | None = None
     data_start_row: int | None = None
     lower_limit_row: int | None = None
@@ -167,6 +170,8 @@ class VendorFormatResponse(_LayoutExtras):
     lot_id_cell: str | None
     # AD site (廠區) this template belongs to; null = unassigned (all sites).
     domain: str | None = None
+    # Other 廠區 it is shared with; they may use and edit it too.
+    shared_domains: list[str] = []
     # How many saved versions exist. 0 means the template predates history.
     version: int = 0
     # Newest sample kept for this template, for the download action.

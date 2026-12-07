@@ -85,6 +85,18 @@ def _format(db: Session, format_id: int, user: User) -> VendorFormat:
     return fmt
 
 
+def _site(fmt: VendorFormat, user: User) -> str:
+    """The 廠區 whose 型號 an import creates or updates.
+
+    A template shared with other sites (migration 034) is read by all of them,
+    but each keeps its own products and rules: 無錫 importing through 岡山's
+    莫迅 template writes 無錫's rules. An administrator has no site of their
+    own and imports to the template's."""
+    if user is not None and user.role != "admin" and user.domain:
+        return user.domain
+    return fmt.domain
+
+
 def _vendor(db: Session, fmt: VendorFormat) -> Vendor | None:
     return db.query(Vendor).filter(Vendor.id == fmt.vendor_id).first()
 
@@ -217,7 +229,7 @@ def list_samples(format_id: int, db: Session = Depends(get_db),
             code = _clean_id(parser.preview(path).get("productId"))
         except Exception:  # noqa: BLE001
             code = None
-        product = _product(db, code, fmt.domain) if code else None
+        product = _product(db, code, _site(fmt, user)) if code else None
         out.append({
             "sample_id": s.id,
             "file_name": s.file_name,
@@ -246,7 +258,7 @@ def preview(req: PreviewRequest, db: Session = Depends(get_db),
         "sample_id": sample.id,
         "file_name": sample.file_name,
         "vendor_code": vendor.code if vendor else None,
-        "domain": fmt.domain,
+        "domain": _site(fmt, user),
         "product_from_file": file_code is not None,
     }
     if code is None:
@@ -256,7 +268,7 @@ def preview(req: PreviewRequest, db: Session = Depends(get_db),
         return {**head, "needs_product": True, "product_id": None, "product_code": None,
                 "display_name": None, "product_exists": False, "rows": []}
 
-    product = _product(db, code, fmt.domain)
+    product = _product(db, code, _site(fmt, user))
     _check_vendor(db, product, fmt, code)
     rules = (db.query(ReviewRule).filter(ReviewRule.product_id == product.id).all()
              if product else [])
@@ -283,7 +295,7 @@ def confirm(req: ConfirmRequest, db: Session = Depends(get_db),
     code = _target(file_code, req.product_code)
     if code is None:
         raise HTTPException(400, "這份 CP 檔沒有型號，請先選擇要匯入到哪個型號。")
-    domain = fmt.domain
+    domain = _site(fmt, user)
 
     product = _product(db, code, domain)
     _check_vendor(db, product, fmt, code)

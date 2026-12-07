@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.dependencies import (
-    get_db, get_current_user, can_see_all_domains, scope_formats_by_domain,
+    get_db, get_current_user, can_see_all_domains, scope_formats_by_domain, formats_for_site,
     scope_products_by_domain,
 )
 from app.services.site_copy import CopyError, copy_product_to_site
@@ -1356,7 +1356,7 @@ def list_vendor_template_params(vendor_id: int, site: str = "",
     if can_see_all_domains(user):
         # An administrator may narrow to one site, or read them all.
         if site:
-            q = q.filter(VendorFormat.domain == site)
+            q = formats_for_site(q, site)
     else:
         # The site's own templates only, the same rule as everywhere else.
         q = scope_formats_by_domain(q, user)
