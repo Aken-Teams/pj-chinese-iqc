@@ -715,6 +715,9 @@ def save_template(req: SaveTemplateRequest,
     # and would silently take the yield to zero.
     if layout.get("pass_rule"):
         pair = {"pass_col": "通過判定欄", "pass_value": "通過判定值"}
+        if layout["pass_rule"] == "filled":
+            # 大中: "the last test has a reading" compares against nothing.
+            pair.pop("pass_value")
         gap = [label for key, label in pair.items() if not layout.get(key)]
         if gap:
             raise HTTPException(

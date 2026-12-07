@@ -13,7 +13,7 @@ from app.dependencies import (
     scope_formats_by_domain,
 )
 from app.models.user import User
-from app.models.vendor import Vendor, VendorFormat
+from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 from app.models.product import Product
 from app.models.lot import Lot
 from app.models.wafer import Wafer
@@ -124,7 +124,7 @@ def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, 
     return _best_format_parser(vendor, fmts, actual_path)
 
 
-def _preview_quality(pv: dict) -> tuple:
+def _preview_quality(pv: dict, affinity: float = 0.0) -> tuple:
     """Rank one template's reading of a file, best first when sorted descending.
 
     Row count alone is not evidence of a match. Every template walks the same
@@ -137,14 +137,27 @@ def _preview_quality(pv: dict) -> tuple:
     structured data out: parameters and wafers first, identifiers next, and
     only then row count as a tie-break.
     """
-    n_params = len(pv.get("paramNames") or [])
+    # A blank header reads as "None" names: no parameters were found.
+    n_params = len([n for n in pv.get("paramNames") or []
+                    if n is not None and str(n).strip() not in ("", "None")])
     n_wafers = pv.get("wafersDetected") or 0
+    rows = pv.get("dataRows") or 0
+    # 大中's template read on 璟茂's .dbf made 1702 "wafers" of 1702 rows - a
+    # measurement taken for the wafer id. Real wafers hold many dies.
+    wafers_ok = n_wafers > 0 and rows >= n_wafers * 20
+    names = {str(n).strip().lower() for n in (pv.get("paramNames") or [])}
+    product = pv.get("productId")
+    product_ok = _looks_like_id(product) and str(product).strip().lower() not in names
     return (
-        1 if (n_params > 0 and n_wafers > 0) else 0,   # read both -> real match
+        1 if (n_params > 0 and wafers_ok) else 0,   # read both -> real match
+        # Same-vendor evidence: this file's parameters against the ones the
+        # template read from its own sample. 元隆 and 绿星 share a layout; only
+        # the names tell whose file it is.
+        round(affinity, 2),
         1 if n_params > 0 else 0,
-        1 if n_wafers > 0 else 0,
+        1 if wafers_ok else 0,
         1 if _looks_like_id(pv.get("lotId")) else 0,
-        1 if _looks_like_id(pv.get("productId")) else 0,
+        1 if product_ok else 0,
         # Fewer non-die rows beats more rows: a template aimed one row too high
         # reads a separator line as data and would otherwise win on row count.
         -(pv.get("junkRows") or 0),
@@ -158,7 +171,50 @@ def _looks_like_id(value) -> bool:
     if not value:
         return False
     text = str(value).strip()
+    # A reading, not a code: "291.7712", "0.0" (a template aimed at the dies).
+    if re.fullmatch(r"-?\d*\.\d+(e[-+]?\d+)?", text, re.I):
+        return False
     return bool(text) and ":" not in text and len(text) <= 40
+
+
+_SAMPLE_PARAMS: dict = {}
+
+
+def _sample_params(fmt) -> set:
+    """Parameter names the template reads from its own newest sample. Cached."""
+    from sqlalchemy.orm import object_session
+    if getattr(fmt, "id", None) is None:
+        return set()   # not a saved template (a draft, or a test stand-in)
+    key = (fmt.id, str(getattr(fmt, "updated_at", "")))
+    if key in _SAMPLE_PARAMS:
+        return _SAMPLE_PARAMS[key]
+    names: set = set()
+    try:
+        db = object_session(fmt)
+    except Exception:  # noqa: BLE001 - not a mapped object
+        db = None
+    sample = (db.query(VendorFormatSample)
+              .filter(VendorFormatSample.vendor_format_id == fmt.id)
+              .order_by(VendorFormatSample.id.desc()).first()) if db else None
+    if sample:
+        path = os.path.join(settings.UPLOAD_DIR, sample.stored_name)
+        if os.path.exists(path):
+            try:
+                pv = DynamicParser.from_vendor_format("X", fmt).preview(path)
+                names = {str(n).strip().lower() for n in pv.get("paramNames") or []}
+            except Exception:  # noqa: BLE001
+                names = set()
+    _SAMPLE_PARAMS[key] = names
+    return names
+
+
+def _affinity(fmt, pv: dict) -> float:
+    """Overlap of this file's parameter names with the template's sample's."""
+    mine = {str(n).strip().lower() for n in pv.get("paramNames") or []}
+    theirs = _sample_params(fmt)
+    if not mine or not theirs:
+        return 0.0
+    return len(mine & theirs) / len(mine | theirs)
 
 
 def _best_format_parser(vendor_code: str, fmts: list, file_path: str) -> DynamicParser:
@@ -183,7 +239,7 @@ def _best_format_parser(vendor_code: str, fmts: list, file_path: str) -> Dynamic
             continue
         if pv.get("dataRows", 0) <= 0:
             continue
-        score = _preview_quality(pv)
+        score = _preview_quality(pv, _affinity(fmt, pv))
         if best_score is None or score > best_score:
             best_parser, best_score = parser, score
 
@@ -259,7 +315,7 @@ def _cross_site_detect(file_path: str, db: Session, user) -> tuple[str, str] | N
             continue
         if pv.get("dataRows", 0) <= 0:
             continue
-        score = _preview_quality(pv)
+        score = _preview_quality(pv, _affinity(fmt, pv))
         if best_score is None or score > best_score:
             best, best_score = (code, fmt.domain), score
     if not best:
@@ -288,7 +344,7 @@ def _detect_best_across_vendors(actual_path: str, db: Session, user=None) -> tup
             rows = pv.get("dataRows", 0)
             if rows <= 0:
                 continue
-            score = _preview_quality(pv)
+            score = _preview_quality(pv, _affinity(fmt, pv))
             if best_score is None or score > best_score:
                 best_vendor, best_parser, best_rows, best_score = v.code, parser, rows, score
     return best_vendor, best_parser, best_rows

@@ -214,77 +214,168 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 
 <!-- 3 -->
 <section class="panel">
-  <h2>④ 開發順序</h2>
-  <p class="sub">一次做完，每一階段都附測試。<b>全部自動測試：872 個通過（2026-12-07）。</b><span class="w w-all">三廠</span> 三廠共用 <span class="w w-pj">強茂</span> 只有強茂 <span class="w w-opt">可開關</span> 各廠自選</p>
-  <div class="phases">
-
-    <div class="phase"><div class="rail"><div class="num">1</div><div class="bar"></div></div>
-      <div class="pbody"><h3>模板與基礎設定</h3>
-        <div class="items">
-          <div class="item done">新增強茂廠區與管理者帳號<small>帳號 pjadmin，廠區 PANJIT</small><div class="who"><span class="w w-pj">強茂</span></div><div class="st"><b>✓ 完成</b>　測試：pjadmin 可登入、錯誤密碼被拒、只看得到強茂資料、看不到徐州未共用的模板</div></div>
-          <div class="item part">模板可勾選多個廠區（共用模板）<div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 程式完成，待畫面驗證</b>　測試：10 個自動測試通過（看得到、能用、能改、不能刪、不能搶走）；共用後的畫面要用 xzadmin 實際操作一次</div></div>
-          <div class="item part">岡山 23 家樣本導入模板<small>修好 XSW、JXW；對照無錫共用的廠商；同時補強「認不出就說認不出」</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>進行中</b>　自動辨識已能正確讀出 16 家（20 個新測試通過）；8 個問題已整理成問題集（docs/岡山供應商CP格式確認問題集.docx）；模板尚未寫入系統。已清除強茂 9 月測試資料</div></div>
-          <div class="item done">支援 .dbf、.txt、.raw.xls<small>璟茂是 .dbf，茂矽是 .raw.xls</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 完成</b>　測試：4 個自動測試通過；璟茂、茂矽的真實樣本可讀，上傳不再被擋成「不支援格式」</div></div>
-          <div class="item done">批號自動去掉片號尾碼（額外）<small>無錫 VIS 25 片被拆成 25 批的根本修正：模板沒設也會自動處理</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 完成</b>　測試：7 個自動測試通過；無錫被拆開的 7 批已合併或刪除重複</div></div>
-          <div class="item part">規格等級名稱依廠區設定<small>徐州 CP/TMTT/特規，強茂 CP/內規/QC</small><div class="who"><span class="w w-all">三廠</span></div><div class="st"><b>✓ 程式完成，待畫面驗證</b>　測試：6 個替換案例通過（繁中、簡中、英文；徐州、無錫不變）；畫面待用 pjadmin 看一次</div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">2</div><div class="bar"></div></div>
-      <div class="pbody"><h3>規格來源</h3>
-        <div class="items">
-          <div class="item">產品加上晶片料號（WAF…），k／pcs 視為同一個<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">ERP 用料表 PJBMR011 匯入<small>晶片料號 → 成品、PJ Type、文件編號</small><div class="who"><span class="w w-pj">強茂</span></div></div>
-          <div class="item">成品群組：一個晶片下多組成品規格<small>徐州、無錫是一組，畫面不變</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">測項乘數（單位換算、正負號）<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">審核規則匯入支援 VBA 檔<small>和徐州上傳電性管控表同一個入口；約 980 份、661 個晶片料號，可批次、轉入前預覽</small><div class="who"><span class="w w-pj">強茂</span></div></div>
-          <div class="item">CP 規格庫：上傳時擷取 CP 上下限<small>同晶片各批不同時由人工決定</small><div class="who"><span class="w w-all">三廠</span></div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">3</div><div class="bar"></div></div>
-      <div class="pbody"><h3>上傳與審核</h3>
-        <div class="items">
-          <div class="item">上傳時選晶片料號<small>檔案讀得到型號就自動帶入</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">同批號重傳：覆蓋或保留舊版<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">逐成品的內規／QC 良率與 PASS／Fail<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">CP Yield 扣 Edge die、總 Die 數設定<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">單片統計補 5%、95% 分位<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">判定異常時必填原因<div class="who"><span class="w w-all">三廠</span></div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">4</div><div class="bar"></div></div>
-      <div class="pbody"><h3>PAT / SYL / SBL</h3>
-        <div class="items">
-          <div class="item">計算：照莫迅 VBA 公式<small>累積 10 批且 240 片自動重算，條件可在後台改</small><div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
-          <div class="item">管制值版本：記錄每次由哪幾批算出<div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
-          <div class="item">單批判定 PAT_SYL、PAT_SBL<div class="who"><span class="w w-pj">強茂</span><span class="w w-opt">可開關</span></div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">5</div><div class="bar"></div></div>
-      <div class="pbody"><h3>良率報告匯出</h3>
-        <div class="items">
-          <div class="item">三工作表 Excel：CP Yield、CP ELEC Summary、Yield Result<small>格式照良率報告範例，70～95% 黃底、70% 以下橘底</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">單批與歷史查詢都能匯出<small>K 槽不在範圍內，使用者下載後自己放</small><div class="who"><span class="w w-all">三廠</span></div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">6</div><div class="bar"></div></div>
-      <div class="pbody"><h3>良率趨勢擴充</h3>
-        <div class="items">
-          <div class="item">良率趨勢：CP／QC／內規／SYL，可依批或片<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">單片 bin yield trend（可跨批）<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">單片電性盒鬚圖，含 CP、PAT、QC、內規管制線<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">raw data 匯出；依晶片料號查規格與 PAT 歷史<div class="who"><span class="w w-all">三廠</span></div></div>
-        </div></div></div>
-
-    <div class="phase"><div class="rail"><div class="num">7</div><div class="bar"></div></div>
-      <div class="pbody"><h3>審核規格自動產生</h3>
-        <div class="items">
-          <div class="item">測規 PDF 解析（PJ Type 測規）<small>不確定性最高，放最後</small><div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">名稱單位正規化、比對電性與 Test condition<div class="who"><span class="w w-all">三廠</span></div></div>
-          <div class="item">PJ Type 分組、人工複確畫面<div class="who"><span class="w w-all">三廠</span></div></div>
-        </div></div></div>
-
+  <h2>④ 開發順序與進度</h2>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：883 個通過（2026-12-07）。</p>
+  <div class="legend" style="margin-bottom:14px">
+    <span><span class="badge b-done">完成</span> 已完成並測試</span>
+    <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
+    <span><span class="badge b-wait">等回覆</span> 等強茂確認</span>
+    <span><span class="badge b-todo">未開始</span></span>
+    <span><span class="w w-all">三廠</span> <span class="w w-pj">強茂</span> <span class="w w-opt">可開關</span></span>
   </div>
+  <div id="phases"></div>
 </section>
+
+<dialog id="detail">
+  <div class="dlg-head">
+    <div><div id="d-phase" class="dlg-phase"></div><h3 id="d-title"></h3></div>
+    <button class="dlg-close" onclick="document.getElementById('detail').close()" aria-label="關閉">✕</button>
+  </div>
+  <div id="d-body"></div>
+</dialog>
+
+<style>
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 8px 0 22px; }
+.pcard { text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 6px; }
+.pcard:hover, .pcard:focus-visible { border-color: var(--ext); outline: none; }
+.pcard.s-done { border-left-color: var(--all); } .pcard.s-verify { border-left-color: var(--opt); }
+.pcard.s-wait { border-left-color: var(--pj); } .pcard.s-todo { border-left-color: var(--no); }
+.pcard .t { font-size: 14px; font-weight: 500; }
+.pcard .row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; color: #fff; white-space: nowrap; }
+.b-done { background: var(--all); } .b-verify { background: var(--opt); } .b-wait { background: var(--pj); } .b-todo { background: var(--no); color: var(--fg); }
+.ph-title { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+.ph-num { width: 30px; height: 30px; border-radius: 50%; background: var(--fg); color: var(--bg); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+dialog#detail { width: min(640px, 92vw); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; background: var(--card); color: var(--fg); }
+dialog#detail::backdrop { background: rgba(0,0,0,.35); }
+.dlg-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+.dlg-head h3 { margin: 2px 0 10px; font-size: 18px; }
+.dlg-phase { font-size: 12px; color: var(--muted); }
+.dlg-close { border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+#d-body h4 { margin: 14px 0 6px; font-size: 14px; }
+#d-body p, #d-body li { font-size: 14px; line-height: 1.6; }
+#d-body ul, #d-body ol { margin: 0; padding-left: 20px; }
+#d-body .note { background: var(--bg); border-radius: 6px; padding: 8px 10px; font-size: 13px; color: var(--muted); }
+</style>
+
+<script>
+const W = { all: '<span class="w w-all">三廠</span>', pj: '<span class="w w-pj">強茂</span>', opt: '<span class="w w-opt">可開關</span>' };
+const S = { done: ['完成', 'b-done'], verify: ['待畫面驗證', 'b-verify'], wait: ['等回覆', 'b-wait'], todo: ['未開始', 'b-todo'] };
+const PHASES = [
+  { n: 1, name: '模板與基礎設定', items: [
+    { t: '新增強茂廠區與管理者帳號', who: ['pj'], s: 'done',
+      what: '建立 pjadmin 帳號，廠區 PANJIT（畫面顯示「台灣」），比照無錫、徐州的管理者：一般使用者角色，只看得到強茂的資料。',
+      test: ['pjadmin 可登入，錯誤密碼被拒', '只看得到強茂資料，看不到徐州未共用的模板'],
+      manual: ['用 pjadmin 登入', '確認「廠商管理」只看到強茂的廠商與模板', '確認歷史查詢、CP 審核看不到徐州、無錫的批次'] },
+    { t: '模板可共用給多個廠區', who: ['all'], s: 'verify',
+      what: '一個模板可勾選多個廠區共用。被共用的廠區可以使用、修改；只有建立的廠區能設定共用和刪除，也不能把模板搶成自己的。',
+      test: ['10 個自動測試通過（看得到、能用、能改、不能刪、不能搶走、廠商列表計數正確）', '測試時抓到並修正「被共用的廠區可把模板改成自己的」漏洞'],
+      manual: ['xzadmin 登入 → 廠商管理 → 新順微 → 模板列的「未共用」→ 勾「台灣」→ 儲存', '同樣把晶新微共用給「台灣」', 'wxadmin 登入，把莫迅、博盛、廣閎的模板共用給「台灣」', 'pjadmin 登入，確認這些模板出現並標示「由徐州共用／由無錫共用」，選單沒有「刪除」'],
+      note: '徐州、無錫的模板目前還沒共用給強茂，需要用各廠帳號操作（系統不允許我代替其他廠操作）。' },
+    { t: '岡山供應商模板導入', who: ['all'], s: 'done',
+      what: '用岡山 23 家樣本自動辨識，已建立 18 個強茂模板（14 家）：璟茂、山東強茂、芯旭、元隆、大中、漢磊、力源、昇陽、翰特、創圓、微矽、綠星、莫迅（.csv）、新順微（.xlsx）。莫迅 .xls、新順微 .xls、晶新微、博盛、廣閎改用共用模板。',
+      test: ['20 個樣本測試通過（批號、片號、Die 數、良品數逐家驗證）', '18 份樣本不選廠商直接上傳，18/18 自動挑到正確的廠商與模板'],
+      manual: ['pjadmin 登入 → 資料上傳 → 不選廠商，上傳 docs 旁「資料彙整/1.供應商格式」裡的樣本', '確認系統帶出的廠商、批號、片號、Die 數合理'],
+      note: '暫不建立：Phenitec、杰利、士蘭微、茂矽、安芯、強茂 Fab3、晶新微 .csv，等強茂回覆問題集。' },
+    { t: '等強茂回覆的 7 家', who: ['pj'], s: 'wait',
+      what: '問題集：docs/岡山供應商CP格式確認問題集.docx（8 題，含 Excel 示意圖）。',
+      test: ['檔案都已能讀取，只差判定規則或片號規則'],
+      manual: ['把問題集交給 Abbie，收到回覆後我再補模板'] },
+    { t: '支援 .dbf、.raw.xls、損壞標記的 .xls', who: ['all'], s: 'done',
+      what: '璟茂的 .dbf、茂矽副檔名是 .xls 的文字檔、創圓 xlrd 判定損壞但 Excel 打得開的 .xls。',
+      test: ['4 個自動測試 + 真實樣本測試通過'],
+      manual: ['上傳璟茂 SK268218-01-01.dbf，確認不會被擋成「不支援格式」'],
+      note: '正式機部署需安裝 olefile（已寫入 requirements.txt）。' },
+    { t: '規格等級名稱依廠區', who: ['all'], s: 'verify',
+      what: '強茂登入時「TMTT」顯示為「內規」、「特規」顯示為「QC」；徐州、無錫不變。',
+      test: ['6 個替換案例通過（繁中、簡中、英文；徐州、無錫不變）'],
+      manual: ['pjadmin 登入 → CP 審核、審核規則頁，確認顯示 CP / 內規 / QC', 'xzadmin 登入確認仍為 CP / TMTT / 特規'] },
+    { t: '批號自動去掉片號尾碼', who: ['all'], s: 'done',
+      what: '一片一個檔、批號格子帶片號（如 H2XR47.1-01）時，系統自動去掉尾碼，同批不再被拆開。無錫已拆開的 7 批已合併或刪除重複。',
+      test: ['8 個自動測試通過'],
+      manual: ['上傳同一批的兩片 VIS 檔，確認合併在同一批次'],
+      note: '此修正尚未部署到正式機。' },
+    { t: '自動辨識與模板挑選補強', who: ['all'], s: 'done',
+      what: '每個工作表一片、資料在其他工作表、副本工作表不重複計算、直式規格表、表格位置上下移動、沒有 Bin 時以最後測項判定（大中 VBA）、主要 Bin 不是 1（創圓 81）、挑模板時排除明顯讀錯並以樣本參數比對廠商。',
+      test: ['全部 883 個自動測試通過，原有徐州、無錫廠商辨識不受影響'],
+      manual: ['用無錫、徐州既有的檔案各上傳一份，確認結果和以前一樣'] },
+  ]},
+  { n: 2, name: '規格來源', items: [
+    { t: '產品加上晶片料號（WAF…），k／pcs 視為同一個', who: ['all'], s: 'todo' },
+    { t: 'ERP 用料表 PJBMR011 匯入', who: ['pj'], s: 'todo' },
+    { t: '成品群組：一個晶片下多組成品規格', who: ['all'], s: 'todo' },
+    { t: '測項乘數（單位換算、正負號）', who: ['all'], s: 'todo' },
+    { t: '審核規則匯入支援 VBA 檔', who: ['pj'], s: 'todo' },
+    { t: 'CP 規格庫：上傳時擷取 CP 上下限', who: ['all'], s: 'todo' },
+  ]},
+  { n: 3, name: '上傳與審核', items: [
+    { t: '上傳時選晶片料號（讀得到就自動帶入）', who: ['all'], s: 'todo' },
+    { t: '同批號重傳：覆蓋或保留舊版', who: ['all'], s: 'todo' },
+    { t: '逐成品的內規／QC 良率與 PASS／Fail', who: ['all'], s: 'todo' },
+    { t: 'CP Yield 扣 Edge die、總 Die 數設定', who: ['all'], s: 'todo' },
+    { t: '單片統計補 5%、95% 分位', who: ['all'], s: 'todo' },
+    { t: '判定異常時必填原因', who: ['all'], s: 'todo' },
+  ]},
+  { n: 4, name: 'PAT / SYL / SBL', items: [
+    { t: '計算：照莫迅 VBA 公式', who: ['pj', 'opt'], s: 'todo' },
+    { t: '管制值版本', who: ['pj', 'opt'], s: 'todo' },
+    { t: '單批判定 PAT_SYL、PAT_SBL', who: ['pj', 'opt'], s: 'todo' },
+  ]},
+  { n: 5, name: '良率報告匯出', items: [
+    { t: '三工作表 Excel', who: ['all'], s: 'todo' },
+    { t: '單批與歷史查詢都能匯出', who: ['all'], s: 'todo' },
+  ]},
+  { n: 6, name: '良率趨勢擴充', items: [
+    { t: '良率趨勢：CP／QC／內規／SYL', who: ['all'], s: 'todo' },
+    { t: '單片 bin yield trend', who: ['all'], s: 'todo' },
+    { t: '單片電性盒鬚圖', who: ['all'], s: 'todo' },
+    { t: 'raw data 匯出、依晶片料號查規格', who: ['all'], s: 'todo' },
+  ]},
+  { n: 7, name: '審核規格自動產生', items: [
+    { t: '測規 PDF 解析', who: ['all'], s: 'todo' },
+    { t: '名稱單位正規化、比對電性與 Test condition', who: ['all'], s: 'todo' },
+    { t: 'PJ Type 分組、人工複確畫面', who: ['all'], s: 'todo' },
+  ]},
+];
+
+const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const root = document.getElementById('phases');
+PHASES.forEach((ph) => {
+  const done = ph.items.filter((i) => i.s === 'done').length;
+  const head = document.createElement('div');
+  head.className = 'ph-title';
+  head.innerHTML = `<span class="ph-num">${ph.n}</span>${esc(ph.name)}<span style="font-weight:400;font-size:13px;color:var(--muted)">${done}/${ph.items.length} 完成</span>`;
+  root.appendChild(head);
+  const grid = document.createElement('div');
+  grid.className = 'pcards';
+  ph.items.forEach((it) => {
+    const b = document.createElement('button');
+    b.className = 'pcard s-' + it.s;
+    b.innerHTML = `<span class="t">${esc(it.t)}</span><span class="row"><span class="badge ${S[it.s][1]}">${S[it.s][0]}</span>${it.who.map((w) => W[w]).join('')}</span>`;
+    b.onclick = () => openDetail(ph, it);
+    grid.appendChild(b);
+  });
+  root.appendChild(grid);
+});
+
+function list(items, ordered) {
+  const tag = ordered ? 'ol' : 'ul';
+  return `<${tag}>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</${tag}>`;
+}
+function openDetail(ph, it) {
+  document.getElementById('d-phase').textContent = `第 ${ph.n} 階段・${ph.name}`;
+  document.getElementById('d-title').textContent = it.t;
+  let h = `<p><span class="badge ${S[it.s][1]}">${S[it.s][0]}</span> ${it.who.map((w) => W[w]).join('')}</p>`;
+  if (it.what) h += `<h4>做了什麼</h4><p>${esc(it.what)}</p>`;
+  if (it.test) h += `<h4>測試結果</h4>${list(it.test)}`;
+  if (it.manual) h += `<h4>手動測試方式</h4>${list(it.manual, true)}`;
+  if (it.note) h += `<h4>備註</h4><p class="note">${esc(it.note)}</p>`;
+  if (!it.what) h += `<p class="note">尚未開始。</p>`;
+  document.getElementById('d-body').innerHTML = h;
+  document.getElementById('detail').showModal();
+}
+</script>
+
 
 <!-- 4 -->
 <section class="panel">

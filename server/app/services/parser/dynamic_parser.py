@@ -475,8 +475,59 @@ class DynamicParser(BaseParser):
         return None
 
     # --- API -----------------------------------------------------------
+    _ROW_FIELDS = ("HEADER_ROW", "DATA_START_ROW", "LOWER_LIMIT_ROW",
+                   "UPPER_LIMIT_ROW", "UNIT_ROW", "ID_HEADER_ROW")
+
+    def _realign(self, grid: Grid) -> int:
+        """Follow the die table when it has moved up or down in this file.
+
+        創圓 lists its limits as a table above the dies, one row per test; a
+        file with one more test (EK59013 adds VF1*0.98) pushes the header and
+        every die down a row, and the template's fixed rows then read a blank
+        header. When the configured header row has no label where the
+        electrical block starts, the nearest row that does (with a label over
+        the bin column too) is taken, and all row settings move with it.
+        Returns the shift; 0 leaves the template exactly as configured.
+        """
+        base = getattr(self, "_base_rows", None)
+        if base is None:
+            base = self._base_rows = {f: getattr(self, f) for f in self._ROW_FIELDS}
+        for f, v in base.items():
+            setattr(self, f, v)
+
+        def text(r: int, c) -> bool:
+            if r < 1 or not c:
+                return False
+            x = grid.cell(r, c)
+            return x is not None and bool(str(x).strip()) and to_float(x) is None
+
+        hr = base["HEADER_ROW"]
+        # A label where the electrical block starts: the table is where the
+        # template says. (晶新微 names its bin column on another row.)
+        if not hr or not self.ELECTRICAL_START_COL or text(hr, self.ELECTRICAL_START_COL):
+            return 0
+        # Moved only on firm evidence: the bin column labelled as a bin column
+        # there. On the wrong template a "labelled" row is easy to find and
+        # would dress a misreading up as a reading.
+        if not self.BIN_COL:
+            return 0
+        from .layout_detect import BIN_HINTS, _norm as _label_norm
+
+        def bin_label(r: int) -> bool:
+            return text(r, self.BIN_COL) and bool(BIN_HINTS.search(_label_norm(grid.cell(r, self.BIN_COL))))
+
+        for d in sorted(range(-5, 16), key=abs):
+            r = hr + d
+            if d and text(r, self.ELECTRICAL_START_COL) and bin_label(r):
+                for f, v in base.items():
+                    if v:
+                        setattr(self, f, v + d)
+                return d
+        return 0
+
     def preview(self, filepath: str) -> dict:
         grid = self._open(filepath)
+        self._realign(grid)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
         param_cols, param_names = self._drop_graded_copies(
@@ -546,6 +597,7 @@ class DynamicParser(BaseParser):
 
     def parse(self, filepath: str) -> ParseResult:
         grid = self._open(filepath)
+        self._realign(grid)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
         param_cols, param_names = self._drop_graded_copies(
