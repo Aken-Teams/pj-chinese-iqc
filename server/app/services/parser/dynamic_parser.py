@@ -189,12 +189,20 @@ class DynamicParser(BaseParser):
         ELECTRICAL_START_COL until the header row runs out — the original
         behaviour, kept because most templates rely on it.
         """
-        if self.PARAM_COLS:
+        sectioned = bool(getattr(self, "_section", None))
+        if self.PARAM_COLS and not sectioned:
             return [int(c) for c in self.PARAM_COLS if int(c) >= 1]
         cols = []
         col = self.ELECTRICAL_START_COL
         while True:
             if grid.cell(self.HEADER_ROW, col) is None:
+                # Phenitec blocks each state their own tests with an empty
+                # column after every one ("VBE,,BVCBO,,"); the sample's fixed
+                # columns fit only its own block, so a block is read by its
+                # header, stepping over single spacers.
+                if sectioned and grid.cell(self.HEADER_ROW, col + 1) is not None:
+                    col += 1
+                    continue
                 break
             cols.append(col)
             col += 1
@@ -251,7 +259,22 @@ class DynamicParser(BaseParser):
                     continue
                 if len({x for x, _ in pairs}) < 2:
                     continue          # a constant column matches by accident
+                # A band column holds a placeholder 0 where the part is not
+                # in that band: 晶新微 writes "f 0.000p" on failed dies whose
+                # VZ read "F 2.328 V". Those rows say nothing about being a
+                # copy; kept, they saved the first band, whose edges
+                # (5.84~6.076) were then judged as CP limits - 0% yield.
                 if all(x == y for x, y in pairs):
+                    copy_of = other
+                    break
+                # The placeholder rows are set aside only when the rest still
+                # agree on enough real (non-zero, varying) readings to call it
+                # - a column of mostly zeros (璟茂's unused RXDATA) is not a
+                # copy just because the zeros line up.
+                told = [(x, y) for x, y in pairs if not (y == 0 and x != 0)]
+                real = [x for x, y in told if x == y and x != 0]
+                if (len(real) >= max(self._DUP_MIN_OVERLAP, len(pairs) // 2)
+                        and len(set(real)) >= 2 and all(x == y for x, y in told)):
                     copy_of = other
                     break
             if copy_of is None:
@@ -349,6 +372,19 @@ class DynamicParser(BaseParser):
             if w and w not in out:
                 out.append(w)
         return out
+
+    def _row_lot(self, grid: Grid, row: int):
+        """(model, lot) a row names, when each row carries its own lot in a
+        column (Phenitec: Device / LotNo on every die). None otherwise - the
+        lot then comes from the file as a whole."""
+        if not self.LOT_ID_COL or self.LOT_ID_CELL or self.LOT_ID_LABEL:
+            return None
+        lot = self._refine(grid.cell(row, self.LOT_ID_COL), self.LOT_ID_PATTERN)
+        if not lot:
+            return None
+        product = (self._refine(grid.cell(row, self.PRODUCT_ID_COL), self.PRODUCT_ID_PATTERN)
+                   if self.PRODUCT_ID_COL and not (self.PRODUCT_ID_CELL or self.PRODUCT_ID_LABEL) else "")
+        return (product or "", lot)
 
     def _row_wafer(self, grid: Grid, row: int, file_wafer: str | None) -> str | None:
         """Wafer of one data row, for the sources not read row by row."""
@@ -618,7 +654,18 @@ class DynamicParser(BaseParser):
                       if self.WAFER_ID_SOURCE != "column" else None)
 
         junk_rows = 0
+        row_lots: dict = {}
+        lot_wafers: set = set()
+        # The header block of each later section of a repeated table
+        # (Phenitec) is not data: Item / Unit / USL / LSL / Cond.
+        skip: set = set()
+        if self.LOT_ID_COL:
+            span = max((self.DATA_START_ROW or 0) - (self.HEADER_ROW or 0), 1)
+            for st in self._sections(grid)[1:]:
+                skip.update(range(st, st + span))
         for r in range(self.DATA_START_ROW, grid.n_rows + 1):
+            if r in skip:
+                continue
             if self._row_is_blank(grid, r, param_cols):
                 blank_run += 1
                 if blank_run >= _BLANK_RUN_LIMIT:
@@ -637,10 +684,16 @@ class DynamicParser(BaseParser):
             # one row too early and picks up that line as a die.
             if self.BIN_COL and to_float(grid.cell(r, self.BIN_COL)) is None:
                 junk_rows += 1
+            key = self._row_lot(grid, r)
+            if key is not None:
+                row_lots[key] = row_lots.get(key, 0) + 1
             if self.WAFER_ID_SOURCE == "column" and self.WAFER_ID_COL:
                 v = grid.cell(r, self.WAFER_ID_COL)
                 if v is not None:
-                    wafer_ids.add(self._apply_pattern(v) or str(v).strip())
+                    wid = self._apply_pattern(v) or str(v).strip()
+                    wafer_ids.add(wid)
+                    if key is not None:
+                        lot_wafers.add((key, wid))
             else:
                 w = self._row_wafer(grid, r, file_wafer)
                 if w:
@@ -657,7 +710,9 @@ class DynamicParser(BaseParser):
         lot_id = self._lot_without_own_wafer(lot_id, wafer_ids)
 
         return {
-            "wafersDetected": len(wafer_ids),
+            # Several lots in one file: their wafers added up, not the ids
+            # (every lot numbers its wafers from 01).
+            "wafersDetected": len(lot_wafers) if len(row_lots) > 1 else len(wafer_ids),
             "diePerWafer": self.FIXED_DIE_COUNT,
             "dataRows": row_count,
             # Rows counted as data that do not look like dies. Used when
@@ -670,6 +725,10 @@ class DynamicParser(BaseParser):
             "waferIdSource": self.WAFER_ID_SOURCE,
             "waferIds": sorted(wafer_ids)[:50],
             "waferParts": self._wafer_parts(grid, filepath),
+            # Lots named row by row (Phenitec), header rows of later blocks
+            # left out (they name the column, "LotNo", not a lot).
+            "rowLots": [{"product": k[0], "lot": k[1], "rows": n} for k, n in row_lots.items()
+                        if n > 1 and k[1] != str(grid.cell(self.HEADER_ROW, self.LOT_ID_COL) or "").strip()],
             "testDate": self._test_date(grid),
             "sheetUsed": grid.sheet_used,
             "sheets": grid.sheets,
@@ -681,6 +740,16 @@ class DynamicParser(BaseParser):
         grid = self._open(filepath)
         self._realign(grid)
         self._follow_row_labels(grid)
+        # One section of a file that repeats its table (Phenitec): every row
+        # setting moves to that section, and the dies stop where it ends.
+        section = getattr(self, "_section", None)
+        row_end = grid.n_rows
+        if section:
+            shift, row_end = section
+            for f in self._ROW_FIELDS:
+                v = getattr(self, f)
+                if v:
+                    setattr(self, f, v + shift)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
         param_cols, param_names = self._drop_graded_copies(
@@ -730,7 +799,7 @@ class DynamicParser(BaseParser):
         total_rows = 0
         blank_run = 0
 
-        for r in range(self.DATA_START_ROW, grid.n_rows + 1):
+        for r in range(self.DATA_START_ROW, row_end + 1):
             if self._row_is_blank(grid, r, param_cols):
                 blank_run += 1
                 if blank_run >= _BLANK_RUN_LIMIT:
@@ -789,6 +858,12 @@ class DynamicParser(BaseParser):
                     # 大中: the tester stops at the first failing test, so a
                     # die with a reading in the last test passed them all.
                     passed = text != ""
+                elif self.PASS_RULE == "suffix":
+                    # Phenitec "12P" / "23F": the last letter decides, the
+                    # number is the vendor's bin code (kept for a failed die).
+                    passed = text.lower().endswith(want)
+                    digits = re.match(r"\d+", text)
+                    bin_num = int(digits.group()) if digits else 0
                 elif self.PASS_RULE == "prefix":
                     passed = text.lower().startswith(want)
                 else:
@@ -801,10 +876,16 @@ class DynamicParser(BaseParser):
             x_val = grid.cell(r, self.X_COORD_COL) if self.X_COORD_COL else None
             y_val = grid.cell(r, self.Y_COORD_COL) if self.Y_COORD_COL else None
 
+            if (self.vendor_code or "").upper() == "JXW" and getattr(self, "site", None) in JXW_INVALID_DIE_SITES                     and bin_num != 1 and _jxw_invalid_die(
+                    grid, r, param_names, param_cols, limit_map):
+                # 晶新微: a failed position with no real die on it is left
+                # out of the wafer altogether - yield = good / (good + real fails).
+                total_rows -= 1
+                continue
             electrical = {pname: to_float(grid.cell(r, col))
                           for pname, col in zip(param_names, param_cols)}
 
-            wafers_dict.setdefault(wid, []).append(ParsedDie(
+            wafers_dict.setdefault((self._row_lot(grid, r), wid), []).append(ParsedDie(
                 site_no=None,
                 bin=bin_num,
                 x_coord=int(to_float(x_val)) if to_float(x_val) is not None else None,
@@ -812,29 +893,108 @@ class DynamicParser(BaseParser):
                 electrical=electrical,
             ))
 
-        wafers = [
-            ParsedWafer(wafer_id=wid, gross_die=len(dies),
-                        bin1_count=sum(1 for d in dies if d.bin == 1), dies=dies)
-            for wid, dies in wafers_dict.items()
-        ]
-
-        lot_id = self._lot_without_own_wafer(lot_id, wafers_dict.keys())
-        _magnitude_limits(cp_specs, wafers)
         wafer_parts = self._wafer_parts(grid, filepath)
+        test_date = self._test_date(grid)
+        groups: dict = {}
+        for (key, wid), dies in wafers_dict.items():
+            groups.setdefault(key, {})[wid] = dies
 
-        return ParseResult(
-            product_id=product_id or "",
-            lot_id=lot_id or "",
-            mark_lot_id=mark_lot_id,
-            test_program=test_program,
-            vendor_code=self.vendor_code,
-            wafers=wafers,
-            cp_specs=cp_specs,
-            param_names=param_names,
-            total_rows=total_rows,
-            test_date=self._test_date(grid),
-            wafer_parts=wafer_parts,
-        )
+        def build(key, by_wafer, product, lot):
+            import copy
+            wafers = [
+                ParsedWafer(wafer_id=wid, gross_die=len(dies),
+                            bin1_count=sum(1 for d in dies if d.bin == 1), dies=dies)
+                for wid, dies in by_wafer.items()
+            ]
+            specs = copy.deepcopy(cp_specs)
+            _magnitude_limits(specs, wafers)
+            return ParseResult(
+                product_id=product or "",
+                lot_id=lot or "",
+                mark_lot_id=mark_lot_id,
+                test_program=test_program,
+                vendor_code=self.vendor_code,
+                wafers=wafers,
+                cp_specs=specs,
+                param_names=param_names,
+                total_rows=sum(len(d) for d in by_wafer.values()),
+                test_date=test_date,
+                wafer_parts=wafer_parts,
+            )
+
+        # Phenitec ships one file per day's delivery: several lots and models,
+        # each row naming its own. One result per (model, lot), all kept for
+        # parse_all; parse returns the first so single-lot callers still work.
+        if len(groups) > 1 or (groups and next(iter(groups)) is not None):
+            results = [build(k, g, (k[0] if k[0] else product_id), (k[1] if k[1] else lot_id))
+                       for k, g in groups.items()]
+        else:
+            g = next(iter(groups.values()), {})
+            lot_id = self._lot_without_own_wafer(lot_id, g.keys())
+            results = [build(None, g, product_id, lot_id)]
+            results[0].total_rows = total_rows
+        self._all_results = results
+        return results[0]
+
+    def _sections(self, grid: Grid) -> list[int]:
+        """Header rows of a file that repeats its table, first one included.
+
+        Phenitec concatenates one block per device - header, Unit, USL, LSL,
+        Cond, then the dies - and each block states its own tests and limits.
+        A later row is another header when it repeats the header's first cell
+        and carries a label where the tests start."""
+        hr = self.HEADER_ROW
+        if not hr:
+            return [hr]
+        key = grid.cell(hr, 1)
+        if key is None or not str(key).strip() or to_float(key) is not None:
+            return [hr]
+        key = str(key).strip()
+        starts = [hr]
+        for r in range(hr + 1, grid.n_rows + 1):
+            v = grid.cell(r, 1)
+            if v is not None and str(v).strip() == key:
+                t = grid.cell(r, self.ELECTRICAL_START_COL) if self.ELECTRICAL_START_COL else None
+                if t is not None and to_float(t) is None:
+                    starts.append(r)
+        return starts
+
+    def parse_all(self, filepath: str) -> list[ParseResult]:
+        """Every lot the file holds - more than one only when each row names
+        its own lot (Phenitec), and each block of a repeated table read with
+        its own header and limits."""
+        grid = self._open(filepath)
+        self._realign(grid)
+        self._follow_row_labels(grid)
+        starts = self._sections(grid) if self.LOT_ID_COL else [self.HEADER_ROW]
+        # A spacer after every test (Phenitec): read by the header even when
+        # the file has one block, so a block with more tests than the sample
+        # is not cut at the sample's columns.
+        cols = [int(c) for c in (self.PARAM_COLS or [])]
+        spaced = len(cols) > 2 and all(b - a == 2 for a, b in zip(cols, cols[1:]))
+        if len(starts) <= 1 and not (spaced and self.LOT_ID_COL):
+            first = self.parse(filepath)
+            return list(getattr(self, "_all_results", None) or [first])
+        base = starts[0]
+        merged: dict = {}
+        try:
+            for i, start in enumerate(starts):
+                end = (starts[i + 1] - 1) if i + 1 < len(starts) else grid.n_rows
+                self._section = (start - base, end)
+                self.parse(filepath)
+                for res in self._all_results:
+                    if not res.wafers:
+                        continue
+                    key = (res.product_id, res.lot_id)
+                    if key in merged:
+                        have = {w.wafer_id for w in merged[key].wafers}
+                        merged[key].wafers += [w for w in res.wafers if w.wafer_id not in have]
+                        merged[key].total_rows += res.total_rows
+                    else:
+                        merged[key] = res
+        finally:
+            self._section = None
+        return list(merged.values())
 
 
 def _magnitude_limits(cp_specs, wafers) -> None:
@@ -870,3 +1030,47 @@ def _wafer_after_lot(name: str, lot) -> str | None:
         return None
     m = re.match(r"(\d{1,3})(?!\d)", name[len(lot) + 1:])
     return m.group(1) if m else None
+
+
+_FLAG = re.compile(r"^[Ff]\s+")
+# Sites that judge 晶新微's failed dies this way. 岡山 asked for it; 徐州 read
+# the same vendor's files and did not, so their yields stay as they were.
+JXW_INVALID_DIE_SITES = {"PANJIT"}
+
+
+def _jxw_invalid_die(grid, row, names, cols, limits) -> bool:
+    """晶新微's rule for a failed die that is no die at all (無效管芯), as 岡山
+    confirmed it (2026-12-08), only for 晶新微:
+
+      VF "F Over"                                   -> invalid
+      |VF| < 0.01                                   -> invalid (nothing there)
+      VF flagged F and above twice its upper limit  -> invalid (F 4.070 V on a
+                                                       0.85 V limit: open)
+      VF flagged F and another test "Over"          -> invalid
+      anything else                                 -> a real failure
+
+    "Flagged F" is the tester's own mark that VF is out of spec ("F 3.996 V");
+    an unmarked VF is a normal one.
+    """
+    vf = next(((n, c) for n, c in zip(names, cols)
+               if re.sub(r"^\d+\s*", "", str(n)).strip().upper() == "VF"), None)
+    if vf is None:
+        return False
+    raw = grid.cell(row, vf[1])
+    text = "" if raw is None else str(raw).strip()
+    if not text or "over" in text.lower():
+        return "over" in text.lower()
+    flagged = bool(_FLAG.match(text))
+    value = to_float(_FLAG.sub("", text))
+    if value is None:
+        return False
+    if abs(value) < 0.01:
+        return True
+    upper = (limits.get(vf[0]) or (None, None))[1]
+    if flagged and upper and value > 2 * abs(upper):
+        return True
+    if flagged:
+        for n, c in zip(names, cols):
+            if c != vf[1] and "over" in str(grid.cell(row, c) or "").lower():
+                return True
+    return False

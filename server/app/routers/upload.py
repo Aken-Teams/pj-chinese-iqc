@@ -449,12 +449,26 @@ def _chip_product(db: Session, domain: str | None, file_product, wafer_parts) ->
     """
     from app.models.erp_bom import ErpBomItem
     from app.services.erp_bom import chip_model
-    if not wafer_parts or not domain:
+    if not domain:
         return None
     name = _clean_id(file_product)
     if name and db.query(Product.id).filter(Product.product_code == name,
                                             Product.domain == domain).first():
         return None
+    if not wafer_parts:
+        # No chip number in the file: the vendor's model may still be the
+        # ERP chip model written without its plating mark - 晶新微's program
+        # says BZX84C6V2, the 用料表 BZX84C6V2(Sn)-K. Taken only when exactly
+        # one chip model fits.
+        if not name or len(name) < 4:
+            return None
+        rows = (db.query(ErpBomItem.wafer_type)
+                .filter(ErpBomItem.domain == domain,
+                        (ErpBomItem.wafer_type == name) | (ErpBomItem.wafer_type == name + "-K")
+                        | ErpBomItem.wafer_type.like(name + "(%"))
+                .distinct().all())
+        models = {chip_model(r[0]) for r in rows if chip_model(r[0])}
+        return models.pop() if len(models) == 1 else None
     for waf in wafer_parts:
         p = (db.query(Product.product_code)
              .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
@@ -499,6 +513,16 @@ def _wafer_part_for(db: Session, domain: str | None, product_code: str | None,
     row = (db.query(ErpBomItem.wafer_type)
            .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
     return waf, chip_model(row[0]) if row else None
+
+
+def _parse_lots(parser, path: str) -> list:
+    """Every lot in the file: several when each row names its own (Phenitec
+    ships a day's delivery - several lots and models - as one file)."""
+    if hasattr(parser, "parse_all"):
+        results = [r for r in parser.parse_all(path) if r.wafers]
+        if results:
+            return results
+    return [parser.parse(path)]
 
 
 def _current_lot(db: Session, lot_code: str, product_id: int, domain: str | None):
@@ -894,6 +918,8 @@ async def upload_cp_data(
         existingLot=existing,
         waferPartNo=waf,
         suggestedProduct=suggested if not chosen_product else None,
+        lotCount=max(1, len(preview.get("rowLots") or [])),
+        lots=(preview.get("rowLots") or [])[:50],
     )
 
 
@@ -931,13 +957,20 @@ def confirm_upload(
     # Same ranking as the preview step, so confirming imports the file the
     # preview showed rather than whatever template happened to read most rows.
     parser = _best_format_parser(vendor_code, fmts, file_path)
+    parser.site = domain       # site-specific reading rules (晶新微 at 岡山)
     _require_product(parser, req.product_code, err)
 
-    result = parser.parse(file_path)
-    return _persist_result(result, db, err, domain=domain, user=user,
-                           file_name=os.path.basename(file_path),
-                           product_code=req.product_code,
-                           on_duplicate=req.on_duplicate)
+    results = _parse_lots(parser, file_path)
+    summaries = [_persist_result(r, db, err, domain=domain, user=user,
+                                 file_name=os.path.basename(file_path),
+                                 product_code=req.product_code if len(results) == 1 else None,
+                                 on_duplicate=req.on_duplicate)
+                 for r in results]
+    out = dict(summaries[0])
+    if len(summaries) > 1:
+        # Phenitec: one file, several lots - each filed on its own.
+        out["lots"] = summaries
+    return out
 
 
 @router.post("/batch")
@@ -962,18 +995,23 @@ async def batch_upload(
         try:
             file_path = _save_upload(file)
             parser, actual_path = _resolve_parser(file_path, file.filename, vendor, err, db, user)
+            parser.site = domain
             # Set before parsing: a file that fails halfway is still worth
             # labelling, since "which vendor did it think this was" is usually
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
             _require_product(parser, product, err)
-            parsed = parser.parse(actual_path)
+            results = _parse_lots(parser, actual_path)
             # One product for the whole batch: 無錫 uploads a shipping list's
             # wafers together, and the list names the product once.
-            summary = _persist_result(parsed, db, err, domain=domain, user=user,
-                                      file_name=file.filename, product_code=product or None,
-                                      on_duplicate=on_duplicate)
-            entry.update(summary)
+            summaries = [_persist_result(r, db, err, domain=domain, user=user,
+                                         file_name=file.filename,
+                                         product_code=(product or None) if len(results) == 1 else None,
+                                         on_duplicate=on_duplicate)
+                         for r in results]
+            entry.update(summaries[0])
+            if len(summaries) > 1:
+                entry["lots"] = summaries
         except HTTPException as exc:
             entry["error"] = exc.detail
         except Exception as exc:

@@ -43,7 +43,11 @@
     "product": "产品",
     "lot": "批次",
     "success": "Lot {{lot}} 上传成功：{{wafers}} 片晶圆，{{rows}} 条数据",
-    "productChosen": "（手动选择）"
+    "productChosen": "（手动选择）",
+    "successLots": "已导入 {{n}} 批：{{lots}}",
+    "lotCount": "批数",
+    "lotsHint": "这个档有好几批，会各自建立批次：",
+    "lotDies": "{{n}} 颗"
   },
   "batch": {
     "title": "批量上传",

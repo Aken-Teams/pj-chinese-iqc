@@ -43,7 +43,11 @@
     "product": "產品",
     "lot": "批次",
     "success": "Lot {{lot}} 上傳成功：{{wafers}} 片晶圓，{{rows}} 筆資料",
-    "productChosen": "（手動選擇）"
+    "productChosen": "（手動選擇）",
+    "successLots": "已匯入 {{n}} 批：{{lots}}",
+    "lotCount": "批數",
+    "lotsHint": "這個檔有好幾批，會各自建立批次：",
+    "lotDies": "{{n}} 顆"
   },
   "batch": {
     "title": "批次上傳",

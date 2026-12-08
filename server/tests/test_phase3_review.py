@@ -408,3 +408,16 @@ def test_file_chip_number_names_the_model(db):
     db.add(Product(product_code="P40PJ009N60053", domain=SITE))
     db.commit()
     assert _chip_product(db, SITE, "P40PJ009N60053", ["WAF009287"]) is None     # known 型號 wins
+
+
+def test_vendor_model_without_plating_mark_finds_the_erp_chip(db):
+    """晶新微's program names BZX84C6V2; the ERP 用料表 BZX84C6V2(Sn)-K."""
+    from app.routers.upload import _chip_product
+    db.add(ErpBomItem(domain=SITE, wafer_part_no="WAF014059_CP", wafer_type="BZX84C6V2(Sn)-K",
+                      wafer_vendor="晶新微", product_part_no="X"))
+    db.add(ErpBomItem(domain=SITE, wafer_part_no="WAF014022_CP", wafer_type="BZX84B6V2(Sn)-K",
+                      wafer_vendor="晶新微", product_part_no="Y"))
+    db.commit()
+    assert _chip_product(db, SITE, "BZX84C6V2", []) == "BZX84C6V2(Sn)"
+    assert _chip_product(db, SITE, "T89", []) is None
+    assert _chip_product(db, SITE, "BZX84", []) is None            # many fit: not guessed

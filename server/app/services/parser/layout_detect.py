@@ -684,6 +684,14 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
     sample_to = min(grid.n_rows, data_start + 400)
     dominant = None
     if bin_col:
+        # Phenitec writes its bins as "12P" / "23F": pass or fail is the last
+        # letter (岡山's answer, 2026-12), the number the vendor's bin code.
+        raw = [str(grid.cell(r, bin_col)).strip().upper() for r in range(data_start, sample_to)
+               if grid.cell(r, bin_col) not in (None, "")]
+        coded = [x for x in raw if re.fullmatch(r"\d+\s*[PF]", x)]
+        if raw and len(coded) >= len(raw) * 0.9 and any(x.endswith("P") for x in coded):
+            return {"pass_rule": "suffix", "pass_col": bin_col, "pass_value": "P",
+                    "why": f"第 {bin_col} 欄的 Bin 以 P / F 結尾區分良品與不良（如 12P、23F）"}
         bins = [parse_measure(grid.cell(r, bin_col)).value for r in range(data_start, sample_to)]
         bins = [b for b in bins if b is not None]
         if bins:
@@ -1092,6 +1100,15 @@ def detect_layout(grid: Grid) -> LayoutDetection:
             # A template must name a bin column; the judged column serves, and
             # the pass rule turns its readings into good (1) / failed (0).
             det.fields["bin_col"] = Candidate(rule["pass_col"], 0.8, rule["why"])
+
+    # Phenitec's Device column: "A5889N23  (A5889N23P A)" - the 型號 is the
+    # first word; the rest is the vendor's description.
+    pcol = det.fields.get("product_id_col")
+    if pcol and pcol.value and not det.fields.get("product_id_pattern"):
+        vals = [str(grid.cell(r, pcol.value)).strip() for r in range(data_start, min(grid.n_rows, data_start + 50))
+                if grid.cell(r, pcol.value) not in (None, "")]
+        if vals and all(re.match(r"^\S+\s+\(", v) for v in vals):
+            det.fields["product_id_pattern"] = Candidate(r"^(\S+)", 0.8, "型號欄是「代碼 (說明)」，取第一段")
 
     required = ["data_start_row", "header_row", "electrical_start_col", "bin_col"]
     det.missing = [k for k in required if not det.fields.get(k)]

@@ -43,7 +43,11 @@
     "product": "Product",
     "lot": "Lot",
     "success": "Lot {{lot}} imported: {{wafers}} wafers, {{rows}} rows",
-    "productChosen": "(chosen)"
+    "productChosen": "(chosen)",
+    "successLots": "Imported {{n}} lots: {{lots}}",
+    "lotCount": "Lots",
+    "lotsHint": "This file holds several lots; each is filed on its own:",
+    "lotDies": "{{n}} dies"
   },
   "batch": {
     "title": "Batch Upload",

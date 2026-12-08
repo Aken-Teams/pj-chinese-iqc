@@ -25,6 +25,9 @@ class UploadPreview(BaseModel):
     # WAF number in the file name points to, when the file names none.
     waferPartNo: str | None = None
     suggestedProduct: str | None = None
+    # Phenitec: the file holds several lots (model + lot on every row).
+    lotCount: int = 1
+    lots: list[dict] = []
 
 
 class UploadConfirmRequest(BaseModel):

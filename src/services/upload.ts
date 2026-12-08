@@ -31,6 +31,9 @@ export interface UploadPreview {
   waferPartNo?: string | null
   /** The 型號 a WAF number in the file name points to. */
   suggestedProduct?: string | null
+  /** Phenitec: one file, several lots (model + lot on every row). */
+  lotCount?: number
+  lots?: { product: string; lot: string; rows: number }[]
 }
 
 /** Re-uploading wafers a lot already holds: replace them, or keep the old lot
@@ -45,6 +48,8 @@ export interface UploadConfirmResult {
   totalRows: number
   /** Set when the upload was filed as a new version of the lot. */
   version?: number | null
+  /** Every lot filed, when the file held several. */
+  lots?: { lotCode: string; productCode: string; waferCount: number }[]
 }
 
 /** `product` is the 型號 chosen at upload, for files that name none (广闳).

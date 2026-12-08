@@ -175,9 +175,13 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
     try {
       const keep = !!existing && existing.overlap.length > 0 ? onDuplicate : 'overwrite'
       const result = await confirmUpload(preview.fileName, preview.format, site, product, keep)
-      setSuccess(t('preview.success', {
-        lot: result.version ? `${result.lotCode} v${result.version}` : result.lotCode,
-        wafers: result.waferCount, rows: result.totalRows }))
+      setSuccess(result.lots && result.lots.length > 1
+        ? t('preview.successLots', {
+            n: result.lots.length,
+            lots: result.lots.map((l) => `${l.productCode} ${l.lotCode}（${l.waferCount}）`).join('、') })
+        : t('preview.success', {
+            lot: result.version ? `${result.lotCode} v${result.version}` : result.lotCode,
+            wafers: result.waferCount, rows: result.totalRows }))
       setOnDuplicate('overwrite')
       setPreview(null)
       setCachedFile(null)
@@ -306,7 +310,9 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                     ? `${preview.productId} ${t('preview.productChosen')}` : preview.productId,
                 }] : []),
                 ...(preview.waferPartNo ? [{ label: t('waferPart.label'), value: preview.waferPartNo }] : []),
-                ...(preview.lotId ? [{ label: t('preview.lot'), value: preview.lotId }] : []),
+                ...((preview.lotCount ?? 1) > 1
+                  ? [{ label: t('preview.lotCount'), value: preview.lotCount }]
+                  : preview.lotId ? [{ label: t('preview.lot'), value: preview.lotId }] : []),
               ].map(({ label, value }) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="text-[13px] text-text-secondary">{label}</span>
@@ -314,6 +320,17 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                 </div>
               ))}
             </div>
+            {(preview.lotCount ?? 1) > 1 && (
+              <div className="mt-3 max-h-[160px] overflow-auto border border-border-light bg-bg-page px-3 py-2 text-[12px]">
+                <div className="mb-1 font-semibold text-text-secondary">{t('preview.lotsHint')}</div>
+                {(preview.lots ?? []).map((l) => (
+                  <div key={`${l.product}-${l.lot}`} className="flex justify-between gap-3">
+                    <span>{l.product} <span className="font-mono">{l.lot}</span></span>
+                    <span className="text-text-muted">{t('preview.lotDies', { n: l.rows })}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {existing && existing.overlap.length > 0 && (
               <div className="mt-4 border border-warning/40 bg-badge-warn px-3 py-2.5 text-[12px] text-text-primary">
                 <div className="font-semibold text-warning">

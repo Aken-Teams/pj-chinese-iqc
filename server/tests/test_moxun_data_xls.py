@@ -64,3 +64,46 @@ def test_wafer_number_after_the_lot_in_the_file_name():
     assert _wafer_after_lot("A26078202-05", "A26078202") == "05"
     assert _wafer_after_lot("XYZ-1234", "Z2V4DB") is None
     assert _wafer_after_lot("LOT1-2026120801", "LOT1") is None           # a stamp, not a wafer
+
+
+JXW_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "CP Data", "CP格式問題回覆",
+                       "CP格式問題回覆", "晶新微")
+
+
+@pytest.mark.parametrize("name,good,total", [
+    ("Z2V4DB-25A1578-23.260610.xls", 810, 824),     # 岡山 confirmed 810 / 824 = 98.30%
+    ("Z6V2DB-2681998-25 的複本.xls", 815, 822),      # 9 F Over, 8 tiny VF, 70 VF ≈ 4 V
+])
+def test_jxw_invalid_dies_left_out(name, good, total):
+    """晶新微 (岡山, 2026-12-08): a failed position with no die on it - VF
+    "F Over", |VF| < 0.01, or VF flagged F above twice its limit - is not
+    counted; yield = good / (good + real fails). Only for 晶新微."""
+    path = os.path.join(JXW_DIR, name)
+    if not os.path.exists(path):
+        pytest.skip("sample missing")
+    kw = dict(header_row=27, data_start_row=28, lower_limit_row=21, upper_limit_row=22,
+              electrical_start_col=3, bin_col=2, pass_rule="prefix", pass_col=1, pass_value="P",
+              lot_id_cell="8,3", wafer_id_source="single")
+    p = DynamicParser("JXW", **kw)
+    p.site = "PANJIT"
+    w = p.parse(path).wafers[0]
+    xz = DynamicParser("JXW", **kw)
+    xz.site = "PJXZ"
+    assert xz.parse(path).wafers[0].gross_die > total     # 徐州 unchanged
+    assert (w.bin1_count, w.gross_die) == (good, total)
+    other = DynamicParser("XSW", **kw).parse(path).wafers[0]
+    assert other.gross_die > total                  # the rule is 晶新微's alone
+
+
+def test_jxw_first_band_column_dropped_as_a_copy():
+    """The VZ grading ladder's first band agreed with VZ on every die but one
+    failed die ("F 0.100 V" vs "f 0.000p"); kept, its band edges were judged as
+    CP limits and the lot read 0%."""
+    path = os.path.join(JXW_DIR, "Z6V2DB-2681998-25 的複本.xls")
+    if not os.path.exists(path):
+        pytest.skip("sample missing")
+    kw = dict(header_row=27, data_start_row=28, lower_limit_row=21, upper_limit_row=22,
+              electrical_start_col=3, bin_col=2, pass_rule="prefix", pass_col=1, pass_value="P",
+              lot_id_cell="8,3", wafer_id_source="single")
+    names = DynamicParser("JXW", **kw).parse(path).param_names
+    assert "3 VZ" in names and not any(n.startswith(("4 ", "5 ", "6 ", "7 ")) for n in names)
