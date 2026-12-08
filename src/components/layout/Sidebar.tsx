@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
+  BookMarked,
   BookOpen, ChartLine, ChartNoAxesColumn, ChevronDown, ClipboardCheck, Coins, Cpu, FileSearch, GitCompare, History, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, Settings2, TrendingUp, Upload,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -42,6 +43,7 @@ const navGroups: { id: string; titleKey: string; icon: LucideIcon; items: NavIte
       // Cross-lot work sits apart from 分析 & AI on purpose: that page is scoped
       // to one lot throughout, and this one to a product over a period.
       { icon: TrendingUp, labelKey: 'nav.crossLot', to: ROUTES.CROSS_LOT },
+      { icon: BookMarked, labelKey: 'nav.specLookup', to: ROUTES.SPEC_LOOKUP },
     ],
   },
   {

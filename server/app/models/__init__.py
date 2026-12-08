@@ -9,7 +9,7 @@ from app.models.lot import Lot
 from app.models.wafer import Wafer
 from app.models.die_data import DieData, ElectricalValue
 from app.models.review import ReviewRule, ReviewResult, ReviewGroupResult
-from app.models.pat import PatSetting, PatVersion
+from app.models.pat import PatSetting, PatVersion, PjTypeSpec
 from app.models.spec import CpSpec, PackagingSpec, SpecComparison
 from app.models.analytics import SpcDataPoint, CpkResult, ParamCorrelation
 from app.models.ai import AiAnomaly, AiReviewSummary, AiTokenUsage
@@ -26,7 +26,7 @@ __all__ = [
     "Lot",
     "Wafer",
     "DieData", "ElectricalValue",
-    "ReviewRule", "ReviewResult", "ReviewGroupResult", "PatSetting", "PatVersion",
+    "ReviewRule", "ReviewResult", "ReviewGroupResult", "PatSetting", "PatVersion", "PjTypeSpec",
     "CpSpec", "PackagingSpec", "SpecComparison",
     "SpcDataPoint", "CpkResult", "ParamCorrelation",
     "AiAnomaly", "AiReviewSummary", "AiTokenUsage",

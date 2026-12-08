@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, text
+from sqlalchemy import bindparam, func, text
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_db, get_current_user, assert_lot_visible, scope_lots_by_domain, can_see_all_domains
@@ -437,6 +437,7 @@ def cross_lot_candidates(
 def cross_lot_analysis(
     lot_ids: str = Query("", description="Comma-separated lot ids to compare"),
     param_name: str = Query("", description="Parameter for the box plots"),
+    box_by: str = Query("lot", description="lot | wafer: one box per lot or per wafer"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -481,11 +482,25 @@ def cross_lot_analysis(
         p, v = products.get(lot.product_id, (None, None))
         return (v.code if v else None), (p.product_code if p else None)
 
-    trend = []
+    import json as _json
+
+    def avg_pct(vals):
+        vals = [float(v) for v in vals if v is not None]
+        return round(sum(vals) / len(vals) * 100, 2) if vals else None
+
+    def pat_by_wafer(lot):
+        try:
+            res = _json.loads(lot.pat_result) if lot.pat_result else {}
+        except ValueError:
+            res = {}
+        return {w["waferId"]: w for w in res.get("wafers", [])} if res.get("status") == "judged" else {}
+
+    trend, wafer_trend = [], []
     for lot in lots:
         ws = by_lot.get(lot.id, [])
         yields = [float(w.bin1_yield) for w in ws if w.bin1_yield is not None]
         q1s = [float(w.q1_combined) for w in ws if w.q1_combined is not None]
+        pats = pat_by_wafer(lot)
         stamp = lot.test_date or lot.upload_time
         vendor_code, product_code = describe(lot)
         trend.append({
@@ -501,8 +516,24 @@ def cross_lot_analysis(
             "waferCount": len(ws),
             "bin1Yield": round(sum(yields) / len(yields) * 100, 2) if yields else None,
             "q1Yield": round(sum(q1s) / len(q1s) * 100, 2) if q1s else None,
+            # 強茂: 內規 / QC / PAT (SYL) yields beside CP.
+            "q2Yield": avg_pct(w.q2_combined for w in ws),
+            "q3Yield": avg_pct(w.q3_combined for w in ws),
+            "patYield": avg_pct(p.get("yield") for p in pats.values()),
             "judgement": lot.confirmed_judgement or lot.judgement,
         })
+        # The same per wafer: 單片 bin yield trend across the chosen lots.
+        for w in sorted(ws, key=lambda x: (x.wafer_id or "", x.id)):
+            pw = pats.get(w.wafer_id, {})
+            wafer_trend.append({
+                "lotId": lot.id, "lot": lot.lot_id, "wafer": w.wafer_id,
+                "date": stamp.isoformat() if stamp else None,
+                "cpYield": avg_pct([w.q1_combined if w.q1_combined is not None else w.bin1_yield]),
+                "bin1Yield": avg_pct([w.bin1_yield]),
+                "q2Yield": avg_pct([w.q2_combined]), "q3Yield": avg_pct([w.q3_combined]),
+                "patYield": avg_pct([pw.get("yield")]),
+                "patSyl": pw.get("syl"), "patSbl": pw.get("sbl"),
+            })
 
     params = [r[0] for r in db.query(CpSpec.param_name)
               .filter(CpSpec.lot_id.in_(lot_ids_seen)).distinct()
@@ -510,36 +541,44 @@ def cross_lot_analysis(
 
     boxes = []
     if param_name:
+        from app.services.spec_limits import control_limits
         for lot in lots:
             ws = by_lot.get(lot.id, [])
             if not ws:
                 continue
-            values = [
-                float(v) for (v,) in db.query(ElectricalValue.value)
-                .join(DieData, DieData.id == ElectricalValue.die_id)
-                .filter(DieData.wafer_id.in_([w.id for w in ws]),
-                        DieData.bin == 1,
-                        ElectricalValue.param_name == param_name,
-                        ElectricalValue.value.isnot(None))
-                .all()
-            ]
-            stats = summarise(values)
-            if stats is None:
-                continue
             spec = (db.query(CpSpec)
                     .filter(CpSpec.lot_id == lot.id, CpSpec.param_name == param_name)
                     .first())
+            # CP spec, CP PAT, 內規 and QC lines (強茂), in the file's units.
+            lines = control_limits(db, lot.product_id, param_name)
             stamp = lot.test_date or lot.upload_time
             vendor_code, product_code = describe(lot)
-            boxes.append({
-                "lotId": lot.id, "lot": lot.lot_id,
-                "vendor": vendor_code, "product": product_code,
-                "date": stamp.isoformat() if stamp else None,
-                "lower": float(spec.lower_limit) if spec and spec.lower_limit is not None else None,
-                "upper": float(spec.upper_limit) if spec and spec.upper_limit is not None else None,
-                "unit": spec.unit if spec else None,
-                **stats,
-            })
+            groups = [(lot.lot_id, ws)] if box_by != "wafer" else [
+                ("%s#%s" % (lot.lot_id, w.wafer_id), [w])
+                for w in sorted(ws, key=lambda x: (x.wafer_id or "", x.id))]
+            for label, members in groups:
+                values = [
+                    float(v) for (v,) in db.query(ElectricalValue.value)
+                    .join(DieData, DieData.id == ElectricalValue.die_id)
+                    .filter(DieData.wafer_id.in_([w.id for w in members]),
+                            DieData.bin == 1,
+                            ElectricalValue.param_name == param_name,
+                            ElectricalValue.value.isnot(None))
+                    .all()
+                ]
+                stats = summarise(values)
+                if stats is None:
+                    continue
+                boxes.append({
+                    "lotId": lot.id, "lot": label,
+                    "vendor": vendor_code, "product": product_code,
+                    "date": stamp.isoformat() if stamp else None,
+                    "lower": float(spec.lower_limit) if spec and spec.lower_limit is not None else None,
+                    "upper": float(spec.upper_limit) if spec and spec.upper_limit is not None else None,
+                    "unit": spec.unit if spec else None,
+                    **lines,
+                    **stats,
+                })
 
     # The control chart 議題四 asked for: one point per wafer in test order, with
     # the limits derived from the data rather than from a yield threshold. The
@@ -585,6 +624,7 @@ def cross_lot_analysis(
         # compared: their yields are not on the same footing.
         "products": sorted({pc for _v, pc in (describe(l) for l in lots) if pc}),
         "trend": trend,
+        "waferTrend": wafer_trend,
         "boxes": boxes,
         "spc": spc,
     }
@@ -615,3 +655,84 @@ def cross_lot_summary(
         raise HTTPException(502, "LLM request failed: %s" % str(exc)[:200])
     return {"summary": text, "model": model,
             "lotCount": len(payload["trend"]), "paramName": param_name}
+
+
+# Tests hand their in-memory session here; production opens its own.
+_TEST_SESSION: list = []
+
+
+@router.get("/cross-lot/raw")
+def cross_lot_raw(
+    lot_ids: str = Query("", description="Comma-separated lot ids"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Every die of the chosen lots as CSV - lot, wafer, position, bin and each
+    test's reading - for analysing outside the system (強茂: 頁面需可匯出 raw
+    data). Written a wafer at a time so a large selection streams rather than
+    building in memory."""
+    import csv
+    import io
+    from urllib.parse import quote
+    from fastapi.responses import StreamingResponse
+    from app.services import audit
+
+    try:
+        ids = [int(x) for x in lot_ids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(400, "lot_ids must be a comma-separated list of numbers")
+    lots = scope_lots_by_domain(db.query(Lot).filter(Lot.id.in_(ids or [0])), user).all()
+    if not lots:
+        raise HTTPException(404, "沒有可匯出的批次")
+    lot_ids_seen = [l.id for l in lots]
+    params = [r[0] for r in db.execute(text("""
+        SELECT DISTINCT ev.param_name FROM electrical_values ev
+        JOIN die_data d ON ev.die_id = d.id JOIN wafers w ON d.wafer_id = w.id
+        WHERE w.lot_id IN :lots ORDER BY ev.param_name
+    """).bindparams(bindparam("lots", expanding=True)), {"lots": lot_ids_seen})]
+    products = {p.id: p.product_code for p in db.query(Product).filter(
+        Product.id.in_([l.product_id for l in lots if l.product_id] or [0]))}
+    wafers = (db.query(Wafer).filter(Wafer.lot_id.in_(lot_ids_seen))
+              .order_by(Wafer.lot_id, Wafer.wafer_id).all())
+    # Plain values: the request's session is closed before the stream runs.
+    wafer_rows = [(w.id, w.lot_id, w.wafer_id) for w in wafers]
+    lot_info = {l.id: (l.lot_id, products.get(l.product_id, "")) for l in lots}
+    audit.record(db, user, "export_raw_data", audit.REVIEW, None,
+                 domain=lots[0].domain,
+                 summary="匯出 raw data：%d 批、%d 片" % (len(lots), len(wafers)),
+                 detail={"lots": [l.lot_id for l in lots]})
+    db.commit()
+
+    def rows():
+        from app.database import SessionLocal
+        buf = io.StringIO()
+        out = csv.writer(buf)
+        out.writerow(["Lot", "Product", "Wafer", "Die", "X", "Y", "Bin", *params])
+        yield "﻿" + buf.getvalue()
+        # Its own session: the request's one is closed by the time this runs.
+        s = _TEST_SESSION[0] if _TEST_SESSION else SessionLocal()
+        try:
+            for wid, lot_pk, wafer_no in wafer_rows:
+                lot_code, product_code = lot_info[lot_pk]
+                dies = s.execute(text(
+                    "SELECT id, bin, x_coord, y_coord FROM die_data WHERE wafer_id = :w ORDER BY id"),
+                    {"w": wid}).fetchall()
+                vals: dict = {}
+                for did, pname, val in s.execute(text("""
+                    SELECT ev.die_id, ev.param_name, ev.value FROM electrical_values ev
+                    JOIN die_data d ON ev.die_id = d.id WHERE d.wafer_id = :w"""), {"w": wid}):
+                    vals.setdefault(did, {})[pname] = val
+                buf.seek(0)
+                buf.truncate()
+                for n, (did, b, x, y) in enumerate(dies, start=1):
+                    v = vals.get(did, {})
+                    out.writerow([lot_code, product_code, wafer_no, n, x, y, b,
+                                  *[("" if v.get(p) is None else v.get(p)) for p in params]])
+                yield buf.getvalue()
+        finally:
+            if not _TEST_SESSION:
+                s.close()
+
+    name = ("raw_%s.csv" % lots[0].lot_id) if len(lots) == 1 else "raw_%d_lots.csv" % len(lots)
+    return StreamingResponse(rows(), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (name, quote(name))})

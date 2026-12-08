@@ -10,7 +10,8 @@
     "aiUsage": "AI 用量",
     "settings": "設定",
     "crossLot": "跨批次分析",
-    "audit": "稽核紀錄"
+    "audit": "稽核紀錄",
+    "specLookup": "規格查詢"
   },
   "navGroup": {
     "operations": "作業",

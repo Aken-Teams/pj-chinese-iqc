@@ -1,16 +1,17 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle, Download, Loader2 } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import InfoHint from '@/components/ui/InfoHint'
 import SearchSelect from '@/components/ui/SearchSelect'
 import MultiSelect, { type MultiSelectItem } from '@/components/ui/MultiSelect'
 import TrendChart from '@/components/analysis/TrendChart'
 import BoxPlotChart from '@/components/analysis/BoxPlotChart'
+import YieldLinesChart, { type YieldPoint } from '@/components/analysis/YieldLinesChart'
 import SpcChart from '@/components/analysis/SpcChart'
 import ChartPanel from '@/components/analysis/ChartPanel'
 import AiReading from '@/components/analysis/AiReading'
-import { getCandidateLots, getCrossLot,
+import { downloadRawData, getCandidateLots, getCrossLot,
          type CandidateLot, type CrossLotResponse } from '@/services/crossLot'
 import { getThresholds } from '@/services/review'
 
@@ -48,6 +49,10 @@ export default function CrossLotPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [thresholds, setThresholds] = useState<{ passMin: number; warnMin: number } | null>(null)
+  // 強茂: yields and boxes either per lot or per wafer.
+  const [yieldBy, setYieldBy] = useState<'lot' | 'wafer'>('lot')
+  const [boxBy, setBoxBy] = useState<'lot' | 'wafer'>('lot')
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     getThresholds()
@@ -152,7 +157,7 @@ export default function CrossLotPage() {
     // Deferred past the render that scheduled this effect: setting state in the
     // effect body starts a second pass before the browser paints the first.
     const spinner = window.setTimeout(() => { setLoading(true); setError('') }, 0)
-    getCrossLot(active, param)
+    getCrossLot(active, param, boxBy)
       .then((res) => {
         if (stale) return
         setData(res)
@@ -161,7 +166,7 @@ export default function CrossLotPage() {
       .catch((e) => { if (!stale) setError(e instanceof Error ? e.message : String(e)) })
       .finally(() => { if (!stale) setLoading(false) })
     return () => { stale = true; window.clearTimeout(spinner) }
-  }, [active, param])
+  }, [active, param, boxBy])
 
   // Nothing ticked means nothing to show, whatever the last response held.
   const shown = active.length ? data : null
@@ -174,6 +179,23 @@ export default function CrossLotPage() {
   const poolWarning = all.length > 0 && options.length < 2
   const uploadTimeOnly = (shown?.trend ?? []).filter((p) => !p.dateIsTestDate).length
   const mixedProducts = (shown?.products ?? []).length > 1
+
+  const yieldPoints: YieldPoint[] = useMemo(() => yieldBy === 'lot'
+    ? (shown?.trend ?? []).map((p) => ({
+        key: String(p.lotId), label: p.lot, sub: `${p.product ?? ''} · ${(p.date ?? '').slice(0, 10)}`,
+        cp: p.q1Yield ?? p.bin1Yield, inner: p.q2Yield ?? null, qc: p.q3Yield ?? null, pat: p.patYield ?? null,
+      }))
+    : (shown?.waferTrend ?? []).map((w) => ({
+        key: `${w.lotId}-${w.wafer}`, label: `${w.lot}#${w.wafer}`, sub: (w.date ?? '').slice(0, 10),
+        cp: w.cpYield, inner: w.q2Yield, qc: w.q3Yield, pat: w.patYield,
+      })), [shown, yieldBy])
+
+  async function exportRaw() {
+    setExporting(true)
+    try { await downloadRawData(active) } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally { setExporting(false) }
+  }
 
   return (
     <div className="flex flex-col gap-6 p-9 pl-11">
@@ -245,6 +267,12 @@ export default function CrossLotPage() {
                  className="w-[145px] border border-border-light bg-bg-page px-2 py-2 text-[13px] outline-none focus:border-accent/60" />
         </Field>
         {loading && <Loader2 size={16} className="mb-2 animate-spin text-accent" />}
+        <button type="button" onClick={exportRaw} disabled={!active.length || exporting}
+                title={t('raw.hint')}
+                className="mb-0.5 ml-auto flex items-center gap-1.5 border border-border-light bg-bg-card px-3 py-2 text-[12px] text-text-secondary hover:border-accent hover:text-accent disabled:opacity-40">
+          {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+          {t('raw.button')}
+        </button>
       </div>
 
       {error && (
@@ -276,8 +304,15 @@ export default function CrossLotPage() {
           : <p className="py-10 text-center text-sm text-text-muted">{t('spc.tooFew')}</p>}
       </ChartPanel>
 
-      <ChartPanel title={t('box.title')} desc={t('box.desc')}>
+      <ChartPanel title={t('box.title')} desc={t('box.desc')}
+                  notes={<ByToggle value={boxBy} onChange={setBoxBy} t={t} />}>
         <BoxPlotChart boxes={shown?.boxes ?? []} paramName={param} />
+      </ChartPanel>
+
+      {/* 強茂: CP / 內規 / QC / PAT yields, per lot or per wafer. */}
+      <ChartPanel title={t('yields.title')} desc={t('yields.desc')}
+                  notes={<ByToggle value={yieldBy} onChange={setYieldBy} t={t} />}>
+        <YieldLinesChart points={yieldPoints} />
       </ChartPanel>
 
       {/* Below the two the requirements name: this one does not read the
@@ -311,6 +346,21 @@ export default function CrossLotPage() {
       <AiReading lotIds={active} paramName={param} />
 
     </div>
+  )
+}
+
+function ByToggle({ value, onChange, t }: {
+  value: 'lot' | 'wafer'; onChange: (v: 'lot' | 'wafer') => void; t: (k: string) => string
+}) {
+  return (
+    <span className="flex border border-border-light text-[11px]">
+      {(['lot', 'wafer'] as const).map((v) => (
+        <button key={v} type="button" onClick={() => onChange(v)}
+                className={`px-2 py-0.5 ${value === v ? 'bg-accent text-white' : 'text-text-secondary hover:text-accent'}`}>
+          {t(`by.${v}`)}
+        </button>
+      ))}
+    </span>
   )
 }
 

@@ -779,7 +779,9 @@
     "vbaSetting_total_die": "CP 总 Die 数",
     "vbaSetting_edge_bins": "Edge Die Bin",
     "vbaSetting_accept_yield": "允收良率",
-    "vbaWas": "原"
+    "vbaWas": "原",
+    "pjSpecMenu": "导入测规 PDF",
+    "fromSpec": "由测规产生规格"
   },
   "pat": {
     "title": "PAT 管制值 — {{name}}",
@@ -801,5 +803,33 @@
     "upper": "上限",
     "lotsUsed": "参与批次：",
     "button": "PAT 管制值"
+  },
+  "pjSpec": {
+    "uploadTitle": "导入测规 PDF",
+    "uploadSub": "PAN JIT INTERNAL SPEC（PJ Type 测规）；依 S. NO 对到 ERP 用料表的文件编号",
+    "pick": "选择测规 PDF（可多选）",
+    "upload": "上传 {{n}} 份",
+    "close": "关闭",
+    "file": "文件",
+    "docNo": "文件编号",
+    "package": "封装",
+    "items": "测项数",
+    "erp": "ERP 对应",
+    "erpLinked": "{{n}} 个 PJ Type",
+    "erpNone": "ERP 用料表没有引用",
+    "proposalTitle": "由测规产生审核规格 — {{name}}",
+    "proposalSub": "依 ERP 成品的 PJ Type 测规，测项与条件相符者转为规格：PROBING → 内规、QC → QC，RDS 扣封装阻抗；规格相同的 PJ Type 合为一组",
+    "impedance": "封装阻抗（RDS 扣除，依 PJ Type）",
+    "recalc": "重新计算",
+    "noCpTests": "这颗晶片还没有 CP 资料或规则，无法知道 CP 测项名称；请先上传一批 CP data。",
+    "parts": "{{n}} 个成品料号",
+    "noMatch": "没有测项和 CP 测项条件相符",
+    "cpTest": "CP 测项",
+    "specItem": "测规测项",
+    "unit": "测规单位",
+    "missing": "缺测规（请导入 PDF）：",
+    "unmatched": "{{n}} 个测规测项没有对应的 CP 测项（条件不同或 CP 没测）",
+    "apply": "写入 {{n}} 组",
+    "applied": "已写入（规格版本 V{{v}}）：新增 {{c}}、更新 {{u}} 条"
   }
 }

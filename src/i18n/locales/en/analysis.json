@@ -92,5 +92,19 @@
     "one": "These filters leave one lot. Comparing across lots needs at least two.",
     "none": "These filters leave no lots.",
     "clear": "Clear filters"
+  },
+  "yields": {
+    "title": "Yield trend: CP / inner / QC / PAT",
+    "desc": "Each spec's yield per lot or per wafer; PAT yield = share of dies inside the PAT limits (what SYL judges).",
+    "pat": "PAT (SYL)",
+    "empty": "No yields to show for the chosen lots"
+  },
+  "by": {
+    "lot": "By lot",
+    "wafer": "By wafer"
+  },
+  "raw": {
+    "button": "Export raw data",
+    "hint": "Every die of the chosen lots: position, bin and each reading (CSV)"
   }
 }

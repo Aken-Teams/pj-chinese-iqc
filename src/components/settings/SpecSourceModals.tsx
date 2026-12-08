@@ -1,6 +1,8 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLevelNames } from '@/i18n/levels'
+import { applySpecProposal, getSpecProposal, uploadPjSpecs, type PjSpecUploadRow, type SpecProposal } from '@/services/pjSpecs'
 import { forgetPatSettings, getProductPat, recalculatePat, savePatSettings, type PatSettings, type ProductPat } from '@/services/pat'
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Upload, X, AlertTriangle } from 'lucide-react'
 import {
@@ -560,6 +562,186 @@ export function PatModal({ productId, label, site, onClose }: {
               )}
             </div>
           ))}
+        </div>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// PJ Type 測規 PDF
+// ---------------------------------------------------------------------------
+
+/** Upload 測規 PDFs into the 測規庫. */
+export function PjSpecUploadModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('settings')
+  const [files, setFiles] = useState<File[]>([])
+  const [rows, setRows] = useState<PjSpecUploadRow[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function run() {
+    setBusy(true); setError('')
+    try { setRows(await uploadPjSpecs(files)) } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally { setBusy(false) }
+  }
+  return (
+    <Frame title={t('pjSpec.uploadTitle')} subtitle={t('pjSpec.uploadSub')} onClose={() => !busy && onClose()} wide
+           footer={<>
+             <button className={ghost} onClick={onClose} disabled={busy}>{rows ? t('pjSpec.close') : t('specSrc.cancel')}</button>
+             {!rows && (
+               <button className={primary} onClick={run} disabled={busy || !files.length}>
+                 {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('pjSpec.upload', { n: files.length })}
+               </button>
+             )}
+           </>}>
+      {!rows ? (
+        <label className="flex cursor-pointer flex-col items-center gap-2 border-2 border-dashed border-border-light py-8 text-[13px] text-text-secondary hover:border-accent">
+          <Upload size={22} />
+          {files.length ? files.map((f) => f.name).join('、') : t('pjSpec.pick')}
+          <input id="pj-spec-files" type="file" accept=".pdf" multiple className="hidden"
+                 onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+        </label>
+      ) : (
+        <table className="w-full text-[12.5px]">
+          <thead><tr className="border-b-2 border-border-light text-left text-[11px] text-text-muted">
+            <th className="py-1.5 pr-2">{t('pjSpec.file')}</th><th className="pr-2">{t('pjSpec.docNo')}</th>
+            <th className="pr-2">PJ Type</th><th className="pr-2">{t('pjSpec.package')}</th>
+            <th className="pr-2">{t('pjSpec.items')}</th><th>{t('pjSpec.erp')}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-b border-border-light">
+                <td className="max-w-[260px] truncate py-1.5 pr-2" title={r.fileName}>{r.fileName}</td>
+                {r.error ? <td colSpan={5} className="text-error">{r.error}</td> : (<>
+                  <td className="pr-2 font-mono">{r.docNo}{r.revision ? ` rev ${r.revision}` : ''}{r.section ? ` · ${r.section}` : ''}</td>
+                  <td className="pr-2">{r.pjType}</td><td className="pr-2">{r.package}</td>
+                  <td className="pr-2">{r.items}</td>
+                  <td className={r.erpTypes ? '' : 'text-warning'}>{r.erpTypes ? t('pjSpec.erpLinked', { n: r.erpTypes }) : t('pjSpec.erpNone')}</td>
+                </>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}
+
+/**
+ * Review the rules proposed from the 測規 of a chip's finished products:
+ * set each PJ Type's 封裝阻抗, check the groups, confirm.
+ */
+export function SpecProposalModal({ productId, label, onClose, onDone }: {
+  productId: number; label: string; onClose: () => void; onDone?: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const L = useLevelNames()
+  const [prop, setProp] = useState<SpecProposal | null>(null)
+  const [imp, setImp] = useState<Record<string, number>>({})
+  const [skip, setSkip] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+
+  const load = (impedance?: Record<string, number>) => {
+    setBusy(true); setError('')
+    getSpecProposal(productId, impedance)
+      .then((p) => { setProp(p); setImp(p.impedance) })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false))
+  }
+  useEffect(() => { load() }, [productId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chosen = (prop?.groups ?? []).filter((g) => !skip[g.name] && g.rules.length)
+  async function apply() {
+    setBusy(true); setError('')
+    try {
+      const r = await applySpecProposal(productId, imp, chosen.map((g) => ({
+        name: g.name, pjTypes: g.pjTypes,
+        rules: g.rules.map((x) => ({ param: x.param, q2: x.q2, q3: x.q3, scale: x.scale })),
+      })))
+      setDone(t('pjSpec.applied', { v: r.version, c: r.created, u: r.updated }))
+      onDone?.()
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  const rng = (r: (number | null)[]) => fmtLim(r[0], r[1])
+
+  return (
+    <Frame wide title={t('pjSpec.proposalTitle', { name: label })} subtitle={t('pjSpec.proposalSub')}
+           onClose={() => !busy && onClose()}
+           footer={<>
+             <button className={ghost} onClick={onClose} disabled={busy}>{done ? t('pjSpec.close') : t('specSrc.cancel')}</button>
+             {!done && (
+               <button className={primary} onClick={apply} disabled={busy || !chosen.length}>
+                 {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('pjSpec.apply', { n: chosen.length })}
+               </button>
+             )}
+           </>}>
+      {!prop ? (error ? null : <Loader2 size={16} className="animate-spin text-text-muted" />) : (
+        <div className="flex flex-col gap-4 text-[12.5px]">
+          {done && <div className="bg-badge-pass px-3 py-2 text-success">{done}</div>}
+          <div>
+            <div className="mb-1 font-semibold">{t('pjSpec.impedance')}</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {Object.keys(prop.packages).filter((pj) => pj in prop.impedance).map((pj) => (
+                <label key={pj} className="flex items-center gap-1.5">
+                  <span>{pj}</span><span className="text-text-muted">{prop.packages[pj]}</span>
+                  <input type="number" value={imp[pj] ?? 0} step="1"
+                         onChange={(e) => setImp({ ...imp, [pj]: Number(e.target.value) })}
+                         className="w-16 border border-border-light bg-white px-1.5 py-0.5 text-right" />
+                  <span className="text-text-muted">mΩ</span>
+                </label>
+              ))}
+              <button className={ghost} onClick={() => load(imp)} disabled={busy}>{t('pjSpec.recalc')}</button>
+            </div>
+          </div>
+          {prop.cpTests.length === 0 && <div className="bg-badge-warn px-3 py-2 text-warning">{t('pjSpec.noCpTests')}</div>}
+          {prop.groups.map((g) => (
+            <div key={g.name} className="border border-border-light">
+              <label className="flex items-start gap-2 bg-bg-page px-3 py-2">
+                <input type="checkbox" className="mt-0.5" checked={!skip[g.name] && g.rules.length > 0}
+                       disabled={!g.rules.length}
+                       onChange={(e) => setSkip({ ...skip, [g.name]: !e.target.checked })} />
+                <span>
+                  <b>{g.pjTypes.join('、')}</b>
+                  <span className="ml-2 text-[11px] text-text-muted">{t('pjSpec.parts', { n: g.parts.length })}</span>
+                </span>
+              </label>
+              {g.rules.length === 0 ? <p className="px-3 py-2 text-text-muted">{t('pjSpec.noMatch')}</p> : (
+                <table className="w-full">
+                  <thead><tr className="text-left text-[11px] text-text-muted">
+                    <th className="px-3 py-1">{t('pjSpec.cpTest')}</th><th className="pr-2">{t('pjSpec.specItem')}</th>
+                    <th className="pr-2">{L.tmtt}</th><th className="pr-2">{L.special}</th>
+                    <th className="pr-2">{t('pjSpec.unit')}</th><th className="pr-2">{t('specSrc.vbaScale')}</th>
+                  </tr></thead>
+                  <tbody>
+                    {g.rules.map((r) => (
+                      <tr key={r.param} className="border-t border-border-light tabular-nums">
+                        <td className="px-3 py-1 font-mono">{r.param}</td>
+                        <td className="pr-2 text-text-secondary">{r.item}</td>
+                        <td className="pr-2">{rng(r.q2)}</td><td className="pr-2">{rng(r.q3)}</td>
+                        <td className="pr-2">{r.unit}</td><td className="pr-2">{r.scale ? `×${r.scale}` : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          ))}
+          {prop.missing.length > 0 && (
+            <div className="bg-badge-warn px-3 py-2 text-warning">
+              {t('pjSpec.missing')}{prop.missing.map((m) => `${m.pjType}${m.docNos.length ? `（${m.docNos.join('、')}）` : ''}`).join('、')}
+            </div>
+          )}
+          {prop.unmatched.length > 0 && (
+            <details className="text-text-secondary">
+              <summary className="cursor-pointer">{t('pjSpec.unmatched', { n: prop.unmatched.length })}</summary>
+              <div className="mt-1 text-[12px]">{prop.unmatched.map((u) => `${u.pjType}：${u.item}`).join('；')}</div>
+            </details>
+          )}
         </div>
       )}
       {error && <ErrorBox text={error} />}

@@ -779,7 +779,9 @@
     "vbaSetting_total_die": "CP total dies",
     "vbaSetting_edge_bins": "Edge die bins",
     "vbaSetting_accept_yield": "Accept yield",
-    "vbaWas": "was"
+    "vbaWas": "was",
+    "pjSpecMenu": "Import test spec PDFs",
+    "fromSpec": "Specs from test specs"
   },
   "pat": {
     "title": "PAT control values — {{name}}",
@@ -801,5 +803,33 @@
     "upper": "upper",
     "lotsUsed": "Lots used: ",
     "button": "PAT control values"
+  },
+  "pjSpec": {
+    "uploadTitle": "Import test spec PDFs",
+    "uploadSub": "PAN JIT INTERNAL SPEC (PJ Type); linked to the ERP BOM by its S. NO",
+    "pick": "Choose spec PDFs (several allowed)",
+    "upload": "Upload {{n}}",
+    "close": "Close",
+    "file": "File",
+    "docNo": "Doc no.",
+    "package": "Package",
+    "items": "Tests",
+    "erp": "ERP",
+    "erpLinked": "{{n}} PJ Types",
+    "erpNone": "Not cited by the ERP BOM",
+    "proposalTitle": "Review specs from test specs — {{name}}",
+    "proposalSub": "From the PJ Type specs of the chip's finished products: tests whose condition matches a CP test become rules (PROBING → inner, QC → QC, RDS less package impedance); identical PJ Types share a group",
+    "impedance": "Package impedance (taken off RDS, per PJ Type)",
+    "recalc": "Recalculate",
+    "noCpTests": "This chip has no CP data or rules yet, so its CP test names are unknown; upload a lot first.",
+    "parts": "{{n}} part numbers",
+    "noMatch": "No test matches a CP test's condition",
+    "cpTest": "CP test",
+    "specItem": "Spec test",
+    "unit": "Spec unit",
+    "missing": "No spec uploaded for: ",
+    "unmatched": "{{n}} spec tests have no matching CP test",
+    "apply": "Write {{n}} groups",
+    "applied": "Written (ruleset V{{v}}): {{c}} new, {{u}} updated"
   }
 }

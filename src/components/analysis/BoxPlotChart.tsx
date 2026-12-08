@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ChartTooltip from './ChartTooltip'
+import { useLevelNames } from '@/i18n/levels'
 import type { BoxPlot } from '@/services/crossLot'
 
 interface BoxPlotChartProps {
@@ -18,6 +19,7 @@ interface BoxPlotChartProps {
  */
 export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
   const { t } = useTranslation('analysis')
+  const L = useLevelNames()
   const [hover, setHover] = useState<number | null>(null)
 
   if (!boxes.length) {
@@ -32,11 +34,34 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
 
   // Limits join the data in setting the scale: a limit off the top of the chart
   // cannot warn anyone.
+  // 強茂: the CP PAT, 內規 and QC lines beside the CP spec. Drawn only where
+  // every box agrees on them, like the spec lines below.
+  const EXTRA = [
+    { lo: 'patLower', hi: 'patUpper', name: 'PAT', color: '#7b4fb0' },
+    { lo: 'inLower', hi: 'inUpper', name: L.tmtt, color: '#d08a1e' },
+    { lo: 'qcLower', hi: 'qcUpper', name: L.special, color: '#2f6fb3' },
+  ] as const
+  const shared = (key: keyof BoxPlot) => {
+    const vals = boxes.map((b) => b[key] as number | null | undefined)
+    return vals.every((v) => v !== null && v !== undefined && v === vals[0]) ? (vals[0] as number) : null
+  }
+  const extraLines = EXTRA.flatMap((e) => [
+    { v: shared(e.lo), label: `${e.name} L`, color: e.color },
+    { v: shared(e.hi), label: `${e.name} U`, color: e.color },
+  ]).filter((x): x is { v: number; label: string; color: string } => x.v !== null)
+  // Only lines near the data take part in the scale: a QC limit ten times the
+  // spread would flatten every box to a line.
+  const dataMin = Math.min(...boxes.map((b) => b.whiskerLow))
+  const dataMax = Math.max(...boxes.map((b) => b.whiskerHigh))
+  const near = (v: number) => {
+    const span = (dataMax - dataMin) || Math.abs(dataMax) || 1
+    return v >= dataMin - 3 * span && v <= dataMax + 3 * span
+  }
   const candidates = boxes.flatMap((b) => [
     b.whiskerLow, b.whiskerHigh, ...b.outliers,
     ...(b.lower !== null ? [b.lower] : []),
     ...(b.upper !== null ? [b.upper] : []),
-  ])
+  ]).concat(extraLines.map((x) => x.v).filter(near))
   const rawMin = Math.min(...candidates)
   const rawMax = Math.max(...candidates)
   const pad = (rawMax - rawMin || 1) * 0.08
@@ -67,6 +92,8 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
   const sharedUpper = sameLimits('upper')
 
   const hovered = hover !== null ? boxes[hover] : null
+  const crowded = boxes.length > 12
+  const labelEvery = Math.max(1, Math.ceil(boxes.length / 25))
 
   return (
     <div className="relative overflow-x-auto">
@@ -98,6 +125,14 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
           </g>
         )}
 
+        {extraLines.filter((x) => x.v >= lo && x.v <= hi).map((x) => (
+          <g key={x.label}>
+            <line x1={PAD.left} y1={toY(x.v)} x2={W - PAD.right} y2={toY(x.v)}
+                  stroke={x.color} strokeWidth={1} strokeDasharray="3 3" opacity={0.85} />
+            <text x={W - PAD.right + 6} y={toY(x.v) + 4} fontSize="10" fill={x.color}>{x.label}</text>
+          </g>
+        ))}
+
         {boxes.map((b, i) => {
           const cx = centre(i)
           const outOfSpec =
@@ -105,7 +140,7 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
           const stroke = outOfSpec ? 'var(--color-error)' : 'var(--color-accent)'
           const active = hover === i
           return (
-            <g key={b.lotId} onMouseEnter={() => setHover(i)} style={{ cursor: 'pointer' }}>
+            <g key={`${b.lotId}-${b.lot}`} onMouseEnter={() => setHover(i)} style={{ cursor: 'pointer' }}>
               {/* A full-height catcher so the pointer does not have to land on
                   the box itself, which can be only a few pixels tall. */}
               <rect x={cx - slot / 2} y={PAD.top} width={slot} height={plotH}
@@ -136,14 +171,22 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
               {b.outliers.map((o, k) => (
                 <circle key={k} cx={cx} cy={toY(o)} r={1.6} fill={stroke} opacity={0.5} />
               ))}
-              <text x={cx} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10"
-                    fill="var(--color-text-secondary)">
-                {b.lot.length > 12 ? `${b.lot.slice(0, 11)}…` : b.lot}
-              </text>
-              <text x={cx} y={H - PAD.bottom + 32} textAnchor="middle" fontSize="9"
-                    fill="var(--color-text-muted)">
-                {(b.date ?? '').slice(0, 10)}
-              </text>
+              {/* Many boxes (one per wafer): the wafer number only, every
+                  few boxes, so the labels do not run into each other. The
+                  full name and date are in the tooltip. */}
+              {(!crowded || i % labelEvery === 0) && (
+                <text x={cx} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="10"
+                      fill="var(--color-text-secondary)">
+                  {crowded ? (b.lot.includes('#') ? `#${b.lot.split('#').pop()}` : b.lot.slice(0, 8))
+                    : b.lot.length > 12 ? `${b.lot.slice(0, 11)}…` : b.lot}
+                </text>
+              )}
+              {!crowded && (
+                <text x={cx} y={H - PAD.bottom + 32} textAnchor="middle" fontSize="9"
+                      fill="var(--color-text-muted)">
+                  {(b.date ?? '').slice(0, 10)}
+                </text>
+              )}
             </g>
           )
         })}

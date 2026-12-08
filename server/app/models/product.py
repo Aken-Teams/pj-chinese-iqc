@@ -42,6 +42,9 @@ class Product(Base):
     total_die = Column(Integer)
     edge_bins = Column(String(60))           # "2,3" - bin numbers of edge dies
     accept_yield = Column(DOUBLE)            # 晶片允收良率, e.g. 0.95
+    # 封裝阻抗 per PJ Type, mΩ (migration 038): {"PJA3412": 10, ...}. Taken
+    # off the RDS limits when a finished product's 測規 becomes a chip rule.
+    package_impedance = Column(Text)
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)

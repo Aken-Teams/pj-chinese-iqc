@@ -8,6 +8,7 @@ export const ROUTES = {
   HISTORY: '/history',
   ANALYTICS: '/analytics',
   CROSS_LOT: '/cross-lot',
+  SPEC_LOOKUP: '/spec-lookup',
   MANUAL: '/manual',
   AUDIT: '/audit',
   ADMIN_AI_USAGE: '/admin/ai-usage',

@@ -10,7 +10,8 @@
     "aiUsage": "AI 用量",
     "settings": "设置",
     "crossLot": "跨批次分析",
-    "audit": "稽核纪录"
+    "audit": "稽核纪录",
+    "specLookup": "规格查询"
   },
   "navGroup": {
     "operations": "作业",

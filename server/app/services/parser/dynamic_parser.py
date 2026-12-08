@@ -710,9 +710,11 @@ class DynamicParser(BaseParser):
         lot_id = self._lot_without_own_wafer(lot_id, wafer_ids)
 
         return {
-            # Several lots in one file: their wafers added up, not the ids
-            # (every lot numbers its wafers from 01).
-            "wafersDetected": len(lot_wafers) if len(row_lots) > 1 else len(wafer_ids),
+            # Distinct ids, as template ranking has always read it.
+            "wafersDetected": len(wafer_ids),
+            # Several lots in one file (Phenitec): their wafers added up - each
+            # lot numbers its own from 01. For the upload preview only.
+            "lotWafers": len(lot_wafers),
             "diePerWafer": self.FIXED_DIE_COUNT,
             "dataRows": row_count,
             # Rows counted as data that do not look like dies. Used when

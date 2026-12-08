@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle, Library, FileSpreadsheet, Database, Activity } from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle, Library, FileSpreadsheet, Database, Activity, FileText, Wand2 } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -22,7 +22,7 @@ import { getPackagingSpecs } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
 import { useConfirm } from '@/components/ui/useConfirm'
 import OverflowMenu from '@/components/ui/OverflowMenu'
-import { CpLibraryModal, ErpImportModal, PatModal, VbaImportModal } from '@/components/settings/SpecSourceModals'
+import { CpLibraryModal, ErpImportModal, PatModal, PjSpecUploadModal, SpecProposalModal, VbaImportModal } from '@/components/settings/SpecSourceModals'
 import { patSettingsFor } from '@/services/pat'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
@@ -1165,6 +1165,7 @@ function RuleGroupCard({
   const [cpOpen, setCpOpen] = useState(false)
   // 強茂 PAT: the button shows only where the site has PAT on.
   const [patOpen, setPatOpen] = useState(false)
+  const [specOpen, setSpecOpen] = useState(false)
   const [patOn, setPatOn] = useState(false)
   useEffect(() => {
     let live = true
@@ -1257,6 +1258,16 @@ function RuleGroupCard({
           >
             <Library size={14} />
           </button>
+          {/* 三廠: any 型號 whose chip the ERP 用料表 knows can draw its specs
+              from the 測規; the modal says so when it cannot. */}
+          <button onClick={() => setSpecOpen(true)} className="p-1.5 text-text-muted hover:text-accent cursor-pointer"
+                  title={t('specSrc.fromSpec')}>
+            <Wand2 size={14} />
+          </button>
+          {specOpen && (
+            <SpecProposalModal productId={group.productId} label={group.displayName || group.productCode}
+                               onClose={() => setSpecOpen(false)} onDone={onCpAdopted} />
+          )}
           {patOn && (
             <button onClick={() => setPatOpen(true)} className="p-1.5 text-text-muted hover:text-accent cursor-pointer"
                     title={t('pat.button')}>
@@ -2442,6 +2453,7 @@ export default function RulesPage() {
   const [newRuleOpen, setNewRuleOpen] = useState(false)
   const [vbaOpen, setVbaOpen] = useState(false)
   const [erpOpen, setErpOpen] = useState(false)
+  const [pjSpecOpen, setPjSpecOpen] = useState(false)
   // Products with no rules are always listed now; this narrows to them.
   const [onlyEmpty, setOnlyEmpty] = useState(false)
   // Both keyed by product id. Fetched once for the page: a badge that only
@@ -2941,6 +2953,7 @@ export default function RulesPage() {
             <OverflowMenu size="trigger" label={t('specSrc.moreSources')} items={[
               { icon: <FileSpreadsheet size={14} />, label: t('specSrc.vbaMenu'), onClick: () => setVbaOpen(true) },
               { icon: <Database size={14} />, label: t('specSrc.erpMenu'), onClick: () => setErpOpen(true) },
+              { icon: <FileText size={14} />, label: t('specSrc.pjSpecMenu'), onClick: () => setPjSpecOpen(true) },
             ]} />
           </div>
         }
@@ -2948,6 +2961,7 @@ export default function RulesPage() {
 
       {vbaOpen && <VbaImportModal onClose={() => setVbaOpen(false)} onDone={() => void reloadRules()} />}
       {erpOpen && <ErpImportModal onClose={() => setErpOpen(false)} onDone={() => void reloadRules()} />}
+      {pjSpecOpen && <PjSpecUploadModal onClose={() => setPjSpecOpen(false)} />}
       {pageError && (
         <div className="mt-4 bg-badge-fail px-4 py-2.5 text-sm font-medium text-error">
           {pageError}

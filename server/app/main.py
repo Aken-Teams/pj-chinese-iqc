@@ -12,6 +12,8 @@ from app.routers import (
     vba_import,
     pat,
     report,
+    spec_lookup,
+    pj_specs,
     auth,
     audit as audit_router,
     upload,
@@ -88,6 +90,8 @@ def create_app() -> FastAPI:
     app.include_router(vba_import.router)
     app.include_router(pat.router)
     app.include_router(report.router)
+    app.include_router(spec_lookup.router)
+    app.include_router(pj_specs.router)
 
     @app.get("/api/health")
     def health():

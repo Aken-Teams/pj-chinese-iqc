@@ -10,7 +10,8 @@
     "aiUsage": "AI Usage",
     "settings": "Settings",
     "crossLot": "Cross-lot analysis",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "specLookup": "Spec lookup"
   },
   "navGroup": {
     "operations": "Operations",

@@ -895,9 +895,11 @@ async def upload_cp_data(
     existing = _existing_lot(db, chosen_product, _clean_id(preview.get("lotId")),
                              getattr(user, "domain", None), preview.get("waferIds"))
 
+    lot_count = max(1, len(preview.get("rowLots") or []))
     return UploadPreview(
         fileName=file.filename,
-        wafersDetected=preview["wafersDetected"],
+        wafersDetected=preview.get("lotWafers") if lot_count > 1 and preview.get("lotWafers")
+        else preview["wafersDetected"],
         diePerWafer=preview.get("diePerWafer"),
         dataRows=preview["dataRows"],
         format=preview["format"],
@@ -918,7 +920,7 @@ async def upload_cp_data(
         existingLot=existing,
         waferPartNo=waf,
         suggestedProduct=suggested if not chosen_product else None,
-        lotCount=max(1, len(preview.get("rowLots") or [])),
+        lotCount=lot_count,
         lots=(preview.get("rowLots") or [])[:50],
     )
 

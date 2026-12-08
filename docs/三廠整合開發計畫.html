@@ -216,7 +216,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序與進度</h2>
-  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：959 個通過；第 2～5 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：975 個通過；第 2～7 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
   <div class="legend" style="margin-bottom:14px">
     <span><span class="badge b-done">完成</span> 已完成並測試</span>
     <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
@@ -420,15 +420,45 @@ const PHASES = [
       manual: ['歷史查詢按下載，確認檔名是「<批號>批良率結果.xlsx」'] },
   ]},
   { n: 6, name: '良率趨勢擴充', items: [
-    { t: '良率趨勢：CP／QC／內規／SYL', who: ['all'], s: 'todo' },
-    { t: '單片 bin yield trend', who: ['all'], s: 'todo' },
-    { t: '單片電性盒鬚圖', who: ['all'], s: 'todo' },
-    { t: 'raw data 匯出、依晶片料號查規格', who: ['all'], s: 'todo' },
+    { t: '良率趨勢：CP／QC／內規／SYL', who: ['all'], s: 'done',
+      what: '跨批次分析頁新增「良率趨勢：CP／內規／QC／PAT」圖，可切換以批或以片；PAT 良率 = 未超出 PAT 管制值的 Die 比例（SYL 判定所用）。',
+      shots: [['計畫截圖/p6_02_by_wafer.png', '以片顯示：茂矽第 10、21 片 PAT 良率掉到 0%']],
+      test: ['自動測試：每批的內規／QC／PAT 良率、每片的趨勢點', '實測：6 批以片顯示，茂矽 VSD 整片偏移的兩片清楚可見'],
+      manual: ['跨批次分析選幾批，切換以批／以片'],
+      note: '只有成品群組規則的型號（例如 MMN4569M），內規／QC 線不會出現在這張圖；逐成品良率在 CP 審核頁看。' },
+    { t: '單片 bin yield trend', who: ['all'], s: 'done',
+      what: '同一張圖切到「以片」：每片一個點，畫 CP／內規／QC／PAT 良率，可跨批比較。',
+      test: ['自動測試：每片 CP／內規／QC／PAT 與 PAT_SYL／SBL 結果'],
+      manual: ['跨批次分析 → 良率趨勢 → 以片'] },
+    { t: '單片電性盒鬚圖', who: ['all'], s: 'done',
+      what: '電性分布比較可切換以批或以片；管制線除了 CP 規格（USL／LSL），再加 CP PAT、內規、QC（依規則換算成檔案單位）。盒子多時只標片號。',
+      shots: [['計畫截圖/p6_05_box_pat.png', '茂矽 VT(250uA) 以片顯示，含 PAT 與規格線']],
+      test: ['自動測試：以片的盒子、PAT／內規／QC 線、負乘數時上下限互換'],
+      manual: ['選一個有 PAT 管制值的型號，電性分布比較切到以片'] },
+    { t: 'raw data 匯出、依晶片料號查規格', who: ['all'], s: 'done',
+      what: '跨批次分析頁「匯出 raw data」：所選批次每顆 Die 的位置、Bin 與各測項讀值（CSV，逐片串流，大批次也不會卡）。新增「規格查詢」頁（查詢分析底下）：輸入 WAF 或型號，看審核規格（含成品群組與乘數）、PAT 管制值歷次版本、ERP 成品對應。',
+      shots: [['計畫截圖/p6_03_spec_lookup.png', '規格查詢：WAF004698'], ['計畫截圖/p6_04_spec_lookup_pat.png', '規格查詢：PAT 管制值版本']],
+      test: ['自動測試：raw data 每顆 Die 一列、規格查詢依 WAF（k/pcs）與型號', '實測：6 批匯出 10,393 顆 Die', '修正：串流匯出時資料庫連線已關閉，改由匯出自己開連線'],
+      manual: ['跨批次分析 → 匯出 raw data', '規格查詢輸入 WAF004698'] },
   ]},
   { n: 7, name: '審核規格自動產生', items: [
-    { t: '測規 PDF 解析', who: ['all'], s: 'todo' },
-    { t: '名稱單位正規化、比對電性與 Test condition', who: ['all'], s: 'todo' },
-    { t: 'PJ Type 分組、人工複確畫面', who: ['all'], s: 'todo' },
+    { t: '測規 PDF 解析', who: ['all'], s: 'done',
+      what: '審核規則頁「更多匯入」→「匯入測規 PDF」。讀 PAN JIT INTERNAL SPEC：TYPE、S. NO（文件編號）、REVISION、PACKAGE，以及每個測項的條件與 PROBING／FINAL TEST／QC／CUSTOMER 上下限和單位。站別欄依表頭判斷（三站或四站、含 PAT 欄都可）；單一數字依 MIN／MAX 勾選位置判斷是下限或上限；雙 MOS（N-MOS／P-MOS）分開；疊字列自動還原。依文件編號自動連到 ERP 用料表的 PJ Type。',
+      shots: [['計畫截圖/p7_02_pdf_upload.png', '匯入測規 PDF 的結果']],
+      test: ['5 份樣本 PDF 全部讀出 6 份規格（PJS6601-AU 分 N-MOS／P-MOS），每份 18 個測項', '自動測試：站別、單位、MIN／MAX 判斷、疊字還原、P-MOS 範圍', '實測：5 份 PDF 上傳後 6 份規格都對到 ERP 的 PJ Type；重複上傳同一份會更新、不會重複'],
+      manual: ['匯入 資料彙整/2.審查規格範例/PJ Type測規 的 5 份 PDF，確認文件編號、PJ Type、ERP 對應'],
+      note: '正式機部署需要執行 migration 038。' },
+    { t: '名稱單位正規化、比對電性與 Test condition', who: ['all'], s: 'done',
+      what: '測規測項與 CP 測項依「種類＋測試條件」比對（IGSS1 VGS=12V ↔ 3 Igss_12、VTH ID=250uA ↔ 8 Vth_250、RDON4 VGS=1.8V ↔ 16 Rds_1.8、BVDSS2 ID=250uA ↔ 13 Bvds0_250、VFSD ↔ Vdson），條件不同或 CP 沒測的不採用；PROBING → 內規、QC → QC；RDS 扣封裝阻抗；nA／mΩ 自動換成檔案的 A／Ω 乘數。',
+      shots: [['計畫截圖/p7_03_proposal.png', '由測規產生規格：封裝阻抗與各組規格']],
+      test: ['與莫迅 MMN7230 的 VBA（工程師人工建的）逐項比對：PJA3412、PJC7406、PJS6812 三組全部一致（含扣封裝阻抗 10／30／0 後的 RDS）', '實測：匯入 MMN7230 的 VBA（6 組、54 條）後產生建議規格，PJA3412／PJC7406／PJS6812 三組與 VBA 逐項比對沒有差異；乘數沿用 VBA 已有設定（Vdson ×-1、Igss_-12 ×-1e9）', '另修：VBA 測項對不到任何模板時（莫迅樣本是另一顆晶片、條件不同），直接用 VBA 的測項名稱（即 CP 檔欄位標題）'],
+      manual: ['匯入 MMN7230 的 VBA 後，按型號卡片的「由測規產生規格」，對照 VBA 的規格'] },
+    { t: 'PJ Type 分組、人工複確畫面', who: ['all'], s: 'done',
+      what: '型號卡片「由測規產生規格」：依 ERP 列出這顆晶片的成品 PJ Type，規格相同的合為一組（PJA3412／PJA3412-AU／PE-PJA3412-AU／PJS6601-AU 一組），封裝阻抗依 PJ Type 輸入（記住、下次帶入），可取消不要的組，確認後寫入成品群組規則並記規格版本；缺測規的 PJ Type 與沒對到的測項都會列出。',
+      shots: [['計畫截圖/p7_04_proposal_bottom.png', '缺測規與沒對到的測項']],
+      test: ['自動測試：分組、缺測規列出、寫入群組與規則、重複寫入不產生重複、封裝阻抗記住', '實測：PJA3412／PJA3412-AU／PE-PJA3412-AU／PJS6601-AU 合為一組，PJC7406、PJS6812 各一組；缺測規 PJS6601、PJE8400、ILPJS6601-AU 列出；6 個沒對到的測規測項可展開查看'],
+      manual: ['確認畫面上的封裝阻抗、分組與規格，寫入後到規則頁看成品群組'],
+      note: '封裝阻抗只能人工輸入：同封裝不同晶片阻抗不同（MMN7230 的 SOT-23 是 10，MMP3136 是 20），PJS6812 雖是 SOT23-6L 卻扣 0。' },
   ]},
 ];
 

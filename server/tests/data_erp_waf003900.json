@@ -1,0 +1,146 @@
+[
+ {
+  "product_part_no": "ILPJS6601-AU_S1_007A1",
+  "pj_type": "ILPJS6601-AU",
+  "pj_package": "SOT23-6L",
+  "doc_no": null,
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PE-PJA3412-AU_R1_008A1",
+  "pj_type": "PE-PJA3412-AU",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI07",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412_R1_00001",
+  "pj_type": "PJA3412",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI07",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412_R1_000A1",
+  "pj_type": "PJA3412",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI07",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412_R1_00201",
+  "pj_type": "PJA3412",
+  "pj_package": "SOT-23",
+  "doc_no": null,
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412_R2_00001",
+  "pj_type": "PJA3412",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI07",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412_R2_00201",
+  "pj_type": "PJA3412",
+  "pj_package": "SOT-23",
+  "doc_no": null,
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412-AU_R1_000A1",
+  "pj_type": "PJA3412-AU",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI27",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412-AU_R1_007A2",
+  "pj_type": "PJA3412-AU",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI27",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412-AU_R1_008A1",
+  "pj_type": "PJA3412-AU",
+  "pj_package": "SOT-23",
+  "doc_no": null,
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJA3412-AU_R2_000A1",
+  "pj_type": "PJA3412-AU",
+  "pj_package": "SOT-23",
+  "doc_no": "NF20T-QI27",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJC7406_R1_00001",
+  "pj_type": "PJC7406",
+  "pj_package": "SOT-323",
+  "doc_no": "NF20TA-QI04",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJE8400_R1_00001",
+  "pj_type": "PJE8400",
+  "pj_package": "SOT-523",
+  "doc_no": "NF20TB-QI03",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJS6601_S1_00001",
+  "pj_type": "PJS6601",
+  "pj_package": "SOT23-6L",
+  "doc_no": "NF20TL-QI12",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJS6601_S2_00001",
+  "pj_type": "PJS6601",
+  "pj_package": "SOT23-6L",
+  "doc_no": "NF20TL-QI12",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJS6601-AU_S1_000A1",
+  "pj_type": "PJS6601-AU",
+  "pj_package": "SOT23-6L",
+  "doc_no": "NF20TL-QI28",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "PJS6812_S1_00001",
+  "pj_type": "PJS6812",
+  "pj_package": "SOT23-6L",
+  "doc_no": "NF20TL-QI23",
+  "wafer_type": "MMN7230-K",
+  "wafer_vendor": "莫迅"
+ },
+ {
+  "product_part_no": "WAF903900",
+  "pj_type": "N/A",
+  "pj_package": "N/A",
+  "doc_no": null,
+  "wafer_type": "MMN7230",
+  "wafer_vendor": "莫迅"
+ }
+]

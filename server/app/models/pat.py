@@ -37,3 +37,22 @@ class PatVersion(Base):
     sbl = Column(Text)
     settings = Column(Text)
     created_by = Column(Integer)
+
+
+class PjTypeSpec(Base):
+    """One section of a PJ Type 測規 PDF (migration 038). A new revision is a
+    new row; the latest per (doc_no, section) is the one in force."""
+    __tablename__ = "pj_type_specs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    domain = Column(String(20), index=True)
+    doc_no = Column(String(40), nullable=False, index=True)
+    revision = Column(String(10))
+    pj_type = Column(String(100))
+    family = Column(String(60))
+    package = Column(String(40))
+    section = Column(String(10), nullable=False, default="")
+    items = Column(Text)
+    file_name = Column(String(255))
+    uploaded_by = Column(Integer)
+    uploaded_at = Column(DateTime, server_default=func.now())

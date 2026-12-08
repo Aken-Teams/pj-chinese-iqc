@@ -204,7 +204,14 @@ def resolve(db: Session, domain: str, spec: VbaSpec) -> Resolution:
         if score > best[0] and (exact or agree):
             best = (score, f, matches)
     _score, fmt, matches = best
-    if fmt is None:
+    if fmt is None and vendor is not None and spec.items and all(
+            re.match(r"^\d+\s+\S", i.name or "") for i in spec.items):
+        # No template's sample carries these tests (the sample is another
+        # chip, tested at other conditions: 莫迅 MMN7230 runs "3 Igss_12", the
+        # sample "Igs_20"). The VBA's items are the CP file's own column
+        # titles - "<item no> <name>" - so they name the rules as they are.
+        res.matches = [ItemMatch(i.name, i.column, i.name, i.scale, False) for i in spec.items]
+    elif fmt is None:
         res.matches = [ItemMatch(i.name, i.column, None, i.scale, False) for i in spec.items]
         res.problems.append(
             "廠商 %s 在本廠區沒有可對應測項的模板（請先建立或共用模板）" % vendor.code if vendor
