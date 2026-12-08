@@ -15,7 +15,10 @@ export default defineConfig({
     port: 12041,
     proxy: {
       '/api': {
-        target: 'http://localhost:12042',
+        // 127.0.0.1, not localhost: on Windows "localhost" tries IPv6 (::1)
+        // first, the backend listens on IPv4, and every API call waited
+        // 5-20 s for that to time out - the dashboard sat on a spinner.
+        target: 'http://127.0.0.1:12042',
         changeOrigin: true,
       },
     },

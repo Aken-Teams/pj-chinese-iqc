@@ -11,7 +11,13 @@ export interface DashboardData {
   }
   vendorPerf: { name: string; yield: number }[]
   aiInsights: { severity: string; title: string; description: string }[]
-  recentActivity: { time: string; action: string; user: string }[]
+  recentActivity: {
+    time: string; action: string; user: string
+    lotId?: number; lot?: string; version?: number | null; replaced?: boolean; product?: string | null
+    vendorCode?: string | null; vendorName?: string | null
+    wafers?: number; yield?: number | null
+    reviewed?: boolean; judgement?: string | null; confirmed?: boolean
+  }[]
   cpkData: { param: string; value: number }[]
 }
 

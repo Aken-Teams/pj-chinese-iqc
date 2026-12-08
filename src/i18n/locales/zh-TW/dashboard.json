@@ -32,5 +32,16 @@
   "noCpkData": "暫無 Cpk 資料",
   "bandPass": "允收",
   "bandWarn": "警告",
-  "siteBands": "廠區門檻"
+  "siteBands": "廠區門檻",
+  "activity": {
+    "pending": "待審核",
+    "confirmed": "已確認判定",
+    "wafers": "{{n}} 片",
+    "yield": "良率",
+    "justNow": "剛剛",
+    "minutes": "{{n}} 分鐘前",
+    "hours": "{{n}} 小時前",
+    "yesterday": "昨天",
+    "old": "舊版"
+  }
 }

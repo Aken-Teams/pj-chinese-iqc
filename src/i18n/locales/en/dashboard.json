@@ -32,5 +32,16 @@
   "noCpkData": "No Cpk data yet",
   "bandPass": "PASS",
   "bandWarn": "WARN",
-  "siteBands": "Site bands"
+  "siteBands": "Site bands",
+  "activity": {
+    "pending": "Pending",
+    "confirmed": "Confirmed",
+    "wafers": "{{n}} wafers",
+    "yield": "yield",
+    "justNow": "just now",
+    "minutes": "{{n}} min ago",
+    "hours": "{{n}} h ago",
+    "yesterday": "yesterday",
+    "old": "old"
+  }
 }

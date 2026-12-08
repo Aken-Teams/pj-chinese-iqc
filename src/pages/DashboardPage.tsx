@@ -2,8 +2,9 @@ import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import PageHeader from '@/components/layout/PageHeader'
-import { Sparkles, TrendingUp, TrendingDown, Loader2 } from 'lucide-react'
+import { Sparkles, TrendingUp, TrendingDown, Loader2, ChevronRight, CheckCircle2 } from 'lucide-react'
 import { getDashboard, type DashboardData, type TrendPeriod } from '@/services/dashboard'
+import { lotCode } from '@/services/history'
 import { useAuthStore } from '@/store/authStore'
 import { siteLabel, siteOptions } from '@/config/sites'
 import { getThresholds } from '@/services/review'
@@ -525,15 +526,46 @@ export default function DashboardPage() {
           </div>
           <div className="flex flex-col">
             {data.recentActivity.length > 0 ? data.recentActivity.map((act, i) => (
-              <div key={i} className={`flex items-center justify-between py-2 ${
-                i > 0 ? 'border-t border-border-light' : ''
-              }`}>
-                <div className="flex flex-col">
-                  <span className="text-[12px] text-text-primary">{act.action}</span>
-                  <span className="text-[11px] text-text-muted">{act.user}</span>
+              act.lotId === undefined ? (
+                <div key={i} className={`flex items-center justify-between py-2 ${i > 0 ? 'border-t border-border-light' : ''}`}>
+                  <div className="flex flex-col">
+                    <span className="text-[12px] text-text-primary">{act.action}</span>
+                    <span className="text-[11px] text-text-muted">{act.user}</span>
+                  </div>
+                  <span className="text-[11px] text-text-muted whitespace-nowrap ml-4">{act.time}</span>
                 </div>
-                <span className="text-[11px] text-text-muted whitespace-nowrap ml-4">{act.time}</span>
-              </div>
+              ) : (
+                /* One row a person can read at a glance: the verdict, which
+                   lot of which part from whom, how it came out, and when -
+                   and a click away from the lot itself. */
+                <button key={act.lotId} type="button"
+                        onClick={() => navigate('/review', { state: { lotId: act.lotId } })}
+                        className={`group flex w-full items-center gap-3 py-2 text-left hover:bg-bg-page ${
+                          i > 0 ? 'border-t border-border-light' : ''}`}>
+                  <span className={`w-[52px] shrink-0 py-0.5 text-center text-[11px] font-bold ${
+                    !act.reviewed || !act.judgement ? 'bg-bg-page text-text-muted'
+                      : act.judgement === 'PASS' ? 'bg-badge-pass text-success'
+                        : act.judgement === 'WARN' ? 'bg-badge-warn text-warning' : 'bg-badge-fail text-error'}`}>
+                    {act.reviewed && act.judgement ? t(`judge.${act.judgement}`, { ns: 'review' }) : t('activity.pending')}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex items-center gap-1.5 text-[12.5px] text-text-primary">
+                      <span className="font-mono font-semibold">
+                        {lotCode({ lotId: act.lot ?? '', version: act.version, replaced: act.replaced }, t('activity.old'))}
+                      </span>
+                      {act.product && <span className="truncate text-text-secondary">· {act.product}</span>}
+                      {act.confirmed && <CheckCircle2 size={12} className="shrink-0 text-success" aria-label={t('activity.confirmed')} />}
+                    </span>
+                    <span className="truncate text-[11px] text-text-muted">
+                      {act.vendorCode}{act.vendorName && act.vendorName !== act.vendorCode ? ` ${act.vendorName}` : ''}
+                      {' · '}{t('activity.wafers', { n: act.wafers ?? 0 })}
+                      {act.yield !== null && act.yield !== undefined && ` · ${t('activity.yield')} ${act.yield.toFixed(2)}%`}
+                    </span>
+                  </span>
+                  <span className="whitespace-nowrap text-[11px] text-text-muted" title={act.time}>{ago(act.time, t)}</span>
+                  <ChevronRight size={14} className="shrink-0 text-text-muted opacity-0 group-hover:opacity-100" />
+                </button>
+              )
             )) : (
               <p className="text-text-muted text-[12px] py-2">{t('noActivity')}</p>
             )}
@@ -604,4 +636,17 @@ function bandClass(value: number, bands: { pass: number; warn: number }): string
   if (value >= bands.pass) return 'text-success'
   if (value >= bands.warn) return 'text-warning'
   return 'text-error'
+}
+
+/** "3 分鐘前" / "2 小時前" / "昨天" / the date, from "YYYY-MM-DD HH:MM". */
+function ago(stamp: string, t: (k: string, o?: Record<string, unknown>) => string): string {
+  const then = new Date(stamp.replace(' ', 'T'))
+  if (Number.isNaN(then.getTime())) return stamp
+  const mins = Math.floor((Date.now() - then.getTime()) / 60000)
+  if (mins < 1) return t('activity.justNow')
+  if (mins < 60) return t('activity.minutes', { n: mins })
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return t('activity.hours', { n: hours })
+  if (hours < 48) return t('activity.yesterday')
+  return stamp.slice(0, 10)
 }

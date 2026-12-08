@@ -131,31 +131,51 @@ def get_dashboard_summary(db: Session, lang: str = "zh-TW", period: str = "14d",
     ]
 
     # Vendor performance
+    # One grouped query, not two per vendor: the database is remote, and the
+    # round trips (33 vendors x 2) were most of the dashboard's wait.
     vendor_perf = []
-    vendors = db.query(Vendor).all()
-    for v in vendors:
-        product_ids = [p.id for p in v.products]
-        if product_ids:
-            lot_ids = [l.id for l in scope_lot(db.query(Lot.id).filter(Lot.product_id.in_(product_ids))).all()]
-            if lot_ids:
-                wafer_yield = db.query(func.avg(Wafer.bin1_yield)).filter(Wafer.lot_id.in_(lot_ids)).scalar()
-                if wafer_yield:
-                    vendor_perf.append({"name": f"{v.code} / {v.name}", "yield": round(float(wafer_yield * 100), 2)})
+    from app.models.product import Product
+    rows = scope_lot(
+        db.query(Vendor.code, Vendor.name, func.avg(Wafer.bin1_yield))
+        .join(Product, Product.vendor_id == Vendor.id)
+        .join(Lot, Lot.product_id == Product.id)
+        .join(Wafer, Wafer.lot_id == Lot.id)
+    ).group_by(Vendor.id, Vendor.code, Vendor.name).all()
+    for code, name, wafer_yield in rows:
+        if wafer_yield:
+            vendor_perf.append({"name": f"{code} / {name}", "yield": round(float(wafer_yield * 100), 2)})
 
     vendor_perf.sort(key=lambda x: x["yield"], reverse=True)
 
     # Recent lots as activity
-    recent_lots = scope_lot(db.query(Lot).order_by(Lot.upload_time.desc())).limit(5).all()
+    recent_lots = scope_lot(db.query(Lot).order_by(Lot.upload_time.desc())).limit(6).all()
+    stats = dict(
+        (lid, (n, y)) for lid, n, y in db.query(Wafer.lot_id, func.count(Wafer.id), func.avg(Wafer.bin1_yield))
+        .filter(Wafer.lot_id.in_([l.id for l in recent_lots] or [0])).group_by(Wafer.lot_id)
+    )
     recent_activity = []
     for lot in recent_lots:
-        wafer_count = db.query(func.count(Wafer.id)).filter(Wafer.lot_id == lot.id).scalar() or 0
-        vendor_name = ""
-        if lot.product and lot.product.vendor:
-            vendor_name = lot.product.vendor.code
+        wafer_count, lot_yield = stats.get(lot.id, (0, None))
+        product = lot.product
+        vendor = product.vendor if product is not None else None
         recent_activity.append({
             "time": lot.upload_time.strftime("%Y-%m-%d %H:%M") if lot.upload_time else "",
+            # Kept for older clients; the fields below are what the page shows.
             "action": f"Lot {lot.lot_id} — {wafer_count} wafers ({lot.status})",
-            "user": vendor_name or "System",
+            "user": vendor.code if vendor else "System",
+            "lotId": lot.id,
+            "lot": lot.lot_id,
+            "version": lot.version,
+            "replaced": lot.replaced_by is not None,
+            "product": product.product_code if product is not None else None,
+            "vendorCode": vendor.code if vendor else None,
+            "vendorName": vendor.name if vendor else None,
+            "wafers": wafer_count,
+            "yield": round(float(lot_yield) * 100, 2) if lot_yield is not None else None,
+            "reviewed": lot.status == "reviewed",
+            # A person's decision outranks the system's.
+            "judgement": lot.confirmed_judgement or lot.judgement,
+            "confirmed": bool(lot.confirmed_judgement),
         })
 
     # Cpk data: compute from latest reviewed lot
@@ -196,6 +216,13 @@ def get_dashboard_summary(db: Session, lang: str = "zh-TW", period: str = "14d",
         .filter(Lot.upload_time < window_end)
         .all()
     )
+    # Every lot's average in one query, and its vendor code from one more.
+    lot_avg = dict(db.query(Wafer.lot_id, func.avg(Wafer.bin1_yield))
+                   .filter(Wafer.lot_id.in_([l.id for l in lots_in_window] or [0]))
+                   .group_by(Wafer.lot_id).all())
+    from app.models.product import Product as _P
+    vendor_of = dict(db.query(_P.id, Vendor.code).join(Vendor, Vendor.id == _P.vendor_id)
+                     .filter(_P.id.in_({l.product_id for l in lots_in_window if l.product_id} or {0})).all())
 
     from collections import defaultdict
     # bucket_index -> vendor_code -> list[float yield%]
@@ -211,8 +238,8 @@ def get_dashboard_summary(db: Session, lang: str = "zh-TW", period: str = "14d",
                 break
         if idx is None:
             continue
-        vendor_code = lot.product.vendor.code if lot.product and lot.product.vendor else "?"
-        avg_y = db.query(func.avg(Wafer.bin1_yield)).filter(Wafer.lot_id == lot.id).scalar()
+        vendor_code = vendor_of.get(lot.product_id, "?")
+        avg_y = lot_avg.get(lot.id)
         if avg_y is not None:
             buckets[idx][vendor_code].append(float(avg_y * 100))
             vendor_codes_set.add(vendor_code)
