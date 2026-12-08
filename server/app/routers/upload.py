@@ -419,7 +419,7 @@ def _upload_domain(user: User, site: str, err: dict) -> str | None:
 # model, so the three tables that are not — an AI summary, an anomaly, an SPC
 # point written for that wafer — left the foreign key in place and the whole
 # re-upload failed with 1451 after the user had already waited.
-_WAFER_CHILDREN = ("review_results", "spc_data_points",
+_WAFER_CHILDREN = ("review_results", "review_group_results", "spc_data_points",
                    "ai_anomalies", "ai_review_summaries")
 
 
@@ -435,6 +435,70 @@ def _purge_wafer(db: Session, wafer_id: int) -> None:
     for table in _WAFER_CHILDREN:
         db.execute(text("DELETE FROM %s WHERE wafer_id = :w" % table), {"w": wafer_id})
     db.execute(text("DELETE FROM wafers WHERE id = :w"), {"w": wafer_id})
+
+
+def _wafer_part_for(db: Session, domain: str | None, product_code: str | None,
+                    file_name: str | None) -> tuple[str | None, str | None]:
+    """(WAF number, 型號 it points to) for the upload preview.
+
+    With a 型號: its chip number - the product's own, else the ERP 用料表's
+    line for that chip model. Without one: a WAF number in the file name, and
+    the 型號 it belongs to (a product carrying it, else the ERP chip model).
+    """
+    from app.models.erp_bom import ErpBomItem
+    from app.services.erp_bom import chip_model
+    from app.services.wafer_part import canonical, find_all
+
+    if product_code:
+        p = (db.query(Product)
+             .filter(Product.product_code == product_code, Product.domain == domain).first())
+        if p is not None and p.wafer_part_no:
+            return p.wafer_part_no, None
+        row = (db.query(ErpBomItem.wafer_part_no)
+               .filter(ErpBomItem.domain == domain,
+                       ErpBomItem.wafer_type.in_([product_code, product_code + "-K"])).first())
+        return (row[0] if row else None), None
+    found = find_all(file_name or "")
+    if not found:
+        return None, None
+    waf = canonical(found[0])
+    p = (db.query(Product)
+         .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
+    if p is not None:
+        return waf, p.product_code
+    row = (db.query(ErpBomItem.wafer_type)
+           .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
+    return waf, chip_model(row[0]) if row else None
+
+
+def _current_lot(db: Session, lot_code: str, product_id: int, domain: str | None):
+    """The lot a file with this number joins: the latest version of it."""
+    return (db.query(Lot)
+            .filter(Lot.lot_id == lot_code, Lot.product_id == product_id,
+                    Lot.domain == domain, Lot.replaced_by.is_(None))
+            .order_by(Lot.id).first())
+
+
+def _existing_lot(db: Session, product_code: str | None, lot_code: str | None,
+                  domain: str | None, wafer_ids) -> dict | None:
+    """What the site already holds under this 型號 and lot number, for the
+    preview's overwrite-or-keep question. None when the lot is new."""
+    if not product_code or not lot_code:
+        return None
+    product = (db.query(Product)
+               .filter(Product.product_code == product_code, Product.domain == domain).first())
+    if product is None:
+        return None
+    lot = _current_lot(db, lot_code, product.id, domain)
+    if lot is None:
+        return None
+    have = sorted(w for (w,) in db.query(Wafer.wafer_id).filter(Wafer.lot_id == lot.id))
+    incoming = {str(w) for w in (wafer_ids or [])}
+    return {"lotId": lot.id, "version": lot.version or 1, "wafers": len(have),
+            "overlap": sorted(set(have) & incoming) if incoming else have,
+            "overlapKnown": bool(incoming),
+            "confirmed": lot.confirmed_judgement,
+            "uploadedAt": lot.upload_time.isoformat() if lot.upload_time else None}
 
 
 def _choose_product(file_value, chosen: str | None, err: dict) -> str | None:
@@ -463,8 +527,13 @@ def _require_product(parser, chosen: str | None, err: dict) -> None:
 
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
                     user=None, file_name: str | None = None,
-                    product_code: str | None = None) -> dict:
+                    product_code: str | None = None, on_duplicate: str = "overwrite") -> dict:
     """Persist parsed CP data to DB, return import summary.
+
+    `on_duplicate` = "keep": when the lot already holds wafers this file
+    carries, the upload becomes the lot's next version (a new lot row with the
+    same number) and the old one is left as it was, pointing at its
+    replacement. Otherwise those wafers are replaced, as before.
 
     `domain` tags the lot with the uploader's AD site (廠區) so later reads can
     scope data per site. None = unassigned (legacy/admin), admin-only visibility.
@@ -530,18 +599,13 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     #
     # A lot with no readable number cannot be identified, so it always gets its
     # own row rather than collecting unrelated uploads together.
-    lot = None
-    if lot_code:
-        lot = (
-            db.query(Lot)
-            .filter(
-                Lot.lot_id == lot_code,
-                Lot.product_id == product.id,
-                Lot.domain == domain,
-            )
-            .order_by(Lot.id)
-            .first()
-        )
+    lot = _current_lot(db, lot_code, product.id, domain) if lot_code else None
+
+    superseded = None
+    if lot is not None and on_duplicate == "keep":
+        have = {w for (w,) in db.query(Wafer.wafer_id).filter(Wafer.lot_id == lot.id)}
+        if have & {pw.wafer_id for pw in result.wafers}:
+            superseded, lot = lot, None
 
     merged_into_existing = lot is not None
     if lot is None:
@@ -554,9 +618,12 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
             status="pending",
             domain=domain,
             test_date=getattr(result, "test_date", None),
+            version=((superseded.version or 1) + 1) if superseded is not None else None,
         )
         db.add(lot)
         db.flush()
+        if superseded is not None:
+            superseded.replaced_by = lot.id
 
     # A lot assembled from several files spans whatever period they were tested
     # over; the earliest stamp is when that lot's testing began.
@@ -692,6 +759,8 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         # number is what the user needs to see.
         "waferCount": lot_wafers,
         "mergedIntoExisting": merged_into_existing,
+        # Filed as a new version beside the old lot ("keep").
+        "version": lot.version,
         "totalRows": result.total_rows,
         # Echoed back so a batch row can say which supplier the file was read
         # as. With auto-detect on, that is the one thing the uploader cannot
@@ -749,6 +818,11 @@ async def upload_cp_data(
     owner = _product_vendor(db, _clean_id(preview.get("productId")), getattr(user, "domain", None))
     if owner is not None:
         det_vendor = owner.code
+    chosen_product = _choose_product(preview.get("productId"), product, err)
+    waf, suggested = _wafer_part_for(db, getattr(user, "domain", None), chosen_product,
+                                     file.filename)
+    existing = _existing_lot(db, chosen_product, _clean_id(preview.get("lotId")),
+                             getattr(user, "domain", None), preview.get("waferIds"))
 
     return UploadPreview(
         fileName=file.filename,
@@ -770,6 +844,9 @@ async def upload_cp_data(
         paramNames=preview.get("paramNames", []),
         detectedVendor=det_vendor,
         detectedRows=det_rows,
+        existingLot=existing,
+        waferPartNo=waf,
+        suggestedProduct=suggested if not chosen_product else None,
     )
 
 
@@ -812,7 +889,8 @@ def confirm_upload(
     result = parser.parse(file_path)
     return _persist_result(result, db, err, domain=domain, user=user,
                            file_name=os.path.basename(file_path),
-                           product_code=req.product_code)
+                           product_code=req.product_code,
+                           on_duplicate=req.on_duplicate)
 
 
 @router.post("/batch")
@@ -822,6 +900,7 @@ async def batch_upload(
     lang: str = Form("zh-TW"),
     site: str = Form(""),
     product: str = Form(""),
+    on_duplicate: str = Form("overwrite"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -845,7 +924,8 @@ async def batch_upload(
             # One product for the whole batch: 無錫 uploads a shipping list's
             # wafers together, and the list names the product once.
             summary = _persist_result(parsed, db, err, domain=domain, user=user,
-                                      file_name=file.filename, product_code=product or None)
+                                      file_name=file.filename, product_code=product or None,
+                                      on_duplicate=on_duplicate)
             entry.update(summary)
         except HTTPException as exc:
             entry["error"] = exc.detail

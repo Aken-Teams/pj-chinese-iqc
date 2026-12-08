@@ -9,7 +9,7 @@ import InfoHint from '@/components/ui/InfoHint'
 import Tip from '@/components/ui/Tip'
 import { getLotResults, getReviewMatrix, executeReview, executeBatchReview, type LotReviewSummary, type ReviewMatrix, type ParamLimits, type MatrixCell } from '@/services/review'
 import { ApiError } from '@/services/api'
-import { getHistory, type HistoryRow, type LotFilter } from '@/services/history'
+import { getHistory, lotCode, type HistoryRow, type LotFilter } from '@/services/history'
 
 const EMPTY_FILTER: LotFilter = { vendor: '', product: '', lot: '', judgement: '' }
 import { downloadCsv } from '@/utils/exportCsv'
@@ -17,6 +17,7 @@ import { printToPdf } from '@/utils/exportPdf'
 import LotSearchSelect from '@/components/ui/LotSearchSelect'
 import LotFilterBar, { FilterField } from '@/components/ui/LotFilterBar'
 import JudgementBar from '@/components/review/JudgementBar'
+import GroupResults from '@/components/review/GroupResults'
 import JudgementHistory from '@/components/review/JudgementHistory'
 import OverflowMenu from '@/components/ui/OverflowMenu'
 import { useAuthStore } from '@/store/authStore'
@@ -545,7 +546,7 @@ export default function ReviewPage() {
                   <span className={`flex h-4 w-4 items-center justify-center border ${batchSelected.has(lot.id) ? 'bg-accent border-accent text-white' : 'border-border-light'}`}>
                     {batchSelected.has(lot.id) && <Check size={12} />}
                   </span>
-                  <span className="flex-1 truncate">{lot.vendor} / {lot.product} / {lot.lotId}</span>
+                  <span className="flex-1 truncate">{lot.vendor} / {lot.product} / {lotCode(lot)}</span>
                   {/* Which ruleset this lot currently stands judged against.
                       A bulk re-review should say what it is about to measure
                       against before it runs, not afterwards. */}
@@ -744,6 +745,9 @@ export default function ReviewPage() {
                              hint={t('q3NotConfigured')}
                              tip={complianceTip(t, L.special, summary)} />
           </div>
+
+          {/* 強茂: one chip, several finished products, each judged on its own. */}
+          {selectedLotId !== null && <GroupResults lotId={selectedLotId} refreshKey={summary} />}
 
           {/* Overview Table — per-wafer BIN1 + status only. Per-item Q yields
               live in the matrix below (no misleading combined yield here). */}

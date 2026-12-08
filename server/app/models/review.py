@@ -52,9 +52,29 @@ class ReviewResult(Base):
     q1_yield = Column(Numeric(6, 4))
     q2_yield = Column(Numeric(6, 4))
     q3_yield = Column(Numeric(6, 4))
+    # 5% / 95% percentiles (強茂's 5%_Tile / 95%_Tile). Null until re-reviewed.
+    p05 = Column(DOUBLE)
+    p95 = Column(DOUBLE)
     reviewed_at = Column(DateTime, server_default=func.now())
 
     wafer = relationship("Wafer", back_populates="review_results")
+
+
+class ReviewGroupResult(Base):
+    """內規 / QC yield of one 成品群組 on one wafer (migration 036).
+
+    param_name null is the group's combined yield: dies passing every one of
+    the group's parameters. Rows go when the wafer or the group does.
+    """
+    __tablename__ = "review_group_results"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    wafer_id = Column(Integer, ForeignKey("wafers.id", ondelete="CASCADE"), nullable=False, index=True)
+    group_id = Column(Integer, ForeignKey("product_groups.id", ondelete="CASCADE"),
+                      nullable=False, index=True)
+    param_name = Column(String(50))
+    q2_yield = Column(Numeric(6, 4))
+    q3_yield = Column(Numeric(6, 4))
 
 
 class ReviewThreshold(Base):

@@ -26,6 +26,10 @@ class HistoryRow(BaseModel):
     # AD site (廠區) the lot belongs to; null for legacy/unassigned lots. Surfaced
     # so admins (who see all sites) can tell which site a lot came from.
     domain: str | None = None
+    # Re-uploaded with "keep the old version": this lot's version, and whether
+    # a newer one has replaced it.
+    version: int | None = None
+    replaced: bool = False
 
 
 class HistoryResponse(BaseModel):

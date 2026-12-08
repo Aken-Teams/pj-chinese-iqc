@@ -770,6 +770,11 @@
     "cpConflict": "各批不同",
     "cpLots": "{{n}} 批，最新 {{lot}}",
     "cpAdopt": "採用 {{n}} 項",
-    "vbaUpToDate": "已匯入，沒有變更"
+    "vbaUpToDate": "已匯入，沒有變更",
+    "vbaSettings": "產品設定：",
+    "vbaSetting_total_die": "CP 總 Die 數",
+    "vbaSetting_edge_bins": "Edge Die Bin",
+    "vbaSetting_accept_yield": "允收良率",
+    "vbaWas": "原"
   }
 }

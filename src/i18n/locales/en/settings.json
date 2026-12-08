@@ -770,6 +770,11 @@
     "cpConflict": "lots differ",
     "cpLots": "{{n}} lots, newest {{lot}}",
     "cpAdopt": "Adopt {{n}}",
-    "vbaUpToDate": "Already imported, no changes"
+    "vbaUpToDate": "Already imported, no changes",
+    "vbaSettings": "Product settings:",
+    "vbaSetting_total_die": "CP total dies",
+    "vbaSetting_edge_bins": "Edge die bins",
+    "vbaSetting_accept_yield": "Accept yield",
+    "vbaWas": "was"
   }
 }

@@ -89,7 +89,8 @@
     "bin2PlusLabel": "Bin2+",
     "prevWaferShort": "上一片",
     "nextWaferShort": "下一片",
-    "noData": "无数据"
+    "noData": "无数据",
+    "yieldBase": "良率分母 {{base}}（扣 Edge die {{edge}}）"
   },
   "lotLabel": "批次",
   "specSource": {
@@ -110,6 +111,7 @@
     "confirmAction": "确认判定",
     "withdraw": "撤销确认",
     "note": "备注（选填）",
+    "noteRequired": "请输入原因（判定异常或与系统不同）",
     "cancel": "取消",
     "save": "保存",
     "threshold": "门槛：良率 ≥ {{pass}}% 判 PASS、≥ {{warn}}% 判 WARN、低于则 HOLD",
@@ -159,5 +161,13 @@
   "rulesChangedHint": "这批是用 v{{version}} 的规则审核的，之后「{{product}}」的规则已经变更过，画面上仍是旧规则的结果。按「重新审核」才会套用目前的规则。",
   "rulesChangedAction": "重新审核",
   "rulesChangedBadge": "规则已更新",
-  "rulesChangedBadgeTip": "审核之后这个型号的规则有变更，重新审核才会套用"
+  "rulesChangedBadgeTip": "审核之后这个型号的规则有变更，重新审核才会套用",
+  "groups": {
+    "title": "逐成品良率",
+    "hint": "每个成品依自己的规格计算{{inner}}／{{qc}}良率（所有测项都在规格内的 Die）。{{qc}}良率 ≥ 允收良率 {{accept}}% 为 PASS；70~95% 黄底、70% 以下橘底。",
+    "product": "成品",
+    "verdict": "判定",
+    "param": "测项",
+    "wafer": "片号"
+  }
 }

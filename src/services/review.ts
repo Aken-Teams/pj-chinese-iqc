@@ -123,6 +123,9 @@ export interface ElectricalParam {
   q1Yield: number | null
   q2Yield: number | null
   q3Yield: number | null
+  /** 5% / 95% percentiles; null until the lot is reviewed again. */
+  p05?: string | null
+  p95?: string | null
 }
 
 export interface WaferDetail {
@@ -132,6 +135,9 @@ export interface WaferDetail {
   bin1Pass: number
   bin1Yield: number
   failCount: number
+  /** Dies in the product's edge bins, and the count yields are taken over. */
+  edgeDie?: number | null
+  yieldBase?: number | null
   electricalParams: ElectricalParam[]
 }
 
@@ -255,4 +261,21 @@ export async function getWaferDetail(lotId: number, waferId: string): Promise<Wa
 
 export async function getReviewMatrix(lotId: number): Promise<ReviewMatrix> {
   return apiFetch(`/review/matrix/${lotId}`)
+}
+
+export interface GroupYield { param: string; q2Yield: number | null; q3Yield: number | null }
+export interface GroupResult {
+  groupId: number
+  name: string
+  q2Yield: number | null
+  q3Yield: number | null
+  verdict: 'PASS' | 'FAIL' | null
+  params: GroupYield[]
+  wafers: { waferId: string; q2Yield: number | null; q3Yield: number | null }[]
+}
+export interface GroupResults { groups: GroupResult[]; acceptYield: number | null }
+
+/** 內規 / QC yield per 成品群組 (empty for products without groups). */
+export async function getGroupResults(lotId: number): Promise<GroupResults> {
+  return apiFetch(`/review/groups/${lotId}`)
 }

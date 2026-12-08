@@ -57,6 +57,11 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
   const pct = (v: number | null | undefined) =>
     v === null || v === undefined ? '—' : (v * 100).toFixed(2)
 
+  // 強茂: an abnormal call needs its reason. Holding a lot, or overruling the
+  // system either way, is exactly what a later reader will ask about.
+  const needReason = pending !== null && (pending !== 'PASS' || (system ?? 'PASS') !== 'PASS')
+  const missingReason = needReason && !note.trim()
+
   const submit = async (verdict: string | null) => {
     setBusy(true); setError('')
     try {
@@ -252,13 +257,16 @@ export default function JudgementBar({ lotId, summary, onChange }: JudgementBarP
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={t('judge.note')}
-            className="min-w-[200px] flex-1 border border-border-light bg-bg-card px-3 py-1 text-[13px] outline-none focus:border-accent/60"
+            placeholder={needReason ? t('judge.noteRequired') : t('judge.note')}
+            aria-required={needReason}
+            className={`min-w-[200px] flex-1 border bg-bg-card px-3 py-1 text-[13px] outline-none focus:border-accent/60 ${
+              missingReason ? 'border-error/60' : 'border-border-light'}`}
           />
           <button
             type="button"
             onClick={() => submit(pending)}
-            disabled={busy}
+            disabled={busy || missingReason}
+            title={missingReason ? t('judge.noteRequired') : undefined}
             className="bg-accent px-3.5 py-1 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"
           >
             {busy ? <Loader2 size={12} className="animate-spin" /> : t('judge.save')}

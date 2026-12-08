@@ -179,6 +179,9 @@ class ElectricalParam(BaseModel):
     q1Yield: float | None = None
     q2Yield: float | None = None
     q3Yield: float | None = None
+    # 5% / 95% percentiles; null on a review run before migration 036.
+    p05: str | None = None
+    p95: str | None = None
 
 
 class WaferDetail(BaseModel):
@@ -188,6 +191,10 @@ class WaferDetail(BaseModel):
     bin1Pass: int
     bin1Yield: float
     failCount: int
+    # Dies in the product's edge bins, and the die count yields are taken over
+    # (CP 總Die數 - edge). Null when the product sets neither.
+    edgeDie: int | None = None
+    yieldBase: int | None = None
     electricalParams: list[ElectricalParam]
 
 
@@ -203,6 +210,8 @@ class MatrixCell(BaseModel):
     minVal: float | None = None
     maxVal: float | None = None
     stdev: float | None = None
+    p05: float | None = None
+    p95: float | None = None
 
 
 class MatrixWaferRow(BaseModel):

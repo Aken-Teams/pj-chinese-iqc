@@ -79,5 +79,18 @@
     "labelRequired": "型号（必填）",
     "readFromFile": "从文件读取：{{code}}",
     "pickRequired": "请选择型号"
+  },
+  "duplicate": {
+    "title": "批号 {{lot}} 已上传过（{{date}}，共 {{total}} 片），这个档有 {{n}} 片重复",
+    "confirmed": "这批已有人确认判定；覆盖后要重新执行审核。",
+    "overwrite": "覆盖",
+    "overwriteHint": "用新档取代重复的片，旧资料删除",
+    "keep": "保留旧版",
+    "keepHint": "旧资料不动，新档存成 v{{v}}"
+  },
+  "waferPart": {
+    "label": "晶片料号",
+    "placeholder": "输入 WAF 或型号搜索",
+    "none": "ERP 用料表找不到"
   }
 }

@@ -17,7 +17,25 @@ export interface UploadPreview {
   /** Vendor auto-detected from file content (independent of selection). */
   detectedVendor?: string | null
   detectedRows?: number
+  /** The site already holds this lot: which of its wafers this file would replace. */
+  existingLot?: {
+    lotId: number
+    version: number
+    wafers: number
+    overlap: string[]
+    overlapKnown: boolean
+    confirmed: string | null
+    uploadedAt: string | null
+  } | null
+  /** The lot's chip number (WAF…), when known. */
+  waferPartNo?: string | null
+  /** The 型號 a WAF number in the file name points to. */
+  suggestedProduct?: string | null
 }
+
+/** Re-uploading wafers a lot already holds: replace them, or keep the old lot
+ *  and file this upload as its next version. */
+export type OnDuplicate = 'overwrite' | 'keep'
 
 export interface UploadConfirmResult {
   success: boolean
@@ -25,6 +43,8 @@ export interface UploadConfirmResult {
   lotCode: string
   waferCount: number
   totalRows: number
+  /** Set when the upload was filed as a new version of the lot. */
+  version?: number | null
 }
 
 /** `product` is the 型號 chosen at upload, for files that name none (广闳).
@@ -58,11 +78,12 @@ export async function uploadCpData(
  *  written without one is invisible to every site user. Ignored otherwise. */
 export async function confirmUpload(
   filePath: string, vendorCode: string, site = '', product = '',
+  onDuplicate: OnDuplicate = 'overwrite',
 ): Promise<UploadConfirmResult> {
   return apiFetch<UploadConfirmResult>('/upload/confirm', {
     method: 'POST',
     body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode, site,
-                           product_code: product || null }),
+                           product_code: product || null, on_duplicate: onDuplicate }),
   })
 }
 

@@ -1,5 +1,6 @@
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, UniqueConstraint, func
 from sqlalchemy.orm import relationship
+from sqlalchemy.dialects.mysql import DOUBLE
 
 from app.database import Base
 
@@ -35,6 +36,12 @@ class Product(Base):
     # "k" number (WAF9…) or a "pcs" number (WAF0…), and both mean this product.
     # See app/services/wafer_part.py and migration 035.
     wafer_part_no = Column(String(30), index=True)
+    # 強茂's VBA settings (migration 036). CP Yield = good dies /
+    # (total_die - dies in an edge bin). All null: yields as before, over the
+    # dies the file holds.
+    total_die = Column(Integer)
+    edge_bins = Column(String(60))           # "2,3" - bin numbers of edge dies
+    accept_yield = Column(DOUBLE)            # 晶片允收良率, e.g. 0.95
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)

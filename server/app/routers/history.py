@@ -227,6 +227,8 @@ def list_lots(
                           if lot.status == "reviewed" else None),
             confirmed=lot.confirmed_judgement,
             domain=lot.domain,
+            version=lot.version,
+            replaced=lot.replaced_by is not None,
         ))
 
     return HistoryResponse(

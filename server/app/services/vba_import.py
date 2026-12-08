@@ -138,6 +138,10 @@ def _site_formats(db: Session, domain: str) -> list[VendorFormat]:
     return formats_for_site(db.query(VendorFormat), domain).all()
 
 
+def _same_name(a: str | None, b: str | None) -> bool:
+    return bool(a) and bool(b) and re.sub(r"\s+", "", a).lower() == re.sub(r"\s+", "", b).lower()
+
+
 def _match_with(fmt: VendorFormat, spec: VbaSpec) -> tuple[int, list[ItemMatch]]:
     colmap = template_columns(fmt)
     matches, agree = [], 0
@@ -182,15 +186,23 @@ def resolve(db: Session, domain: str, spec: VbaSpec) -> Resolution:
     if vendor is None and erp is not None:
         vendor = vendor_by_name(db, domain, erp.wafer_vendor)
     res.vendor = vendor
-    fmts = _site_formats(db, domain)
-    if vendor is not None:
-        fmts = [f for f in fmts if f.vendor_id == vendor.id]
-    best = (0, None, [])
-    for f in fmts:
+    # Which template reads the files this VBA reads. The VBA's item names are
+    # the CP file's own column titles, so a template whose 測項 carry exactly
+    # those names is the one - even another vendor's: 莫迅's "-Data.xls" files
+    # are read by 新順微's template (same tester), and mapping through 莫迅's
+    # own csv template gave names ("Igs_20") the uploaded lots never carry
+    # ("3 Igss_20"), so no rule was ever applied. Same score: the vendor's own.
+    best = ((0, 0, False), None, [])
+    for f in _site_formats(db, domain):
+        own = vendor is None or f.vendor_id == vendor.id
         agree, matches = _match_with(f, spec)
-        if agree > best[0]:
-            best = (agree, f, matches)
-    agree, fmt, matches = best
+        exact = sum(1 for m in matches if _same_name(m.item, m.param))
+        if not own and not exact:
+            continue
+        score = (exact, agree, own)
+        if score > best[0] and (exact or agree):
+            best = (score, f, matches)
+    _score, fmt, matches = best
     if fmt is None:
         res.matches = [ItemMatch(i.name, i.column, None, i.scale, False) for i in spec.items]
         res.problems.append(
@@ -264,6 +276,9 @@ def apply_rules(db: Session, domain: str, res: Resolution, plans: list[RulePlan]
         res.product = product
     elif not product.wafer_part_no:
         product.wafer_part_no = res.spec.wafer_part_no
+    for key, (_before, after) in settings_changes(product, res.spec).items():
+        setattr(product, key, after)
+    _record_aliases(db, product.id, res.matches)
     groups = {g.name: g for g in product.groups}
     created = updated = 0
     for pl in plans:
@@ -298,3 +313,38 @@ def apply_rules(db: Session, domain: str, res: Resolution, plans: list[RulePlan]
         rule.scale = pl.scale
     db.flush()
     return {"product_code": product.product_code, "created": created, "updated": updated}
+
+
+def settings_changes(product, spec) -> dict:
+    """{field: (now, from VBA)} for the die settings the workbook would change:
+    CP 總Die數, edge bins, 晶片允收良率. A blank in the workbook changes nothing."""
+    want = {
+        "total_die": spec.total_die,
+        "edge_bins": ",".join(str(b) for b in spec.edge_bins) or None,
+        "accept_yield": spec.acceptance_yield if spec.acceptance_yield and 0 < spec.acceptance_yield <= 1 else None,
+    }
+    out = {}
+    for key, value in want.items():
+        if value is None:
+            continue
+        now = getattr(product, key, None) if product is not None else None
+        if now is None or (str(now) != str(value) and not (
+                isinstance(value, float) and now is not None and abs(float(now) - value) < 1e-9)):
+            out[key] = (now, value)
+    return out
+
+
+def _record_aliases(db: Session, product_id: int, matches) -> None:
+    """The VBA's own item name is the column title in the vendor's other file
+    layout (莫迅: csv "Igs_20", -Data.xls "3 Igss_20"). Recorded as another
+    spelling of the rule's test, so lots read from either layout are judged."""
+    from app.models.param_alias import ParamAlias
+    for m in matches:
+        if not m.param or not m.item or _same_name(m.item, m.param):
+            continue
+        row = (db.query(ParamAlias)
+               .filter(ParamAlias.product_id == product_id, ParamAlias.sheet_name == m.item).first())
+        if row is None:
+            db.add(ParamAlias(product_id=product_id, sheet_name=m.item[:100], param_name=m.param[:50]))
+        else:
+            row.param_name = m.param[:50]

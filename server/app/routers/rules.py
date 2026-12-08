@@ -119,8 +119,15 @@ def list_rules(
     # rule unchecked while the engine is applying it — which is what happened,
     # and what sent the customer off to correct a name that was already working.
     resolved: dict[int, set] = {}
+    # Spellings the product records (VBA import: 莫迅's csv "Igs_20" is its
+    # -Data.xls "3 Igss_20"); the engine applies a rule through them too.
+    spelled: dict[int, set] = {}
+    if pids:
+        for a in db.query(ParamAlias).filter(ParamAlias.product_id.in_(pids)):
+            if a.sheet_name in reported.get(a.product_id, ()):
+                spelled.setdefault(a.product_id, set()).add(a.param_name)
     for pid, names in named.items():
-        resolved[pid] = set(unresolved_rules(names, reported.get(pid, ())))
+        resolved[pid] = set(unresolved_rules(names, reported.get(pid, ()))) - spelled.get(pid, set())
 
     def diagnose(rule):
         """(duplicate_of, suggested_name) for a rule that answers for nothing."""
@@ -1467,13 +1474,15 @@ def list_all_product_params(db: Session = Depends(get_db),
         {"pids": ids},
     ).fetchall()
 
-    out: dict[str, list[str]] = {}
+    # A test the product records under another spelling (VBA import) is
+    # listed by the rule's name, so the badge does not count it as unset.
+    spelling = {(a.product_id, a.sheet_name): a.param_name
+                for a in db.query(ParamAlias).filter(ParamAlias.product_id.in_(ids))}
+    out: dict[str, set] = {}
     for pid, name in rows:
         if name:
-            out.setdefault(str(pid), []).append(name)
-    for names in out.values():
-        names.sort()
-    return out
+            out.setdefault(str(pid), set()).add(spelling.get((pid, name), name))
+    return {pid: sorted(names) for pid, names in out.items()}
 
 
 @router.get("/products/{product_id}/params", response_model=list[str])

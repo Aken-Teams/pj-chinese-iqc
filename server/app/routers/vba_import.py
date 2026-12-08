@@ -20,7 +20,7 @@ from app.models.product import Product
 from app.models.review import ReviewRule
 from app.models.user import User
 from app.services import audit
-from app.services.vba_import import apply_rules, plan_rules, resolve
+from app.services.vba_import import apply_rules, plan_rules, resolve, settings_changes
 from app.services.vba_rules import read_totallist
 
 router = APIRouter(prefix="/api/vba-import", tags=["vba-import"])
@@ -59,6 +59,8 @@ def _describe(db: Session, domain: str, path: str, file_name: str, token: str,
         res.product, res.product_code = existing, product_code
         res.problems = [p for p in res.problems if "型號" not in p]
     plans = plan_rules(db, res)
+    settings = settings_changes(res.product, spec)
+    changed = any(pl.status != "same" for pl in plans) or bool(settings)
     out = {
         "token": token,
         "file_name": file_name,
@@ -75,11 +77,13 @@ def _describe(db: Session, domain: str, path: str, file_name: str, token: str,
         "rules": [{"group": pl.group, "param": pl.param, "q2": list(pl.q2), "q3": list(pl.q3),
                    "scale": pl.scale, "status": pl.status, "before": pl.before} for pl in plans],
         "problems": res.problems,
+        # CP 總Die數 / edge bins / 允收良率 the import would set on the product.
+        "settings": {k: {"before": a, "after": b} for k, (a, b) in settings.items()},
         # A vendor guessed from templates alone needs a person's look first.
-        "ready": any(pl.status != "same" for pl in plans) and bool(res.product_code)
+        "ready": changed and bool(plans) and bool(res.product_code)
                  and not res.problems and not res.vendor_guessed,
         # Everything already imported, unchanged: nothing to do.
-        "up_to_date": bool(plans) and all(pl.status == "same" for pl in plans),
+        "up_to_date": bool(plans) and not changed,
     }
     return out, res, plans
 

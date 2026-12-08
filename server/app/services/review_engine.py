@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.models.wafer import Wafer
 from app.models.die_data import DieData, ElectricalValue
-from app.models.review import ReviewResult, ReviewRule
+from app.models.review import ReviewGroupResult, ReviewResult, ReviewRule
 from app.services.param_resolve import resolve as resolve_params
 from app.models.spec import CpSpec
 
@@ -25,6 +25,30 @@ class WaferReviewResult:
     q1_yield: Optional[float]
     q2_yield: Optional[float]
     q3_yield: Optional[float]
+    p05: Optional[float] = None
+    p95: Optional[float] = None
+
+
+def parse_bins(text_value: Optional[str]) -> set[int]:
+    """"2, 3" -> {2, 3}. Bin 1 is the good bin, never an edge one."""
+    out = set()
+    for part in str(text_value or "").replace("，", ",").replace("、", ",").split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit() and int(part) != 1:
+            out.add(int(part))
+    return out
+
+
+def yield_base(gross_die: int, total_die: Optional[int], edge_die: int) -> int:
+    """The die count yields are taken over.
+
+    強茂's VBA: CP Yield = good dies / (CP 總Die數 - Edge Die). The set total
+    wins over the dies the file happens to hold; edge dies (an edge bin the
+    product names) are not counted against the wafer. Neither set: the file's
+    dies, as before.
+    """
+    base = total_die if total_die and total_die > 0 else gross_die
+    return max(base - (edge_die or 0), 0)
 
 
 def calculate_wafer_param_review(
@@ -64,7 +88,7 @@ def calculate_wafer_param_review(
     if not values:
         return {
             "average": 0.0, "stdev": 0.0, "max_val": 0.0, "min_val": 0.0,
-            "bin1_yield": 0.0,
+            "bin1_yield": 0.0, "p05": None, "p95": None,
             "q1_yield": q_yield_empty(q1_lower, q1_upper),
             "q2_yield": q_yield_empty(q2_lower, q2_upper),
             "q3_yield": q_yield_empty(q3_lower, q3_upper),
@@ -79,6 +103,9 @@ def calculate_wafer_param_review(
     min_val = float(np.min(arr))
 
     bin1_yield = bin1_count / total_die_count if total_die_count > 0 else 0.0
+    # Excel's PERCENTILE (linear interpolation) - numpy's default - so the
+    # figures match 強茂's VBA 5%_Tile / 95%_Tile to the digit.
+    p05, p95 = (float(v) for v in np.percentile(arr, [5, 95]))
 
     def q_yield(lower: Optional[float], upper: Optional[float]) -> Optional[float]:
         if lower is None and upper is None:
@@ -100,6 +127,8 @@ def calculate_wafer_param_review(
         "max_val": max_val,
         "min_val": min_val,
         "bin1_yield": bin1_yield,
+        "p05": p05,
+        "p95": p95,
         "q1_yield": q_yield(q1_lower, q1_upper),
         "q2_yield": q_yield(q2_lower, q2_upper),
         "q3_yield": q_yield(q3_lower, q3_upper),
@@ -184,6 +213,10 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
                      .all())
         for r in rule_rows:
             rules[r.param_name] = r
+    group_rules = _group_rules(db, lot.product_id) if lot.product_id else {}
+    product = lot.product
+    edge_bins = parse_bins(product.edge_bins) if product is not None else set()
+    total_die = product.total_die if product is not None else None
 
     # Fallback: load cp_specs limits for Q1 when no ReviewRule exists
     cp_spec_map: dict[str, CpSpec] = {}
@@ -200,7 +233,11 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
     # specification it is judged against. Shared with the rules list, which was
     # marking these same rules as never checked while this code was happily
     # applying them.
-    if rules:
+    # Other spellings of a rule's test the product has on record (VBA import:
+    # 莫迅's csv says "Igs_20", its -Data.xls "3 Igss_20" - one column, one
+    # test). {spelling: rule name}.
+    aliases = _aliases(db, lot.product_id) if lot.product_id else {}
+    if rules or group_rules:
         measured = {r[0] for r in db.execute(text("""
             SELECT DISTINCT ev.param_name
             FROM electrical_values ev
@@ -210,16 +247,33 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
         """), {"lot": lot_id})}
         for pname, rule_name in resolve_params(rules.keys(), measured).items():
             rules.setdefault(pname, rules[rule_name])
+        _apply_aliases(rules, measured, aliases)
+        for grules in group_rules.values():
+            _apply_aliases(grules, measured, aliases)
 
     # Delete old results for this lot's wafers
     wafer_ids = [w.id for w in wafers]
     db.query(ReviewResult).filter(ReviewResult.wafer_id.in_(wafer_ids)).delete(synchronize_session=False)
+    db.query(ReviewGroupResult).filter(ReviewGroupResult.wafer_id.in_(wafer_ids)).delete(
+        synchronize_session=False)
+    group_rows = []
 
     results = []
     result_objects = []
 
     for wafer in wafers:
-        total_die_count = wafer.gross_die or 0
+        if edge_bins:
+            wafer.edge_die = db.execute(
+                text("SELECT COUNT(*) FROM die_data WHERE wafer_id = :w AND bin IN (%s)"
+                     % ",".join(str(b) for b in sorted(edge_bins))),
+                {"w": wafer.id}).scalar() or 0
+        else:
+            wafer.edge_die = None
+        total_die_count = yield_base(wafer.gross_die or 0, total_die, wafer.edge_die or 0)
+        if edge_bins or total_die:
+            # The wafer's own bin yield is read by the dashboard and history
+            # pages; it has to agree with the review's.
+            wafer.bin1_yield = (wafer.bin1_count or 0) / total_die_count if total_die_count else 0
 
         # Load ALL Bin=1 electrical values for this wafer in ONE query. Keep the
         # die id so we can also compute the die-intersection combined yield.
@@ -302,6 +356,8 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
                 "q1_yield": calc["q1_yield"],
                 "q2_yield": calc["q2_yield"],
                 "q3_yield": calc["q3_yield"],
+                "p05": calc["p05"],
+                "p95": calc["p95"],
             })
 
             results.append(WaferReviewResult(
@@ -316,12 +372,90 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
         wafer.q2_combined = combined_die_yield(die_vectors, q2_limits, total_die_count)
         wafer.q3_combined = combined_die_yield(die_vectors, q3_limits, total_die_count)
 
+        for gid, grules in group_rules.items():
+            group_rows += group_wafer_yields(wafer.id, gid, grules, param_values,
+                                             die_vectors, total_die_count)
+
     # Bulk insert review results
     if result_objects:
         db.execute(ReviewResult.__table__.insert(), result_objects)
+    if group_rows:
+        db.execute(ReviewGroupResult.__table__.insert(), group_rows)
 
     # Update lot status
     lot.status = "reviewed"
     db.commit()
 
     return results
+
+
+def _rule_limits(rule) -> tuple[tuple, tuple]:
+    """A rule's 內規 and QC limits, brought to the file's units."""
+    q2 = (float(rule.q2_lower) if rule.q2_lower is not None else None,
+          float(rule.q2_upper) if rule.q2_upper is not None else None)
+    q3 = (float(rule.q3_lower) if rule.q3_lower is not None else None,
+          float(rule.q3_upper) if rule.q3_upper is not None else None)
+    scale = float(rule.scale) if rule.scale not in (None, 0) else None
+    if scale is not None and scale != 1:
+        q2, q3 = scaled_limits(*q2, scale), scaled_limits(*q3, scale)
+    return q2, q3
+
+
+def _group_rules(db: Session, product_id: int) -> dict[int, dict]:
+    """{group_id: {param: rule}} for a product's 成品群組."""
+    out: dict[int, dict] = defaultdict(dict)
+    for r in (db.query(ReviewRule)
+              .filter(ReviewRule.product_id == product_id, ReviewRule.group_id.isnot(None))
+              .all()):
+        out[r.group_id][r.param_name] = r
+    return dict(out)
+
+
+def group_wafer_yields(wafer_id: int, group_id: int, rules: dict, param_values: dict,
+                       die_vectors: dict, total_die_count: int) -> list[dict]:
+    """One 成品群組 on one wafer: per-parameter 內規 / QC yields, then the
+    combined row (param_name None) - dies inside every limit of the group.
+    A parameter the file does not measure is skipped, not failed: the VBA only
+    judges the items it found."""
+    def frac(n):
+        return n / total_die_count if total_die_count > 0 else 0.0
+
+    rows, q2_all, q3_all = [], {}, {}
+    for pname, rule in rules.items():
+        if pname not in param_values:
+            continue
+        q2, q3 = _rule_limits(rule)
+        vals = np.array(param_values[pname], dtype=np.float64)
+        out = {"wafer_id": wafer_id, "group_id": group_id, "param_name": pname,
+               "q2_yield": None, "q3_yield": None}
+        for key, (lo, hi), bucket in (("q2_yield", q2, q2_all), ("q3_yield", q3, q3_all)):
+            if lo is None and hi is None:
+                continue
+            mask = np.ones(len(vals), dtype=bool)
+            if lo is not None:
+                mask &= vals >= lo
+            if hi is not None:
+                mask &= vals <= hi
+            out[key] = frac(int(mask.sum()))
+            bucket[pname] = (lo, hi)
+        rows.append(out)
+    if rows:
+        rows.append({"wafer_id": wafer_id, "group_id": group_id, "param_name": None,
+                     "q2_yield": combined_die_yield(die_vectors, q2_all, total_die_count),
+                     "q3_yield": combined_die_yield(die_vectors, q3_all, total_die_count)})
+    return rows
+
+
+def _aliases(db: Session, product_id: int) -> dict[str, str]:
+    from app.models.param_alias import ParamAlias
+    return {a.sheet_name: a.param_name
+            for a in db.query(ParamAlias).filter(ParamAlias.product_id == product_id)}
+
+
+def _apply_aliases(rules: dict, measured: set, aliases: dict[str, str]) -> None:
+    """Let a rule answer for a measured test written another way, when the
+    product records that spelling (only where the test has no rule of its own)."""
+    for m in measured:
+        target = aliases.get(m)
+        if m not in rules and target in rules:
+            rules[m] = rules[target]

@@ -58,6 +58,9 @@ class VbaSpec:
     wafer_part_no: str | None = None
     product_label: str | None = None
     acceptance_yield: float | None = None
+    # CP 總Die數 and Edge Die Bin_1..6: CP Yield = good / (total - edge dies).
+    total_die: int | None = None
+    edge_bins: list[int] = field(default_factory=list)
     items: list[VbaItem] = field(default_factory=list)
     groups: list[VbaGroup] = field(default_factory=list)
     multi_group: bool = False
@@ -120,6 +123,17 @@ def read_totallist(path: str, file_name: str | None = None) -> VbaSpec:
         for c in range(4, 9):
             if "允收良率" in _text(cell(r, c)):
                 spec.acceptance_yield = _num(cell(r, c + 1))
+    # Die settings, found by label: the two layouts put them in different rows.
+    for r in range(1, 16):
+        for c in range(1, 10):
+            label = _text(cell(r, c)).replace(" ", "")
+            if "總Die數" in label or "总Die数" in label:
+                n = _num(cell(r, c + 1))
+                spec.total_die = int(n) if n and n > 0 else None
+            elif label.startswith("EdgeDieBin"):
+                n = _num(cell(r, c + 1))
+                if n is not None and int(n) != 1 and int(n) not in spec.edge_bins:
+                    spec.edge_bins.append(int(n))
     if not spec.wafer_part_no:
         found = find_all(name)
         spec.wafer_part_no = found[0] if found else None

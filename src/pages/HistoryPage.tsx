@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import PageHeader from '@/components/layout/PageHeader'
 import { Download, Search, Loader2, FileText } from 'lucide-react'
 import SearchSelect from '@/components/ui/SearchSelect'
-import { getHistory, getLotFilterOptions, type HistoryRow, type HistoryResponse } from '@/services/history'
+import { getHistory, lotCode, getLotFilterOptions, type HistoryRow, type HistoryResponse } from '@/services/history'
 import { getVendors, getProducts, type Product } from '@/services/vendors'
 import { downloadCsv } from '@/utils/exportCsv'
 import { printToPdf } from '@/utils/exportPdf'
@@ -377,12 +377,12 @@ export default function HistoryPage() {
               </thead>
               <tbody>
                 {items.length > 0 ? items.map((row, i) => (
-                  <tr key={row.lotId} className={i > 0 ? 'border-t border-border-light' : ''}>
+                  <tr key={row.id} className={i > 0 ? 'border-t border-border-light' : ''}>
                     <td className="py-3 pr-4 text-[13px] text-text-secondary">{row.date}</td>
                     {isAdmin && <td className="py-3 pr-4 text-[13px] text-text-secondary">{siteLabel(row.domain)}</td>}
                     <td className="py-3 pr-4 text-[13px] font-semibold text-text-primary">{row.vendor}</td>
                     <td className="py-3 pr-4 text-[13px] text-text-secondary">{row.product}</td>
-                    <td className="py-3 pr-4 text-[13px] text-text-secondary font-mono">{row.lotId}</td>
+                    <td className="py-3 pr-4 text-[13px] text-text-secondary font-mono">{lotCode(row)}</td>
                     <td className="py-3 pr-4 text-[13px] text-text-secondary">{row.wafers}</td>
                     <td className="py-3 pr-4 text-[13px] font-semibold text-text-primary">{row.avgYield}</td>
                     <td className="py-3">

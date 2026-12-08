@@ -287,6 +287,8 @@ export default function ReviewDetailPage() {
   }
 
   const params = detail?.electricalParams || []
+  // 5% / 95% only once the lot has been reviewed since they were added.
+  const hasTiles = params.some((p) => p.p05 !== null && p.p05 !== undefined)
 
   return (
     <div className="p-9 pl-11 flex flex-col gap-5">
@@ -353,6 +355,11 @@ export default function ReviewDetailPage() {
             <div className="flex flex-col">
               <span className="text-[10px] text-text-muted uppercase tracking-wider">{t('detail.totalDies')}</span>
               <span className="font-heading text-2xl font-bold text-text-primary">{detail?.totalDies ?? '-'}</span>
+              {detail?.yieldBase !== null && detail?.yieldBase !== undefined && (
+                <span className="text-[11px] text-text-muted">
+                  {t('detail.yieldBase', { base: detail.yieldBase, edge: detail.edgeDie ?? 0 })}
+                </span>
+              )}
             </div>
             <div className="flex flex-col">
               <span className="text-[10px] text-text-muted uppercase tracking-wider">{t('detail.passing')}</span>
@@ -380,6 +387,8 @@ export default function ReviewDetailPage() {
                   <th className="text-right py-1 pl-3 font-medium">{t('detail.stdev')}</th>
                   <th className="text-right py-1 pl-3 font-medium">{t('detail.min')}</th>
                   <th className="text-right py-1 pl-3 font-medium">{t('detail.max')}</th>
+                  {hasTiles && <th className="text-right py-1 pl-3 font-medium">5%</th>}
+                  {hasTiles && <th className="text-right py-1 pl-3 font-medium">95%</th>}
                   <th className="text-right py-1 pl-3 font-medium">{t('table.q1Yield')}</th>
                   <th className="text-right py-1 pl-3 font-medium">{t('table.q2Yield')}</th>
                   <th className="text-right py-1 pl-3 pr-2 font-medium">{t('table.q3Yield')}</th>
@@ -399,6 +408,8 @@ export default function ReviewDetailPage() {
                     <td className={`text-[12px] text-right py-1.5 pl-3 ${row.maxWarning ? 'text-warning font-semibold' : 'text-text-secondary'}`}>
                       {row.max}
                     </td>
+                    {hasTiles && <td className="text-[12px] text-text-secondary text-right py-1.5 pl-3">{row.p05 ?? '—'}</td>}
+                    {hasTiles && <td className="text-[12px] text-text-secondary text-right py-1.5 pl-3">{row.p95 ?? '—'}</td>}
                     <td className={`text-[12px] text-right py-1.5 pl-3 font-semibold ${q1.cls}`}>{q1.text}</td>
                     <td className={`text-[12px] text-right py-1.5 pl-3 font-semibold ${q2.cls}`}>{q2.text}</td>
                     <td className={`text-[12px] text-right py-1.5 pl-3 pr-2 font-semibold ${q3.cls}`}>{q3.text}</td>

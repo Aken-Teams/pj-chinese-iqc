@@ -79,5 +79,18 @@
     "labelRequired": "Product (required)",
     "readFromFile": "From file: {{code}}",
     "pickRequired": "Choose a product"
+  },
+  "duplicate": {
+    "title": "Lot {{lot}} was uploaded before ({{date}}, {{total}} wafers); {{n}} wafers in this file are already there",
+    "confirmed": "Someone has confirmed this lot; after overwriting, run the review again.",
+    "overwrite": "Overwrite",
+    "overwriteHint": "replace those wafers, the old data is deleted",
+    "keep": "Keep old version",
+    "keepHint": "leave the old lot as is, save this file as v{{v}}"
+  },
+  "waferPart": {
+    "label": "Chip part no.",
+    "placeholder": "Search WAF or model",
+    "none": "Not in the ERP BOM"
   }
 }

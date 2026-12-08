@@ -135,5 +135,20 @@ def search(q: str = "", site: str = "", limit: int = 30, db: Session = Depends(g
                     | (ErpBomItem.wafer_vendor.like(like)))
             .group_by(ErpBomItem.wafer_part_no, ErpBomItem.wafer_type, ErpBomItem.wafer_vendor)
             .order_by(ErpBomItem.wafer_part_no).limit(min(limit, 100)).all())
-    return [{"wafer_part_no": w, "wafer_type": t, "chip_model": chip_model(t),
-             "wafer_vendor": v, "finished_products": n} for w, t, v, n in rows]
+    # The 型號 a pick files the lot under: a product already carrying the
+    # chip number wins over the ERP chip model.
+    owned = dict(db.query(Product.wafer_part_no, Product.product_code)
+                 .filter(Product.domain == domain,
+                         Product.wafer_part_no.in_([w for w, *_ in rows] or [""])).all())
+    # One row per chip: the report spells a chip's type or supplier more than
+    # one way ("MMN4569M-K" / "MMN4569M"), which listed the same WAF twice.
+    out: dict[str, dict] = {}
+    for w, t, v, n in rows:
+        row = out.get(w)
+        if row is None:
+            out[w] = {"wafer_part_no": w, "wafer_type": t, "chip_model": chip_model(t),
+                      "product_code": owned.get(w) or chip_model(t),
+                      "wafer_vendor": v, "finished_products": n}
+        else:
+            row["finished_products"] += n
+    return list(out.values())

@@ -89,7 +89,8 @@
     "bin2PlusLabel": "Bin2+",
     "prevWaferShort": "Prev Wafer",
     "nextWaferShort": "Next Wafer",
-    "noData": "No data available."
+    "noData": "No data available.",
+    "yieldBase": "Yield base {{base}} (minus {{edge}} edge dies)"
   },
   "lotLabel": "Lot",
   "specSource": {
@@ -110,6 +111,7 @@
     "confirmAction": "Confirm",
     "withdraw": "Withdraw confirmation",
     "note": "Note (optional)",
+    "noteRequired": "Reason required (abnormal or differs from the system)",
     "cancel": "Cancel",
     "save": "Save",
     "threshold": "Thresholds: PASS at {{pass}}% or above, WARN at {{warn}}% or above, HOLD below",
@@ -159,5 +161,13 @@
   "rulesChangedHint": "This lot was judged on ruleset v{{version}}; the rules for \"{{product}}\" have changed since, so these are the old results. Press 重新審核 to apply the current rules.",
   "rulesChangedAction": "Re-review",
   "rulesChangedBadge": "Rules changed",
-  "rulesChangedBadgeTip": "This product's rules changed after the review; re-review to apply them"
+  "rulesChangedBadgeTip": "This product's rules changed after the review; re-review to apply them",
+  "groups": {
+    "title": "Yield by finished product",
+    "hint": "Each finished product is judged on its own limits ({{inner}} / {{qc}}: dies inside every limit). {{qc}} yield ≥ accept yield {{accept}}% is PASS; 70–95% yellow, below 70% orange.",
+    "product": "Product",
+    "verdict": "Result",
+    "param": "Item",
+    "wafer": "Wafer"
+  }
 }

@@ -104,6 +104,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
   .link b { transform: rotate(90deg); }
   .scope { font-size: 13px; }
 }
+.shot{margin:8px 0 14px}.shot img{width:100%;border:1px solid #ddd;border-radius:6px}.shot figcaption{font-size:12px;color:#666;margin-top:4px}
 </style>
 </head>
 <body>
@@ -215,7 +216,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序與進度</h2>
-  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：914 個通過；第 2 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：939 個通過；第 2、3 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
   <div class="legend" style="margin-bottom:14px">
     <span><span class="badge b-done">完成</span> 已完成並測試</span>
     <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
@@ -269,6 +270,7 @@ const PHASES = [
       manual: ['用 pjadmin 登入', '確認「廠商管理」只看到強茂的廠商與模板', '確認歷史查詢、CP 審核看不到徐州、無錫的批次'] },
     { t: '模板可共用給多個廠區', who: ['all'], s: 'verify',
       what: '一個模板可勾選多個廠區共用。被共用的廠區可以使用、修改；只有建立的廠區能設定共用和刪除，也不能把模板搶成自己的。',
+      shots: [['計畫截圖/12_share_dialog.png', '共用設定視窗（強茂建立的模板）'], ['計畫截圖/10b_format_menu.png', '模板選單：移到其他廠商'], ['計畫截圖/13_move_vendor_dialog.png', '模板移到其他廠商視窗'], ['計畫截圖/08_vendor_dropdown.png', '審核規則卡片：型號改掛其他廠商']],
       test: ['10 個自動測試通過（看得到、能用、能改、不能刪、不能搶走、廠商列表計數正確）', '測試時抓到並修正「被共用的廠區可把模板改成自己的」漏洞'],
       manual: ['xzadmin 登入 → 廠商管理 → 新順微 → 模板列的「未共用」→ 勾「台灣」→ 儲存', '同樣把晶新微共用給「台灣」', 'wxadmin 登入，把莫迅、博盛、廣閎的模板共用給「台灣」', 'pjadmin 登入，確認這些模板出現並標示「由徐州共用／由無錫共用」，選單沒有「刪除」'],
       note: '徐州、無錫的模板目前還沒共用給強茂，需要用各廠帳號操作（系統不允許我代替其他廠操作）。' },
@@ -283,11 +285,13 @@ const PHASES = [
       manual: ['把問題集交給 Abbie，收到回覆後我再補模板'] },
     { t: '支援 .dbf、.raw.xls、損壞標記的 .xls', who: ['all'], s: 'done',
       what: '璟茂的 .dbf、茂矽副檔名是 .xls 的文字檔、創圓 xlrd 判定損壞但 Excel 打得開的 .xls。',
+      shots: [['計畫截圖/11_upload.png', '上傳頁註明支援 .dbf']],
       test: ['4 個自動測試 + 真實樣本測試通過'],
       manual: ['上傳璟茂 SK268218-01-01.dbf，確認不會被擋成「不支援格式」'],
       note: '正式機部署需安裝 olefile（已寫入 requirements.txt）。' },
     { t: '規格等級名稱依廠區', who: ['all'], s: 'done',
       what: '強茂登入時「TMTT」顯示為「內規」、「特規」顯示為「QC」；徐州、無錫不變。',
+      shots: [['計畫截圖/02_rules_groups.png', '強茂的審核規則表頭：CP / 內規 / QC']],
       test: ['6 個替換案例通過（繁中、簡中、英文；徐州、無錫不變）', '畫面：pjadmin 的審核規則頁表頭顯示 CP / 內規 / QC'],
       manual: ['pjadmin 登入 → CP 審核、審核規則頁，確認顯示 CP / 內規 / QC', 'xzadmin 登入確認仍為 CP / TMTT / 特規'] },
     { t: '批號自動去掉片號尾碼', who: ['all'], s: 'done',
@@ -303,40 +307,76 @@ const PHASES = [
   { n: 2, name: '規格來源', items: [
     { t: '產品加上晶片料號（WAF…），k／pcs 視為同一個', who: ['all'], s: 'done',
       what: '產品多一欄晶片料號；WAF9…（k）與 WAF0…（pcs）存成同一個，例如 WAF903665 = WAF003665。由 ERP 用料表或 VBA 匯入自動填入。',
+      shots: [['計畫截圖/04_vba_preview.png', 'VBA 預覽：WAF 料號 → 型號']],
       test: ['3 個自動測試（k/pcs 合併、帶尾碼的 WAF912256_CP、從資料夾名稱抓 WAF）', '畫面：VBA 預覽顯示 WAF 料號 → 型號（WAF003318 → 5EP056200SSK）'],
       manual: ['匯入 ERP 用料表後，確認莫迅 MMP9435M 這類型號帶出 WAF 料號'],
       note: '需要先執行 migration 035。' },
     { t: 'ERP 用料表 PJBMR011 匯入', who: ['pj'], s: 'done',
       what: '審核規則頁 →「更多匯入」→「匯入 ERP 用料表」。只保留晶片（WAF）資料：真實檔 64,495 筆 → 3,516 個晶片、14,607 筆成品對應；重新匯入會取代本廠區資料，並自動把晶片料號連到同型號的產品。',
+      shots: [['計畫截圖/03_more_menu.png', '更多匯入選單'], ['計畫截圖/06_erp_modal.png', 'ERP 用料表匯入視窗']],
       test: ['3 個自動測試（只留晶片、去重、k/pcs、只換本廠區、不覆蓋手動設定）', '用真實用料表實測讀取，約 85 秒', '畫面：更多匯入選單、ERP 匯入視窗正常開啟，顯示目前晶片數'],
       manual: ['pjadmin →審核規則→更多匯入→匯入 ERP 用料表，選 PJBMR011-ERP用料表資訊_20261117.xlsx', '確認顯示晶片數、成品對應數'],
       note: '需要先執行 migration 035。讀取約 1～2 分鐘。' },
     { t: '成品群組：一個晶片下多組成品規格', who: ['all'], s: 'done',
       what: '新增成品群組資料表；規則多一欄所屬群組，空白＝產品本身的規則，所以徐州、無錫不受影響。目前由 VBA 匯入（莫迅等一對多）自動建立，規則列上會顯示群組名稱。',
+      shots: [['計畫截圖/02_rules_groups.png', '規則列的群組標籤，依群組排序']],
       test: ['VBA 匯入測試：多群組規則寫入各群組、單一成品寫在產品本身', '畫面：MMP2137E 規則列顯示群組標籤，並依群組排序'],
       manual: ['匯入莫迅的 CP Data Analysis VBA，確認規則列出現群組標籤'],
       note: '手動新增/編輯群組的畫面尚未做；逐群組判定在第 3 階段。' },
     { t: '測項乘數（單位換算、正負號）', who: ['all'], s: 'done',
       what: '規則多一欄乘數（VBA 的需乘上數值）。審核時把內規／QC 上下限換算成檔案的單位，例如乘數 -1 時 1.2~2.5 V 會以 -2.5~-1.2 判定。規則列上會顯示 ×乘數。',
+      shots: [['計畫截圖/02_rules_groups.png', '規則列的 ×乘數標籤']],
       test: ['4 個自動測試（負數乘數上下限互換、單位換算、開放上下限、與直接乘讀值結果相同）', '畫面：規則列顯示 ×1000、×-1 等乘數標籤'],
       manual: ['匯入有乘數的 VBA 後執行審核，確認內規良率合理'] },
     { t: '審核規則匯入支援 VBA 檔', who: ['pj'], s: 'done',
       what: '審核規則頁 →「更多匯入」→「匯入 VBA 規格」，可多選 .xlsm。讀 TotalList（兩種版面都支援），依晶片料號找型號、依 ERP 供應商決定廠商，用該廠商模板把 VBA 欄位對到測項；先預覽（新增／變更／不變），勾選後才寫入，並記一個規格版本。',
+      shots: [['計畫截圖/04_vba_preview.png', '預覽：找不到型號可輸入；已匯入的顯示「已匯入，沒有變更」'], ['計畫截圖/05_vba_preview_open.png', '展開看測項對應與規則']],
       test: ['7 個自動測試（兩種版面、測項對應、預覽不寫入、重複匯入不變、多群組、繁簡廠商名、API 流程）', '全部 1,535 個 VBA 試跑：1,438 個可讀、869 個晶片；目前資料下 242 個晶片可直接匯入', '畫面：預覽顯示測項對應、新增/變更/不變；已匯入過的檔顯示「已匯入，沒有變更」並淡化；找不到型號時可輸入'],
       manual: ['先匯入 ERP 用料表、把廣閎/博盛/晶新微/莫迅 .xls 模板共用給強茂', '匯入幾個璟茂、莫迅的 VBA，看預覽的測項對應與規則'],
       note: '不在 ERP 用料表的晶片（約 486 個）要在預覽輸入型號；沒有模板的廠商（等強茂回覆的 7 家）暫時無法對應測項。' },
     { t: 'CP 規格庫：上傳時擷取 CP 上下限', who: ['all'], s: 'done',
       what: '每張型號卡片多一個「CP 規格庫」按鈕：列出各批 CP 檔記載的上下限、各幾批、最新是哪批；不同批不一致時標示，勾選後採用為 CP 規格（記規格版本）。',
+      shots: [['計畫截圖/07_cp_library.png', 'CP 規格庫視窗']],
       test: ['2 個自動測試（各批版本統計與衝突標示、採用後寫入 CP 規格）', '畫面：型號卡片的 CP 規格庫按鈕可開啟視窗'],
       manual: ['在有多批資料的型號按 CP 規格庫，確認列出的上下限和批數'] },
   ]},
   { n: 3, name: '上傳與審核', items: [
-    { t: '上傳時選晶片料號（讀得到就自動帶入）', who: ['all'], s: 'todo' },
-    { t: '同批號重傳：覆蓋或保留舊版', who: ['all'], s: 'todo' },
-    { t: '逐成品的內規／QC 良率與 PASS／Fail', who: ['all'], s: 'todo' },
-    { t: 'CP Yield 扣 Edge die、總 Die 數設定', who: ['all'], s: 'todo' },
-    { t: '單片統計補 5%、95% 分位', who: ['all'], s: 'todo' },
-    { t: '判定異常時必填原因', who: ['all'], s: 'todo' },
+    { t: '上傳時選晶片料號（讀得到就自動帶入）', who: ['all'], s: 'done',
+      what: '本廠匯入過 ERP 用料表時，上傳頁多一個「晶片料號」欄位：輸入 WAF 或型號搜尋，選了就自動帶入型號。檔名有 WAF 時自動帶出型號；預覽會顯示這批的晶片料號。沒有 ERP 資料的廠區不顯示，畫面不變。',
+      shots: [['計畫截圖/p3_01_chip_search.png', '上傳頁的晶片料號搜尋'], ['計畫截圖/p3_03_duplicate.png', '預覽顯示晶片料號']],
+      test: ['3 個自動測試（型號找 WAF、檔名 WAF 找型號且 k/pcs 視為同一個、已有產品優先）', '實測：輸入 WAF004698 帶出 MMN4569M（莫迅），選了自動帶入型號；預覽顯示晶片料號', '修正：同一晶片在 ERP 有兩種寫法時搜尋結果重複，已合併成一筆'],
+      manual: ['pjadmin → 資料上傳，晶片料號輸入 WAF003318，確認型號自動帶入 5EP056200SSK', '上傳檔名含 WAF 的檔，確認型號自動帶出'],
+      note: '正式機部署需要執行 migration 036。' },
+    { t: '同批號重傳：覆蓋或保留舊版', who: ['all'], s: 'done',
+      what: '上傳同型號、同批號、而且有重複片號的檔時，預覽會提醒並讓使用者選：「覆蓋」（用新檔取代重複的片，和以前一樣）或「保留舊版」（舊資料不動，新檔存成 v2）。之後的檔會接到最新版；批號清單會標 v2／舊版。只有新片號時照常合併。',
+      shots: [['計畫截圖/p3_03_duplicate.png', '重複片號時的覆蓋／保留舊版選擇'], ['計畫截圖/p3_08_history.png', '歷史紀錄的 v2 與 v1（舊版）']],
+      test: ['4 個自動測試（覆蓋留在同一批、保留舊版建 v2 且舊資料不動、之後的檔接到 v2、只有新片號仍合併、預覽列出重複片號）', '實測：L00698 重傳選「保留舊版」→ 存成 v2，舊的標 v1（舊版）且資料不動'],
+      manual: ['同一個檔上傳兩次，第二次選「保留舊版」，確認歷史紀錄出現 v2 與 v1（舊版）'],
+      note: '正式機部署需要執行 migration 036。' },
+    { t: '逐成品的內規／QC 良率與 PASS／Fail', who: ['all'], s: 'done',
+      what: '一個晶片對多個成品時（VBA 匯入的成品群組），審核會依每個成品自己的規格算內規／QC 良率（所有測項都在規格內的 Die）。CP 審核頁多一個「逐成品良率」區塊：每個成品的良率與 PASS／FAIL，點開看各測項、各片。QC 良率 ≥ 允收良率為 PASS（VBA 的「晶片允收良率」，沒有就用廠區門檻）；70~95% 黃底、70% 以下橘底。沒有群組的產品不顯示。',
+      shots: [['計畫截圖/p3_04_groups.png', 'CP 審核頁的逐成品良率'], ['計畫截圖/p3_05_groups_open.png', '點開看各測項、各片'], ['計畫截圖/p3_10_rules_groups.png', '規則頁：成品群組與乘數']],
+      test: ['3 個自動測試（各群組依自己的規格、檔案沒有的測項略過不算失敗、PASS/FAIL 判定、重跑不重複）', '實測：匯入 MMN4569M 的 VBA（2 個成品、16 條規則）並上傳 L00698，兩個成品內規／QC 良率 99.96%、PASS；抽查換算後上下限與讀值吻合', '修正：莫迅 -Data.xls 與 csv 兩種格式測項名稱不同（3 Igss_20 / Igs_20），VBA 匯入時自動記下兩種寫法，審核與規則頁都認得'],
+      manual: ['MMP2137E 上傳一批 CP data 並執行審核，確認逐成品良率區塊與 PASS/FAIL'],
+      note: '正式機部署需要執行 migration 036。' },
+    { t: 'CP Yield 扣 Edge die、總 Die 數設定', who: ['all'], s: 'done',
+      what: '依 VBA 算法：CP Yield = 良品 ÷（CP 總 Die 數 − Edge die）；Edge die 是落在指定 Bin 的 Die，各測項良率用同一個分母。總 Die 數、Edge Die Bin、允收良率由 VBA 匯入自動帶入（預覽會顯示），不用使用者設定。沒設定的產品良率和以前一樣。',
+      shots: [['計畫截圖/p3_07_wafer_tiles.png', '單片詳情的良率分母'], ['計畫截圖/p3_09_vba_settings.png', 'VBA 預覽帶出產品設定']],
+      test: ['5 個自動測試（扣 Edge die、總 Die 數、沒設定不變、VBA 讀取三個設定、已一樣不重寫）', '實測：MMN4569M 由 VBA 帶入 CP 總 Die 數 2280、允收良率 95%，單片良率分母 2280；璟茂 TS2100S 預覽顯示 1078 / Edge Bin 47 / 90%'],
+      manual: ['重新匯入璟茂 TS2100S 的 VBA，預覽確認「CP 總 Die 數 1078、Edge Die Bin 47、允收良率 90%」', '上傳後看單片詳情的「良率分母」'],
+      note: '正式機部署需要執行 migration 036。' },
+    { t: '單片統計補 5%、95% 分位', who: ['all'], s: 'done',
+      what: '單片詳情的電性統計多 5%、95% 兩欄，算法同 Excel PERCENTILE（與 VBA 的 5%_Tile／95%_Tile 一致）。舊的批次重新執行審核後才會出現。',
+      shots: [['計畫截圖/p3_07_wafer_tiles.png', '單片統計的 5%、95%']],
+      test: ['2 個自動測試（與 Excel PERCENTILE 相同、沒有讀值時空白）', '實測：L00698 單片詳情顯示 5%、95% 欄'],
+      manual: ['任一批重新執行審核 → 點片號，確認多了 5%、95% 欄'],
+      note: '正式機部署需要執行 migration 036。' },
+    { t: '判定異常時必填原因', who: ['all'], s: 'done',
+      what: '確認判定時，選「異常／注意」或與系統判定不同（含系統異常但判合格），一定要填原因，沒填不能儲存。系統合格且判合格不用填；撤銷確認不用填。',
+      shots: [['計畫截圖/p3_06_reason_required.png', '必填原因']],
+      test: ['6 個自動測試（各種組合、空白不算、撤銷不用填）', '實測：系統判異常、選允收時沒填原因 → 儲存按鈕不能按，API 也拒絕；填了原因可以儲存'],
+      manual: ['找一批系統判「異常」的，按確認判定選「合格」，確認沒填原因時儲存按鈕不能按'],
+      note: '三廠都適用：徐州、無錫判異常時也要填原因。' },
   ]},
   { n: 4, name: 'PAT / SYL / SBL', items: [
     { t: '計算：照莫迅 VBA 公式', who: ['pj', 'opt'], s: 'todo' },
@@ -391,6 +431,7 @@ function openDetail(ph, it) {
   if (it.what) h += `<h4>做了什麼</h4><p>${esc(it.what)}</p>`;
   if (it.test) h += `<h4>測試結果</h4>${list(it.test)}`;
   if (it.manual) h += `<h4>手動測試方式</h4>${list(it.manual, true)}`;
+  if (it.shots) h += `<h4>畫面截圖</h4>` + it.shots.map(([f, c]) => `<figure class="shot"><a href="${f}" target="_blank"><img src="${f}" alt="${esc(c)}"></a><figcaption>${esc(c)}</figcaption></figure>`).join('');
   if (it.note) h += `<h4>備註</h4><p class="note">${esc(it.note)}</p>`;
   if (!it.what) h += `<p class="note">尚未開始。</p>`;
   document.getElementById('d-body').innerHTML = h;

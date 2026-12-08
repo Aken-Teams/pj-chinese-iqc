@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
-import type { HistoryRow } from '@/services/history'
+import { lotCode, type HistoryRow } from '@/services/history'
 import { siteLabel } from '@/config/sites'
 
 function lotLabel(lot: HistoryRow) {
-  return `${lot.vendor} / ${lot.product} / ${lot.lotId}`
+  return `${lot.vendor} / ${lot.product} / ${lotCode(lot)}`
 }
 
 // Backed badges rather than coloured text: HOLD was missing from the map

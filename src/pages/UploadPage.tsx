@@ -6,7 +6,9 @@ import SearchSelect from '@/components/ui/SearchSelect'
 import Select from '@/components/ui/Select'
 import { siteOptions } from '@/config/sites'
 import { useAuthStore } from '@/store/authStore'
-import { uploadCpData, confirmUpload, batchUploadOne, type UploadPreview, type BatchUploadResult } from '@/services/upload'
+import WaferPartField from '@/components/upload/WaferPartField'
+import { getErpSummary } from '@/services/specSources'
+import { uploadCpData, confirmUpload, batchUploadOne, type UploadPreview, type BatchUploadResult, type OnDuplicate } from '@/services/upload'
 import { getVendors, cannotUpload, getProducts, type Product } from '@/services/vendors'
 
 type Mode = 'single' | 'batch'
@@ -87,9 +89,19 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
   const [preview, setPreview] = useState<UploadPreview | null>(null)
   const [uploading, setUploading] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  // Same lot uploaded again: replace its wafers, or keep the old as a version.
+  const [onDuplicate, setOnDuplicate] = useState<OnDuplicate>('overwrite')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [cachedFile, setCachedFile] = useState<File | null>(null)
+  // 強茂: the chip picker shows once the site has an ERP 用料表.
+  const [hasErp, setHasErp] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (!site) return
+    getErpSummary(site).then((s) => { if (live) setHasErp(s.chips > 0) }).catch(() => {})
+    return () => { live = false }
+  }, [site])
   // The (file, vendor) pair the current preview was produced from, so changing
   // the vendor to the one just detected does not re-upload the same file.
   const lastRun = useRef<{ file: File | null; vendor: string; product: string }>(
@@ -102,6 +114,8 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
     try {
       const result = await uploadCpData(file, vendor, i18n.language, chosen)
       setPreview(result)
+      // A WAF number in the file name names the 型號 the file itself does not.
+      if (!chosen && result.suggestedProduct) setProduct(result.suggestedProduct)
       // No vendor chosen → adopt the auto-detected one so the field reflects it.
       if (!vendor && result.detectedVendor) {
         lastRun.current = { file, vendor: result.detectedVendor, product: chosen }
@@ -159,8 +173,12 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
     if (!preview) return
     setConfirming(true); setError('')
     try {
-      const result = await confirmUpload(preview.fileName, preview.format, site, product)
-      setSuccess(t('preview.success', { lot: result.lotCode, wafers: result.waferCount, rows: result.totalRows }))
+      const keep = !!existing && existing.overlap.length > 0 ? onDuplicate : 'overwrite'
+      const result = await confirmUpload(preview.fileName, preview.format, site, product, keep)
+      setSuccess(t('preview.success', {
+        lot: result.version ? `${result.lotCode} v${result.version}` : result.lotCode,
+        wafers: result.waferCount, rows: result.totalRows }))
+      setOnDuplicate('overwrite')
       setPreview(null)
       setCachedFile(null)
       lastRun.current = { file: null, vendor: '', product: '' }
@@ -170,6 +188,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
   }
 
   const detected = preview?.detectedVendor
+  const existing = preview?.existingLot ?? null
   // File content points at a different vendor than the one selected.
   const vendorMismatch = !!(preview && detected && selectedVendor && detected !== selectedVendor)
   // Selected vendor parsed nothing and no other vendor matched either.
@@ -195,6 +214,10 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
               unavailable={unusableVendors}
             />
           </div>
+          {hasErp && (
+            <WaferPartField known={preview?.waferPartNo} site={site} className="w-[200px]"
+                            onPick={(c) => { if (c.product_code) setProduct(c.product_code) }} />
+          )}
           <ProductField vendor={selectedVendor} product={product} setProduct={setProduct}
                         products={products} className="w-[240px]"
                         fromFile={preview?.productFromFile ? preview.productId : null}
@@ -282,6 +305,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                   value: preview.productFromFile === false
                     ? `${preview.productId} ${t('preview.productChosen')}` : preview.productId,
                 }] : []),
+                ...(preview.waferPartNo ? [{ label: t('waferPart.label'), value: preview.waferPartNo }] : []),
                 ...(preview.lotId ? [{ label: t('preview.lot'), value: preview.lotId }] : []),
               ].map(({ label, value }) => (
                 <div key={label} className="flex items-center justify-between">
@@ -290,6 +314,31 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                 </div>
               ))}
             </div>
+            {existing && existing.overlap.length > 0 && (
+              <div className="mt-4 border border-warning/40 bg-badge-warn px-3 py-2.5 text-[12px] text-text-primary">
+                <div className="font-semibold text-warning">
+                  {t('duplicate.title', {
+                    lot: preview.lotId,
+                    n: existing.overlap.length,
+                    total: existing.wafers,
+                    date: (existing.uploadedAt ?? '').slice(0, 10),
+                  })}
+                </div>
+                {existing.confirmed && (
+                  <div className="mt-1 text-text-secondary">{t('duplicate.confirmed')}</div>
+                )}
+                {(['overwrite', 'keep'] as const).map((v) => (
+                  <label key={v} className="mt-1.5 flex cursor-pointer items-start gap-2">
+                    <input type="radio" name="on-duplicate" className="mt-0.5"
+                           checked={onDuplicate === v} onChange={() => setOnDuplicate(v)} />
+                    <span>
+                      <b>{t(`duplicate.${v}`)}</b>
+                      <span className="text-text-secondary"> — {t(`duplicate.${v}Hint`, { v: existing.version + 1 })}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
             <button
               type="button" onClick={handleConfirm} disabled={confirming || needsProduct}
               className="mt-5 w-full bg-accent px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[1px] text-white hover:bg-accent/90 disabled:opacity-50"

@@ -18,6 +18,13 @@ class UploadPreview(BaseModel):
     # selection); lets the UI confirm/warn about the chosen vendor.
     detectedVendor: str | None = None
     detectedRows: int = 0
+    # The site already has this lot (same 型號 and lot number): which wafers
+    # this file would replace, so the uploader can choose overwrite or keep.
+    existingLot: dict | None = None
+    # 強茂's chip number (WAF…) for the lot's 型號, when known; and the 型號 a
+    # WAF number in the file name points to, when the file names none.
+    waferPartNo: str | None = None
+    suggestedProduct: str | None = None
 
 
 class UploadConfirmRequest(BaseModel):
@@ -29,3 +36,7 @@ class UploadConfirmRequest(BaseModel):
     # 型號 chosen at upload, for files that do not name their product (广闳).
     # The file's own product still wins; the two disagreeing is refused.
     product_code: str | None = None
+    # When the lot already holds some of these wafers: "overwrite" replaces
+    # them (as before); "keep" files the upload as the lot's next version and
+    # leaves the old one untouched.
+    on_duplicate: str = "overwrite"

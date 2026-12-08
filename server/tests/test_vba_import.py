@@ -193,3 +193,37 @@ def test_vendor_found_by_name_even_if_linked_to_another_site(db):
     db.add(VendorDomain(vendor_id=3, domain="WXPJ"))
     db.commit()
     assert vendor_by_name(db, "PANJIT", "廣閎").code == "GH"
+
+
+def test_template_with_the_vbas_own_names_wins(tmp_path, monkeypatch):
+    """莫迅's "-Data.xls" files are read by 新順微's template (same tester); the
+    VBA's item names are those files' titles. Mapping through 莫迅's own csv
+    template named the rules "Igs_20", which no uploaded lot carries."""
+    e = create_engine("sqlite://")
+    Base.metadata.create_all(e)
+    s = sessionmaker(bind=e)()
+    s.add_all([Vendor(id=1, code="MX", name="莫迅"), Vendor(id=2, code="XSW", name="新顺微")])
+    s.add(VendorFormat(id=1, vendor_id=1, format_name="MX csv", domain="PANJIT", header_row=1,
+                       data_start_row=2, electrical_start_col=4, bin_col=3, wafer_id_source="single"))
+    s.add(VendorFormat(id=2, vendor_id=2, format_name="XSW xls", domain="PANJIT", header_row=1,
+                       data_start_row=2, electrical_start_col=4, bin_col=3, wafer_id_source="single"))
+    s.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF004698", wafer_type="MMN4569M-K",
+                     wafer_vendor="莫迅", product_part_no="PJA3440_R1_00001"))
+    s.commit()
+    cols = {1: {8: "Igs_20", 9: "Igs_Inv20"}, 2: {8: "3 Igss_20", 9: "4 Igss_-20"}}
+    monkeypatch.setattr(vba_import, "template_columns", lambda f: cols[f.id])
+    p = tmp_path / "mx.xlsm"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "TotalList"
+    ws["A2"], ws["B2"] = "Wafer Type : ", "WAF004698"
+    ws["A22"], ws["B22"], ws["C22"], ws["D22"] = "成品型號 : ", "電性項目 : ", "3 Igss_20", "4 Igss_-20"
+    ws["B23"], ws["C23"], ws["D23"] = "欄位 : ", 8, 9
+    ws["B24"], ws["C24"], ws["D24"] = "需乘上數值 : ", 1, 1
+    for r, (label, v) in enumerate([("內規上限", 10), ("內規下限", 0)], start=27):
+        ws.cell(r, 1, "PJA3440"); ws.cell(r, 2, label); ws.cell(r, 3, v); ws.cell(r, 4, v)
+    wb.save(p)
+    res = resolve(s, "PANJIT", read_totallist(str(p)))
+    assert res.vendor.code == "MX" and not res.vendor_guessed      # the product's vendor stays
+    assert res.fmt.format_name == "XSW xls"
+    assert [m.param for m in res.matches] == ["3 Igss_20", "4 Igss_-20"]

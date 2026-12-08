@@ -20,6 +20,15 @@ export interface HistoryRow {
   confirmed?: string | null
   /** AD site (廠區) the lot belongs to; null for legacy/unassigned lots. */
   domain?: string | null
+  /** Re-uploaded keeping the old data: this lot's version, and whether a newer one replaced it. */
+  version?: number | null
+  replaced?: boolean
+}
+
+/** "H2XR47", "H2XR47 v2", "H2XR47 v1 (舊版)" — the lot number plus its version, when it has one. */
+export function lotCode(row: Pick<HistoryRow, 'lotId' | 'version' | 'replaced'>, oldLabel = '舊版'): string {
+  const v = row.version && row.version > 1 ? ` v${row.version}` : row.replaced ? ' v1' : ''
+  return `${row.lotId}${v}${row.replaced ? ` (${oldLabel})` : ''}`
 }
 
 export interface HistoryResponse {

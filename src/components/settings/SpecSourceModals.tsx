@@ -175,6 +175,22 @@ function VbaFileCard({ f, checked, onCheck, code, onCode }: {
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />{f.problems.join('；')}
         </div>
       )}
+      {Object.keys(f.settings ?? {}).length > 0 && (
+        <div className="px-3 pb-2 text-[12px] text-text-secondary">
+          {t('specSrc.vbaSettings')}
+          {Object.entries(f.settings ?? {}).map(([k, v]) => (
+            <span key={k} className="ml-2 bg-bg-page px-1.5 py-0.5 text-[11px]">
+              {t(`specSrc.vbaSetting_${k}`)}{' '}
+              {k === 'accept_yield' ? `${(Number(v.after) * 100).toFixed(0)}%` : v.after}
+              {v.before !== null && v.before !== undefined && (
+                <span className="text-text-muted">
+                  {' '}({t('specSrc.vbaWas')} {k === 'accept_yield' ? `${(Number(v.before) * 100).toFixed(0)}%` : v.before})
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {open && (
         <div className="grid gap-3 border-t border-border-light px-3 py-2.5 md:grid-cols-[1fr_1.6fr]">
           <div>

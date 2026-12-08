@@ -23,6 +23,8 @@ class Wafer(Base):
     q1_combined = Column(Numeric(6, 4))
     q2_combined = Column(Numeric(6, 4))
     q3_combined = Column(Numeric(6, 4))
+    # Dies in one of the product's edge bins at the last review (migration 036).
+    edge_die = Column(Integer)
 
     __table_args__ = (
         UniqueConstraint("lot_id", "wafer_id", name="uq_lot_wafer"),

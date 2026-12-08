@@ -35,6 +35,10 @@ class Lot(Base):
     confirmed_by = Column(Integer)
     confirmed_at = Column(DateTime)
     confirm_note = Column(Text)
+    # A re-upload that keeps the old data files the new one as the next
+    # version (migration 036). Null = 1. The old lot names its replacement.
+    version = Column(Integer)
+    replaced_by = Column(Integer)
 
     product = relationship("Product", back_populates="lots")
     wafers = relationship("Wafer", back_populates="lot", cascade="all, delete-orphan")

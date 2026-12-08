@@ -79,5 +79,18 @@
     "labelRequired": "型號（必填）",
     "readFromFile": "從檔案讀取：{{code}}",
     "pickRequired": "請選擇型號"
+  },
+  "duplicate": {
+    "title": "批號 {{lot}} 已上傳過（{{date}}，共 {{total}} 片），這個檔有 {{n}} 片重複",
+    "confirmed": "這批已有人確認判定；覆蓋後要重新執行審核。",
+    "overwrite": "覆蓋",
+    "overwriteHint": "用新檔取代重複的片，舊資料刪除",
+    "keep": "保留舊版",
+    "keepHint": "舊資料不動，新檔存成 v{{v}}"
+  },
+  "waferPart": {
+    "label": "晶片料號",
+    "placeholder": "輸入 WAF 或型號搜尋",
+    "none": "ERP 用料表找不到"
   }
 }

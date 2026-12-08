@@ -370,7 +370,13 @@ def get_wafer_detail(lot_id: int, wafer_id: str, db: Session = Depends(get_db), 
             q1Yield=round(float(r.q1_yield) * 100, 2) if r.q1_yield is not None else None,
             q2Yield=round(float(r.q2_yield) * 100, 2) if r.q2_yield is not None else None,
             q3Yield=round(float(r.q3_yield) * 100, 2) if r.q3_yield is not None else None,
+            p05=f"{float(r.p05):.2f}" if r.p05 is not None else None,
+            p95=f"{float(r.p95):.2f}" if r.p95 is not None else None,
         ))
+
+    from app.services.review_engine import yield_base
+    product = lot.product
+    adjusted = product is not None and (product.total_die or product.edge_bins)
 
     return WaferDetail(
         waferId=wafer.wafer_id,
@@ -380,6 +386,8 @@ def get_wafer_detail(lot_id: int, wafer_id: str, db: Session = Depends(get_db), 
         bin1Yield=round(yield_pct, 2),
         failCount=total - bin1,
         electricalParams=params,
+        edgeDie=wafer.edge_die if adjusted else None,
+        yieldBase=yield_base(total, product.total_die, wafer.edge_die or 0) if adjusted else None,
     )
 
 
@@ -456,6 +464,8 @@ def get_review_matrix(lot_id: int, db: Session = Depends(get_db), user: User = D
                 minVal=float(rr.min_val) if rr and rr.min_val is not None else None,
                 maxVal=float(rr.max_val) if rr and rr.max_val is not None else None,
                 stdev=float(rr.stdev) if rr and rr.stdev is not None else None,
+                p05=float(rr.p05) if rr and rr.p05 is not None else None,
+                p95=float(rr.p95) if rr and rr.p95 is not None else None,
             ))
         rows.append(MatrixWaferRow(
             waferId=w.wafer_id,
@@ -486,9 +496,17 @@ def confirm_judgement(
     if req.judgement is not None and req.judgement not in ("PASS", "WARN", "HOLD"):
         raise HTTPException(400, "judgement must be PASS, WARN, HOLD or null")
 
+    # Anything but a plain PASS on a lot the system also passed needs the
+    # reason written down (強茂: 判定異常時需輸入異常原因) - holding a lot, or
+    # overruling the system either way, is what a later reader asks about.
+    if req.judgement is not None and not (req.note or "").strip() and (
+            req.judgement != "PASS" or (lot.judgement or "PASS") != "PASS"):
+        raise HTTPException(400, {"code": "reason_required",
+                                  "message": "判定異常或與系統判定不同時，請輸入原因"})
+
     was = lot.confirmed_judgement
     lot.confirmed_judgement = req.judgement
-    lot.confirm_note = req.note
+    lot.confirm_note = (req.note or "").strip() or None
     if req.judgement is None:
         lot.confirmed_by = None
         lot.confirmed_at = None
@@ -640,3 +658,64 @@ def _find_threshold(db: Session, domain, vendor_id, level):
         else ReviewThreshold.level.is_(None),
     )
     return q.first()
+
+
+@router.get("/groups/{lot_id}")
+def get_group_results(lot_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """內規 / QC yields per 成品群組 (強茂's Yield Result sheet).
+
+    Per group: each parameter's lot yield (wafer average), each wafer's
+    combined yield, and PASS / FAIL - the lot's combined QC yield (內規 when
+    the group has no QC limits) against the chip's 允收良率, or the site's
+    PASS line when the product sets none. Empty when the product has no groups.
+    """
+    from app.models.product import ProductGroup
+    from app.models.review import ReviewGroupResult
+    from app.services.judgement import get_thresholds
+
+    lot = db.query(Lot).filter(Lot.id == lot_id).first()
+    if not lot:
+        raise HTTPException(404, "Lot not found")
+    assert_lot_visible(lot, user)
+    groups = (db.query(ProductGroup).filter(ProductGroup.product_id == lot.product_id)
+              .order_by(ProductGroup.sort_order, ProductGroup.name).all()) if lot.product_id else []
+    if not groups:
+        return {"groups": [], "acceptYield": None}
+    wafers = db.query(Wafer).filter(Wafer.lot_id == lot.id).order_by(Wafer.wafer_id).all()
+    names = {w.id: w.wafer_id for w in wafers}
+    rows = (db.query(ReviewGroupResult)
+            .filter(ReviewGroupResult.wafer_id.in_(list(names) or [0])).all())
+    accept = lot.product.accept_yield if lot.product is not None else None
+    if accept is None:
+        accept = get_thresholds(db, lot.domain)[0]
+
+    def avg(vals):
+        vals = [float(v) for v in vals if v is not None]
+        return round(sum(vals) / len(vals) * 100, 2) if vals else None
+
+    out = []
+    for g in groups:
+        mine = [r for r in rows if r.group_id == g.id]
+        params: dict[str, list] = {}
+        for r in mine:
+            if r.param_name is not None:
+                params.setdefault(r.param_name, []).append(r)
+        combined = sorted((r for r in mine if r.param_name is None),
+                          key=lambda r: names.get(r.wafer_id, ""))
+        q2, q3 = avg(r.q2_yield for r in combined), avg(r.q3_yield for r in combined)
+        basis = q3 if q3 is not None else q2
+        out.append({
+            "groupId": g.id,
+            "name": g.name,
+            "q2Yield": q2,
+            "q3Yield": q3,
+            "verdict": None if basis is None else ("PASS" if basis >= accept * 100 else "FAIL"),
+            "params": [{"param": p, "q2Yield": avg(r.q2_yield for r in rs),
+                        "q3Yield": avg(r.q3_yield for r in rs)}
+                       for p, rs in sorted(params.items())],
+            "wafers": [{"waferId": names.get(r.wafer_id),
+                        "q2Yield": avg([r.q2_yield]), "q3Yield": avg([r.q3_yield])}
+                       for r in combined],
+        })
+    return {"groups": out, "acceptYield": round(accept * 100, 2)}

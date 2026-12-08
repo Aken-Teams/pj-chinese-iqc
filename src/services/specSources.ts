@@ -47,6 +47,8 @@ export interface VbaPreviewFile {
   ready: boolean
   /** Already imported, nothing changed. */
   up_to_date?: boolean
+  /** Die settings the import would set: total_die, edge_bins, accept_yield. */
+  settings?: Record<string, { before: string | number | null; after: string | number }>
 }
 export async function previewVba(files: File[], site = ''): Promise<VbaPreviewFile[]> {
   const form = new FormData()
@@ -68,4 +70,20 @@ export async function getCpLibrary(productId: number): Promise<{ product_code: s
 export async function adoptCpSpecs(productId: number, items: { param: string; lower: number | null; upper: number | null }[]) {
   return apiFetch<{ version: number; adopted: number }>(`/cp-library/${productId}/adopt`, {
     method: 'POST', body: JSON.stringify({ items }) })
+}
+
+/** A chip in the ERP 用料表, for the upload picker. */
+export interface ErpChip {
+  wafer_part_no: string
+  wafer_type: string | null
+  chip_model: string | null
+  /** The 型號 a pick files the lot under. */
+  product_code: string | null
+  wafer_vendor: string | null
+  finished_products: number
+}
+export async function searchErpChips(q: string, site = ''): Promise<ErpChip[]> {
+  const p = new URLSearchParams({ q })
+  if (site) p.set('site', site)
+  return apiFetch(`/erp-bom/search?${p}`)
 }
