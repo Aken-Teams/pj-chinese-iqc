@@ -1986,9 +1986,17 @@ function PassRuleEditor({ draft, onChange, t }: {
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
   const mode = ((draft.pass_rule as string) || 'bin1') as typeof PASS_MODES[number]
+  // Rules the detection sets on its own (大中 "last test filled", 茂矽 "inside
+  // the file's limits"): shown, not offered - nobody picks these by hand.
+  const auto = ['filled', 'limits'].includes(mode as string)
   return (
     <Section title={t('wizard.passTitle')}>
       <div className="flex flex-wrap gap-1.5">
+        {auto && (
+          <span className="border border-accent bg-accent/10 px-2.5 py-1.5 text-[12px] text-accent">
+            {t(`wizard.pass_${mode}`)}
+          </span>
+        )}
         {PASS_MODES.map((m) => (
           <button key={m}
                   onClick={() => onChange({
@@ -2008,12 +2016,12 @@ function PassRuleEditor({ draft, onChange, t }: {
                     px-2.5 py-1.5 leading-relaxed">
         {t(`wizard.passHint_${mode}`)}
       </p>
-      {mode !== 'bin1' && (
+      {mode !== 'bin1' && !auto && (
         <TextField label={t('wizard.passCol')} placeholder="—"
                    value={draft.pass_col ? colName(Number(draft.pass_col)) : ''}
                    onChange={(v) => onChange({ pass_col: colIndex(v) } as Draft)} />
       )}
-      {mode !== 'bin1' && (
+      {mode !== 'bin1' && !auto && (
         <TextField label={t('wizard.passValue')} placeholder="P"
                    value={(draft.pass_value as string) ?? ''}
                    onChange={(v) => onChange({ pass_value: v || null } as Draft)} />

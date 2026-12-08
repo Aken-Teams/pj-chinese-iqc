@@ -75,6 +75,7 @@ def template_columns(fmt: VendorFormat) -> dict[int, str]:
             p = DynamicParser.from_vendor_format("X", fmt)
             grid = p._open(path)
             p._realign(grid)
+            p._follow_row_labels(grid)
             cols = p._param_columns(grid)
             names = p._param_names(grid, cols)
             cols, names = p._drop_graded_copies(grid, cols, names)

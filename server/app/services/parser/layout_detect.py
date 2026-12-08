@@ -743,6 +743,13 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
         if heads == {"P", "F"}:
             return {"pass_rule": "prefix", "pass_col": c, "pass_value": "P",
                     "why": f"第 {c} 欄以 P / F 開頭區分通過與失敗"}
+
+    # No bin, no pass column, but the file states its limits: a die is good
+    # when every reading is inside them. 茂矽 (岡山's answer, 2026-12): judged
+    # on the Control_High / Control_Low pair, which are the limit rows found.
+    if not bin_col and has_limits:
+        return {"pass_rule": "limits", "pass_col": None, "pass_value": "",
+                "why": "沒有 Bin 欄；依檔案上的上下限判定，所有測項都在範圍內為良品"}
     return dominant
 
 
@@ -1075,6 +1082,12 @@ def detect_layout(grid: Grid) -> LayoutDetection:
         det.warnings.append(
             "這個檔案沒有 bin 1，良率改由「%s」判定。若不正確請於進階欄位修改。"
             % rule["why"])
+        if rule["pass_rule"] == "limits" and not bin_c and det.fields.get("electrical_start_col"):
+            # Same need as below: the judged readings stand in for a bin
+            # column, and the rule turns them into good (1) / failed (0).
+            col = det.fields["electrical_start_col"].value
+            det.fields["bin_col"] = Candidate(col, 0.8, rule["why"])
+            det.fields["pass_col"] = Candidate(col, 0.8, rule["why"])
         if rule["pass_rule"] == "filled" and not bin_c:
             # A template must name a bin column; the judged column serves, and
             # the pass rule turns its readings into good (1) / failed (0).

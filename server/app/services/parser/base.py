@@ -44,6 +44,10 @@ class ParseResult:
     # When the wafers were tested, read from the file. None where the file
     # carries no stamp; the trend then falls back to the upload time.
     test_date: Optional[object] = None
+    # 強茂 chip numbers (WAF…) the file names in its header or file name,
+    # k / pcs folded. Identifies the chip when the vendor's own product name
+    # (茂矽 "P40PJ009N60053") is not the site's 型號.
+    wafer_parts: list = field(default_factory=list)
 
 
 class BaseParser(ABC):

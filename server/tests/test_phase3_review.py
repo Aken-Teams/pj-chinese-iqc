@@ -394,3 +394,17 @@ def test_vba_import_records_the_spelling(db):
                                ItemMatch("9 Idss_40", 14, None, 1, False)])
     db.commit()
     assert [(a.sheet_name, a.param_name) for a in db.query(ParamAlias)] == [("3 Igss_20", "Igs_20")]
+
+
+def test_file_chip_number_names_the_model(db):
+    """茂矽 writes its own product name and 強茂's WAF beside it."""
+    from app.routers.upload import _chip_product
+    db.add(ErpBomItem(domain=SITE, wafer_part_no="WAF009287", wafer_type="MSMFB012060CB0-K",
+                      product_part_no="PJ1"))
+    db.commit()
+    assert _chip_product(db, SITE, "P40PJ009N60053", ["WAF009287"]) == "MSMFB012060CB0"
+    assert _chip_product(db, SITE, "P40PJ009N60053", []) is None
+    assert _chip_product(db, "PJXZ", "P40PJ009N60053", ["WAF009287"]) is None   # no ERP there
+    db.add(Product(product_code="P40PJ009N60053", domain=SITE))
+    db.commit()
+    assert _chip_product(db, SITE, "P40PJ009N60053", ["WAF009287"]) is None     # known 型號 wins

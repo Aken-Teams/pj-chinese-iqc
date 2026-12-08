@@ -437,6 +437,36 @@ def _purge_wafer(db: Session, wafer_id: int) -> None:
     db.execute(text("DELETE FROM wafers WHERE id = :w"), {"w": wafer_id})
 
 
+def _chip_product(db: Session, domain: str | None, file_product, wafer_parts) -> str | None:
+    """The site's 型號 for the chip the file names, when the file's own
+    product name is not one of the site's.
+
+    茂矽 writes its own product name (P40PJ009N60053) and 強茂's chip number
+    beside it (WAF009287_OP); 強茂 file their rules under the chip model the
+    ERP 用料表 gives (MSMFB012060CB0). Filed under the vendor's name, the lot
+    met none of its rules. A product the site already has keeps winning, and
+    a site without chip numbers (徐州, 無錫) is never touched.
+    """
+    from app.models.erp_bom import ErpBomItem
+    from app.services.erp_bom import chip_model
+    if not wafer_parts or not domain:
+        return None
+    name = _clean_id(file_product)
+    if name and db.query(Product.id).filter(Product.product_code == name,
+                                            Product.domain == domain).first():
+        return None
+    for waf in wafer_parts:
+        p = (db.query(Product.product_code)
+             .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
+        if p:
+            return p[0]
+        row = (db.query(ErpBomItem.wafer_type)
+               .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
+        if row and chip_model(row[0]):
+            return chip_model(row[0])
+    return None
+
+
 def _wafer_part_for(db: Session, domain: str | None, product_code: str | None,
                     file_name: str | None) -> tuple[str | None, str | None]:
     """(WAF number, 型號 it points to) for the upload preview.
@@ -552,6 +582,9 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     # product in the preview but writing it anyway would be worse than either
     # alone: it created real products named after stray labels ("End Time:")
     # that then had to be cleaned out of 審核規則 by hand.
+    chip = _chip_product(db, domain, result.product_id, getattr(result, "wafer_parts", None))
+    if chip:
+        result.product_id = chip
     product_code = _choose_product(result.product_id, product_code, err) or ""
     lot_code = _clean_id(result.lot_id)
     if not product_code:
@@ -632,12 +665,21 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         lot.test_date = incoming_date
 
     # Limits are per lot, not per file. Keep the first file's and only fill in
-    # parameters the earlier files did not carry.
-    known_params = {
-        r[0] for r in db.query(CpSpec.param_name).filter(CpSpec.lot_id == lot.id).all()
-    }
+    # parameters the earlier files did not carry - unless this file replaces
+    # wafers already on the lot: then it is a corrected reading of the same
+    # data, and keeping the old limits kept whatever the first read got wrong
+    # (莫迅 L00698: bias settings read as limits stayed after the fix).
+    replacing = merged_into_existing and bool(
+        {w for (w,) in db.query(Wafer.wafer_id).filter(Wafer.lot_id == lot.id)}
+        & {pw.wafer_id for pw in result.wafers})
+    known = {s.param_name: s for s in db.query(CpSpec).filter(CpSpec.lot_id == lot.id).all()}
+    known_params = set(known)
     for spec in result.cp_specs:
         if spec.param_name in known_params:
+            if replacing:
+                old = known[spec.param_name]
+                old.lower_limit, old.upper_limit, old.unit = (
+                    spec.lower_limit, spec.upper_limit, spec.unit)
             continue
         known_params.add(spec.param_name)
         db.add(CpSpec(
@@ -818,9 +860,14 @@ async def upload_cp_data(
     owner = _product_vendor(db, _clean_id(preview.get("productId")), getattr(user, "domain", None))
     if owner is not None:
         det_vendor = owner.code
+    site_domain = getattr(user, "domain", None)
+    chip = _chip_product(db, site_domain, preview.get("productId"), preview.get("waferParts"))
+    if chip:
+        preview["productId"] = chip
     chosen_product = _choose_product(preview.get("productId"), product, err)
-    waf, suggested = _wafer_part_for(db, getattr(user, "domain", None), chosen_product,
-                                     file.filename)
+    waf, suggested = _wafer_part_for(db, site_domain, chosen_product, file.filename)
+    if not waf and preview.get("waferParts"):
+        waf = preview["waferParts"][0]
     existing = _existing_lot(db, chosen_product, _clean_id(preview.get("lotId")),
                              getattr(user, "domain", None), preview.get("waferIds"))
 

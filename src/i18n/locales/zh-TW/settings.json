@@ -564,7 +564,11 @@
     "sameKeepHint": "不另建模板，這份檔案加入它的樣本",
     "sameCreate": "仍要另建新模板",
     "sameSafe": "都不會影響已設定的審核規則",
-    "sameCancel": "返回修改"
+    "sameCancel": "返回修改",
+    "pass_filled": "最後測項有值",
+    "passHint_filled": "檔案沒有 Bin 欄，最後一個測項有讀值代表全部測項都通過（大中）。系統自動判斷。",
+    "pass_limits": "依檔案上下限",
+    "passHint_limits": "檔案沒有 Bin 欄，所有測項都在檔案寫的上下限內才算良品；沒有讀值的算不良（茂矽）。系統自動判斷。"
   },
   "thresholds": {
     "title": "判定門檻",

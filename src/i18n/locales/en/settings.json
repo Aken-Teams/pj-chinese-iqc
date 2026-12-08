@@ -564,7 +564,11 @@
     "sameKeepHint": "No new template; this file is added to its samples",
     "sameCreate": "Create a new template anyway",
     "sameSafe": "Neither changes existing review rules",
-    "sameCancel": "Back"
+    "sameCancel": "Back",
+    "pass_filled": "Last test has a reading",
+    "passHint_filled": "No bin column; a reading in the last test means every test passed. Set automatically.",
+    "pass_limits": "Inside the file's limits",
+    "passHint_limits": "No bin column; a die is good when every test is inside the limits the file states, a missing reading fails. Set automatically."
   },
   "thresholds": {
     "title": "Thresholds",

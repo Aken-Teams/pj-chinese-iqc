@@ -323,7 +323,32 @@ class DynamicParser(BaseParser):
         elif src == "sheet":
             # Unmerged (one matching sheet only): that sheet is the wafer.
             raw = grid.sheet_used
+        if src in ("single", "filename") and raw and not self.WAFER_ID_PATTERN:
+            # 晶新微 names a file <lot>-<wafer>[.<date>] - Z2V4DB-25A1578-23.260610
+            # under lot Z2V4DB-25A1578: the wafer is the number after the lot,
+            # not the whole name (岡山's answer, 2026-12).
+            lot = self._meta_value(
+                grid, self.LOT_ID_CELL, self.LOT_ID_LABEL, self.LOT_ID_COL,
+                self.LOT_ID_PATTERN, self.LOT_ID_FILENAME_PATTERN, filepath, self.LOT_ID_SHEET)
+            raw = _wafer_after_lot(str(raw), lot) or raw
         return self._apply_pattern(raw)
+
+    def _wafer_parts(self, grid: Grid, filepath: str) -> list[str]:
+        """WAF chip numbers in the file name and the cells above the dies."""
+        from app.services.wafer_part import canonical, find_all
+        found = list(find_all(os.path.basename(filepath or "")))
+        top = min((self.DATA_START_ROW or 1) - 1, 40)
+        for r in range(1, max(top, 0) + 1):
+            for c in range(1, 31):
+                v = grid.cell(r, c)
+                if isinstance(v, str) and "WAF" in v.upper():
+                    found += find_all(v)
+        out = []
+        for w in found:
+            w = canonical(w)
+            if w and w not in out:
+                out.append(w)
+        return out
 
     def _row_wafer(self, grid: Grid, row: int, file_wafer: str | None) -> str | None:
         """Wafer of one data row, for the sources not read row by row."""
@@ -525,9 +550,62 @@ class DynamicParser(BaseParser):
                 return d
         return 0
 
+    # Labels that name a limit / unit row in the column left of the tests.
+    # Not "Min" / "Max": those head the statistics rows (莫迅 avg/std/Min/Max).
+    _ROW_LABELS = {
+        "LOWER_LIMIT_ROW": re.compile(r"^(low|lower|lo)[\s_-]*(limit|lim|spec)|^lsl$|^limit[\s_-]*(low|lo|l)$|下限"),
+        "UPPER_LIMIT_ROW": re.compile(r"^(up|upper|hi|high)[\s_-]*(limit|lim|spec)|^usl$|^limit[\s_-]*(up|hi|h|u)$|上限"),
+        "UNIT_ROW": re.compile(r"^units?$|^單位$|^单位$"),
+    }
+
+    def _follow_row_labels(self, grid: Grid) -> int:
+        """Find the limit and unit rows by their labels when the file has
+        more rows above them than the template's sample.
+
+        莫迅's -Data.xls is read by 新順微's template (same tester), but 莫迅
+        writes two more bias rows (Bias2, Bias3): LowLimit / UpLimit / Unit sit
+        two rows lower, so the fixed rows read bias settings as limits ("060V"
+        as a lower limit, Rds_4.5's "4.5" as one) and the "Max" statistics row
+        as a die. Every one of those rows is labelled in column A, so a row is
+        moved only when its own label is wrong and the right label is nearby.
+        When all of them moved by the same amount the dies did too.
+        Returns that common shift (0 when nothing moved).
+        """
+        hr = self.HEADER_ROW
+        if not hr:
+            return 0
+        label_cols = range(1, max(2, min((self.ELECTRICAL_START_COL or 2), 7)))
+
+        def label(r: int) -> str:
+            for c in label_cols:
+                v = grid.cell(r, c)
+                if v is not None and str(v).strip() and to_float(v) is None:
+                    return re.sub(r"\s+", " ", str(v).strip().lower())
+            return ""
+
+        moves = {}
+        for field, pat in self._ROW_LABELS.items():
+            row = getattr(self, field)
+            if not row or pat.search(label(row)):
+                continue
+            hits = [r for r in range(hr + 1, hr + 16) if pat.search(label(r))]
+            if len(hits) == 1:
+                moves[field] = hits[0] - row
+        for field, d in moves.items():
+            setattr(self, field, getattr(self, field) + d)
+        shifts = set(moves.values())
+        if len(moves) >= 2 and len(shifts) == 1:
+            d = shifts.pop()
+            if self.DATA_START_ROW and self.DATA_START_ROW + d > max(
+                    getattr(self, f) or 0 for f in self._ROW_LABELS):
+                self.DATA_START_ROW += d
+            return d
+        return 0
+
     def preview(self, filepath: str) -> dict:
         grid = self._open(filepath)
         self._realign(grid)
+        self._follow_row_labels(grid)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
         param_cols, param_names = self._drop_graded_copies(
@@ -547,6 +625,9 @@ class DynamicParser(BaseParser):
                     break
                 continue
             blank_run = 0
+            if (self.WAFER_ID_SOURCE == "column" and self.WAFER_ID_COL
+                    and self._marker_row(grid, r, param_cols)):
+                continue      # 茂矽's "01" line opening a wafer is not a die
             row_count += 1
             # A row inside the data region whose bin is not a number is not a
             # die. It means DATA_START_ROW is pointing above the real data, at
@@ -588,6 +669,7 @@ class DynamicParser(BaseParser):
             "paramNames": param_names,
             "waferIdSource": self.WAFER_ID_SOURCE,
             "waferIds": sorted(wafer_ids)[:50],
+            "waferParts": self._wafer_parts(grid, filepath),
             "testDate": self._test_date(grid),
             "sheetUsed": grid.sheet_used,
             "sheets": grid.sheets,
@@ -598,6 +680,7 @@ class DynamicParser(BaseParser):
     def parse(self, filepath: str) -> ParseResult:
         grid = self._open(filepath)
         self._realign(grid)
+        self._follow_row_labels(grid)
         param_cols = self._param_columns(grid)
         param_names = self._param_names(grid, param_cols)
         param_cols, param_names = self._drop_graded_copies(
@@ -638,6 +721,8 @@ class DynamicParser(BaseParser):
 
         file_wafer = (self._file_wafer_id(grid, filepath)
                       if self.WAFER_ID_SOURCE != "column" else None)
+        limit_map = {c.param_name: (c.lower_limit, c.upper_limit) for c in cp_specs
+                     if c.lower_limit is not None or c.upper_limit is not None}
 
         wafers_dict: dict[str, list[ParsedDie]] = {}
         mark_lot_id = None
@@ -678,11 +763,25 @@ class DynamicParser(BaseParser):
             bin_num = to_float(bin_val)
             bin_num = int(bin_num) if bin_num is not None else 0
 
+            if self.PASS_RULE == "limits":
+                # 茂矽: no bin; good means every test with a limit is inside it.
+                # A missing reading cannot be shown to pass.
+                ok = True
+                for pname, col in zip(param_names, param_cols):
+                    lo_hi = limit_map.get(pname)
+                    if not lo_hi:
+                        continue
+                    v = to_float(grid.cell(r, col))
+                    if v is None or (lo_hi[0] is not None and v < lo_hi[0]) or (
+                            lo_hi[1] is not None and v > lo_hi[1]):
+                        ok = False
+                        break
+                bin_num = 1 if ok else 0
             # Normalised here, once, rather than taught to every place that
             # reads a bin. The system means "this die is good" by bin 1, and
             # review, yield, SPC and the wafer map all read it that way; a
             # second notion of passing would have to reach all of them.
-            if self.PASS_RULE != "bin1" and self.PASS_COL:
+            if self.PASS_RULE not in ("bin1", "limits") and self.PASS_COL:
                 raw = grid.cell(r, self.PASS_COL)
                 text = "" if raw is None else str(raw).strip()
                 want = self.PASS_VALUE.lower()
@@ -720,6 +819,8 @@ class DynamicParser(BaseParser):
         ]
 
         lot_id = self._lot_without_own_wafer(lot_id, wafers_dict.keys())
+        _magnitude_limits(cp_specs, wafers)
+        wafer_parts = self._wafer_parts(grid, filepath)
 
         return ParseResult(
             product_id=product_id or "",
@@ -732,4 +833,40 @@ class DynamicParser(BaseParser):
             param_names=param_names,
             total_rows=total_rows,
             test_date=self._test_date(grid),
+            wafer_parts=wafer_parts,
         )
+
+
+def _magnitude_limits(cp_specs, wafers) -> None:
+    """A negative upper limit with no lower one, meant as a size: "|I| <= 80nA".
+
+    莫迅 / 新順微 testers write a negative-bias test's limit with its sign -
+    "4 Igss_-20  UpLimit -80.00nA" - over readings of -5.6nA to 0. Read
+    literally (reading <= -80nA) every good die fails. Some parts do mean it
+    literally (a P-channel Vth "<= -0.5V"), so the good dies decide: the limit
+    becomes a lower bound only when they nearly all fail it as written and
+    nearly all pass it as a size.
+    """
+    for spec in cp_specs:
+        up = spec.upper_limit
+        if spec.lower_limit is not None or up is None or up >= 0:
+            continue
+        vals = [d.electrical.get(spec.param_name) for w in wafers for d in w.dies if d.bin == 1]
+        vals = [v for v in vals if v is not None]
+        if len(vals) < 5:
+            continue
+        literal = sum(1 for v in vals if v <= up) / len(vals)
+        as_size = sum(1 for v in vals if v >= up) / len(vals)
+        if literal < 0.5 and as_size >= 0.9:
+            spec.lower_limit, spec.upper_limit = up, None
+
+
+def _wafer_after_lot(name: str, lot) -> str | None:
+    """The wafer number in a file name that opens with its lot: "<lot>-23..."."""
+    lot = str(lot or "").strip()
+    if len(lot) < 4 or not name.upper().startswith(lot.upper()) or len(name) <= len(lot) + 1:
+        return None
+    if name[len(lot)] not in "-_ #.":
+        return None
+    m = re.match(r"(\d{1,3})(?!\d)", name[len(lot) + 1:])
+    return m.group(1) if m else None

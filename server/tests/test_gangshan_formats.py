@@ -195,3 +195,26 @@ def test_chuangyuan_vertical_limit_table():
     assert specs["VB1"] == (51.0, 64.0, "V")
     assert specs["VF1"] == (250.0, 340.0, "mV")
     assert specs["DV"] == (0.0, 2.0, "V")
+
+
+MOSPEC = os.path.join(os.path.dirname(__file__), "..", "..", "data", "CP Data", "資料彙整",
+                      "1.供應商格式", "05.茂矽", "NP92384.raw.xls")
+
+
+@pytest.mark.skipif(not os.path.exists(MOSPEC), reason="sample missing")
+def test_mospec_judged_on_control_limits():
+    """茂矽 (岡山's answer, 2026-12): no bin; a die is good inside Control_High /
+    Control_Low. The 3 dies the tester stopped on (no reading) fail."""
+    from app.services.parser.grid import open_grid
+    from app.services.parser.layout_detect import detect_layout
+    from app.services.parser.dynamic_parser import DynamicParser
+    det = detect_layout(open_grid(MOSPEC))
+    f = {k: getattr(v, "value", v) for k, v in det.fields.items()}
+    assert (f["pass_rule"], f["upper_limit_row"], f["lower_limit_row"]) == ("limits", 6, 7)
+    assert det.missing == []
+    keep = DynamicParser.__init__.__code__.co_varnames
+    p = DynamicParser("MOSPEC", **{k: v for k, v in f.items() if k in keep and v is not None})
+    r = p.parse(MOSPEC)
+    assert len(r.wafers) == 25
+    assert sum(w.gross_die for w in r.wafers) == 1250
+    assert sum(w.bin1_count for w in r.wafers) == 1247
