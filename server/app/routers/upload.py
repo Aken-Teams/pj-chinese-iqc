@@ -504,7 +504,7 @@ def _wafer_part_for(db: Session, domain: str | None, product_code: str | None,
         return (row[0] if row else None), None
     found = find_all(file_name or "")
     if not found:
-        return None, None
+        return _erp_model_from_name(db, domain, file_name)
     waf = canonical(found[0])
     p = (db.query(Product)
          .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
@@ -523,6 +523,33 @@ def _parse_lots(parser, path: str) -> list:
         if results:
             return results
     return [parser.parse(path)]
+
+
+def _erp_model_from_name(db: Session, domain: str | None,
+                         file_name: str | None) -> tuple[str | None, str | None]:
+    """(WAF, 型號) when the file name carries the vendor's own code for a chip
+    that the ERP 用料表 writes in brackets: 博盛 names a file
+    "PM002A-NDVS-C7-CGNGL0-01.csv", the 用料表 MSG80N040(PM002A-NDVS)-K.
+    Taken only when exactly one chip matches."""
+    import re as _re
+    from app.models.erp_bom import ErpBomItem
+    from app.services.erp_bom import chip_model
+    stem = os.path.splitext(os.path.basename(file_name or ""))[0].upper()
+    if not domain or len(stem) < 6:
+        return None, None
+    hits: dict[str, str] = {}
+    for waf, wtype in (db.query(ErpBomItem.wafer_part_no, ErpBomItem.wafer_type)
+                       .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_type.like("%(%)%"))
+                       .distinct()):
+        m = _re.search(r"\(([^()]{6,})\)", wtype or "")
+        if m and m.group(1).upper() in stem:
+            model = chip_model(wtype)
+            if model:
+                hits[model] = waf
+    if len(hits) != 1:
+        return None, None
+    model, waf = next(iter(hits.items()))
+    return waf, model
 
 
 def _current_lot(db: Session, lot_code: str, product_id: int, domain: str | None):
@@ -611,6 +638,12 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         result.product_id = chip
     product_code = _choose_product(result.product_id, product_code, err) or ""
     lot_code = _clean_id(result.lot_id)
+    if not product_code:
+        # The file names no 型號, but its name may carry the vendor's own
+        # code for the chip (博盛 "PM002A-NDVS-C7-CGNGL0-01.csv").
+        _waf, named = _erp_model_from_name(db, domain, file_name)
+        if named:
+            product_code = named
     if not product_code:
         product_code = f"{result.vendor_code}_default"
 

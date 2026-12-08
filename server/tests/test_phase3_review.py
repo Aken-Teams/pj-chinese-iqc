@@ -421,3 +421,17 @@ def test_vendor_model_without_plating_mark_finds_the_erp_chip(db):
     assert _chip_product(db, SITE, "BZX84C6V2", []) == "BZX84C6V2(Sn)"
     assert _chip_product(db, SITE, "T89", []) is None
     assert _chip_product(db, SITE, "BZX84", []) is None            # many fit: not guessed
+
+
+def test_vendor_code_in_the_file_name_finds_the_erp_chip(db):
+    """博盛 names its file after its own chip code, which the ERP 用料表 writes
+    in brackets: PM002A-NDVS-C7-CGNGL0-01.csv -> MSG80N040(PM002A-NDVS)."""
+    from app.routers.upload import _erp_model_from_name, _wafer_part_for
+    for waf, wt in (("WAF008691", "MSG80N040(PM002A-NDVS)-K"), ("WAF007937", "MSG10N060(PM002A-NFVS)-K")):
+        db.add(ErpBomItem(domain=SITE, wafer_part_no=waf, wafer_type=wt, wafer_vendor="博盛",
+                          product_part_no="X"))
+    db.commit()
+    assert _erp_model_from_name(db, SITE, "PM002A-NDVS-C7-CGNGL0-01.csv") == ("WAF008691", "MSG80N040(PM002A-NDVS)")
+    assert _wafer_part_for(db, SITE, None, "PM002A-NDVS-C7-CGNGL0-01.csv") == ("WAF008691", "MSG80N040(PM002A-NDVS)")
+    assert _erp_model_from_name(db, SITE, "PM002A-C7-CGNGL0-01.csv") == (None, None)   # both fit: not guessed
+    assert _erp_model_from_name(db, "PJXZ", "PM002A-NDVS-C7.csv") == (None, None)
