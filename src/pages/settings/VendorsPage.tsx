@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
+import { Plus, Search, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
@@ -801,8 +801,10 @@ function FormatRow({
   )
 }
 
-function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
+function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, matched }: {
   vendor: Vendor
+  /** Template ids a search matched: the card opens and marks them. */
+  matched?: Set<number>
   siteFilter: string
   onDeleted: () => void
   /** The vendor as the server returned it. Renaming reused onDeleted at first,
@@ -859,8 +861,10 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
     }
   }
 
+  // Also when it turns true later: a search's results arrive after the card
+  // for the typed text is already on screen.
   useEffect(() => {
-    if (defaultOpen) void loadFormats()
+    if (defaultOpen) { setExpanded(true); void loadFormats() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultOpen])
 
@@ -1040,13 +1044,19 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
 
           {/* Format rows */}
           <div className="px-5 pb-5 pt-3 flex flex-col gap-2">
-            {formats.length === 0 && !addingNew && (
+            {/* Only once loaded: while the list is on its way it is not empty,
+                and "尚無格式模板" over a vendor with two read as a wrong answer. */}
+            {!loaded && (
+              <p className="text-sm text-text-muted py-1">{t('vendors.loadingFormats')}</p>
+            )}
+            {loaded && formats.length === 0 && !addingNew && (
               <p className="text-sm text-text-muted py-1">{t('vendors.noFormats')}</p>
             )}
 
             {formats.map((fmt) => (
+              <div key={fmt.id}
+                   className={matched?.has(fmt.id) ? 'outline outline-2 outline-accent/60 outline-offset-2' : undefined}>
               <FormatRow
-                key={fmt.id}
                 fmt={fmt}
                 vendorId={vendor.id}
                 vendorCode={vendor.code}
@@ -1058,6 +1068,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
                 onReload={reloadFormats}
                 onAskImport={offerImport}
               />
+              </div>
             ))}
 
             {addingNew && (
@@ -1129,20 +1140,37 @@ export default function VendorsPage() {
   // The code was another site's vendor and this site was linked to it.
   const [linked, setLinked] = useState<{ code: string; name: string } | null>(null)
   const [page, setPage] = useState(1)
+  // Search box: vendor code / name, template name, or a sample's file name.
+  const [query, setQuery] = useState('')
+  const [searched, setSearched] = useState('')
+  // One vendor picked from the dropdown ('' = all). Its options are every
+  // vendor of the site, not what the search left, so they come separately.
+  const [pick, setPick] = useState('')
+  const [allVendors, setAllVendors] = useState<Vendor[]>([])
+  useEffect(() => {
+    getVendors(filterSite).then(setAllVendors)
+  }, [filterSite])
 
   useEffect(() => {
     // Page 1 for a new filter, set here rather than in an effect on
     // `filterSite` — a second effect writing state after this one lands is the
     // cascading-render pattern the linter flags elsewhere in this file.
     setPage(1)
-    getVendors(filterSite).then(setVendors)
-  }, [filterSite])
+    getVendors(filterSite, searched).then(setVendors)
+  }, [filterSite, searched])
+
+  // Typed text is sent a moment after the last key, not on every keystroke.
+  useEffect(() => {
+    const h = setTimeout(() => { setSearched(query.trim()); setPage(1) }, 300)
+    return () => clearTimeout(h)
+  }, [query])
 
   const PER_PAGE = 10
-  const pageCount = Math.max(1, Math.ceil(vendors.length / PER_PAGE))
+  const listed = pick ? vendors.filter((v) => String(v.id) === pick) : vendors
+  const pageCount = Math.max(1, Math.ceil(listed.length / PER_PAGE))
   // A deletion can empty the last page; clamp on read rather than in an effect.
   const current = Math.min(page, pageCount)
-  const shown = vendors.slice((current - 1) * PER_PAGE, current * PER_PAGE)
+  const shown = listed.slice((current - 1) * PER_PAGE, current * PER_PAGE)
 
   async function addVendor() {
     if (!newCode.trim() || !newName.trim()) return
@@ -1182,6 +1210,31 @@ export default function VendorsPage() {
           }
         />
         <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 border border-border-light bg-bg-card px-3 py-2 w-72
+                            focus-within:border-accent">
+            <Search size={15} className="text-text-muted shrink-0" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('vendors.searchPlaceholder')}
+              className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-text-muted"
+            />
+            {query && (
+              <button onClick={() => setQuery('')} className="text-text-muted hover:text-text-primary cursor-pointer"
+                      aria-label={t('vendors.searchClear')}>
+                <X size={14} />
+              </button>
+            )}
+          </label>
+          <Select
+            className="w-44"
+            value={pick}
+            onChange={(v) => { setPick(v); setPage(1) }}
+            options={[
+              { value: '', label: t('vendors.filterAll') },
+              ...allVendors.map((v) => ({ value: String(v.id), label: `${v.code}  ${v.name}` })),
+            ]}
+          />
           {isAdmin && (
             <Select
               className="w-32"
@@ -1266,12 +1319,18 @@ export default function VendorsPage() {
             </button>
           </div>
         )}
+        {(searched || pick) && listed.length === 0 && (
+          <p className="px-1 py-6 text-center text-sm text-text-muted">
+            {searched ? t('vendors.searchNone', { q: searched }) : t('vendors.filterNone')}
+          </p>
+        )}
         {shown.map((v) => (
           <VendorCard
-            key={v.id}
+            key={`${v.id}:${searched}:${pick}`}
             vendor={v}
             siteFilter={filterSite}
-            defaultOpen={v.code === justCreated}
+            matched={v.matchedTemplates?.length ? new Set(v.matchedTemplates.map((m) => m.id)) : undefined}
+            defaultOpen={v.code === justCreated || !!v.matchedTemplates?.length || String(v.id) === pick}
             onDeleted={() => setVendors((prev) => prev.filter((x) => x.id !== v.id))}
             onRenamed={(saved) => setVendors((prev) =>
               prev.map((x) => (x.id === saved.id ? { ...x, name: saved.name } : x)))}
@@ -1283,8 +1342,8 @@ export default function VendorsPage() {
             <span className="text-[12px] text-text-muted">
               {t('vendors.pageOf', {
                 from: (current - 1) * PER_PAGE + 1,
-                to: Math.min(current * PER_PAGE, vendors.length),
-                total: vendors.length,
+                to: Math.min(current * PER_PAGE, listed.length),
+                total: listed.length,
               })}
             </span>
             <div className="flex items-center gap-1">

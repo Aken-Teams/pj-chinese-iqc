@@ -35,6 +35,8 @@ class VendorResponse(BaseModel):
     # Sites that have at least one template. "" stands for an unassigned
     # template, which every site may use.
     formatDomains: list[str] = []
+    # With a search: the caller's templates whose name or sample file matched.
+    matchedTemplates: list[dict] = []
     # Sites with a template THIS caller can actually use — formatDomains
     # filtered the same way the upload path filters templates. This is what the
     # list badges show: the old badges came from `domains`, which records who

@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/vendors", tags=["vendors"])
 
 @router.get("", response_model=list[VendorResponse])
 def list_vendors(site: str = "", db: Session = Depends(get_db),
-                 user: User = Depends(get_current_user)):
+                 user: User = Depends(get_current_user), q: str = ""):
     """List vendors visible to the caller's site. A vendor with NO site links is
     unassigned and visible to everyone; otherwise a site user sees only vendors
     linked to their domain. Admin sees all (optionally narrowed by `site`)."""
@@ -60,8 +60,32 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
                 fmap[vid].append(tag)
 
     admin = can_see_all_domains(user)
+    # Search: a vendor's code or name, or the name or sample file of a template
+    # the caller can see - "L00698" finds 莫迅, 綠星 finds 绿星. The templates
+    # that matched come back so the list can open them.
+    from app.services.vba_import import _name_key
+    key = _name_key(q)
+    hits: dict[int, list[dict]] = defaultdict(list)
+    if key:
+        samples: dict[int, list[str]] = defaultdict(list)
+        for fid, fname in db.query(VendorFormatSample.vendor_format_id, VendorFormatSample.file_name).all():
+            samples[fid].append(fname or "")
+        own = None if admin else (user.domain if user else None)
+        for f in db.query(VendorFormat).all():
+            sites = [f.domain or "", *shared.get(f.id, [])]
+            if admin and site and site not in sites:
+                continue
+            if not admin and user is not None and not (own and own in sites):
+                continue
+            via = next((n for n in [f.format_name or "", *samples.get(f.id, [])]
+                        if key in _name_key(n)), None)
+            if via is not None:
+                hits[f.vendor_id].append({"id": f.id, "name": f.format_name, "domain": f.domain,
+                                          "via": None if via == f.format_name else via})
     out = []
     for v in db.query(Vendor).order_by(Vendor.code).all():
+        if key and v.id not in hits and key not in _name_key(v.code) and key not in _name_key(v.name):
+            continue
         vdomains = sorted(dmap.get(v.id, []))
         if not admin and user is not None:
             visible = (not vdomains) or (user.domain in vdomains)
@@ -90,6 +114,7 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
             formatCount=sum(fcount.get((v.id, d), 0) for d in usable),
             formatDomains=shown_sites,
             templateSites=usable,
+            matchedTemplates=hits.get(v.id, []),
         ))
     return out
 

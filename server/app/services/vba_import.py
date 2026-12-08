@@ -110,8 +110,8 @@ class Resolution:
 
 # Traditional -> simplified, for the characters in supplier names: the ERP
 # report writes 廣閎 / 綠星 / 新順微, the vendor list 广闳 / 绿星 / 新顺微.
-_T2S = str.maketrans("廣閎綠順東強創圓陽漢蘭華電體導達實億鴻聯興門進發業國際龍長豐輝與韓觀傑銳邁場勝佳鈞",
-                     "广闳绿顺东强创圆阳汉兰华电体导达实亿鸿联兴门进发业国际龙长丰辉与韩观杰锐迈场胜佳钧")
+_T2S = str.maketrans("廣閎綠順東強創圓陽漢蘭華電體導達實億鴻聯興門進發業國際龍長豐輝與韓觀傑銳邁場勝佳鈞納潔錫蘇寧開環灣廠臺訊樣規數據號"
+                     , "广闳绿顺东强创圆阳汉兰华电体导达实亿鸿联兴门进发业国际龙长丰辉与韩观杰锐迈场胜佳钧纳洁锡苏宁开环湾厂台讯样规数据号")
 
 
 def _name_key(name: str | None) -> str:

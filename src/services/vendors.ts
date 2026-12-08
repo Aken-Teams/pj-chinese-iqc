@@ -19,6 +19,9 @@ export interface Vendor {
    *  badges show, so they describe what is inside the vendor rather than who
    *  created it. A site user only ever sees their own here. */
   templateSites?: string[]
+  /** With a search: the caller's templates whose name or sample file matched;
+   *  `via` is the sample file name when that is what matched. */
+  matchedTemplates?: { id: number; name: string; domain: string | null; via: string | null }[]
 }
 
 /**
@@ -179,9 +182,12 @@ export async function copyVendorFormat(
   })
 }
 
-export async function getVendors(site?: string): Promise<Vendor[]> {
-  const qs = site ? `?site=${encodeURIComponent(site)}` : ''
-  return apiFetch(`/vendors${qs}`)
+export async function getVendors(site?: string, q?: string): Promise<Vendor[]> {
+  const params = new URLSearchParams()
+  if (site) params.set('site', site)
+  if (q && q.trim()) params.set('q', q.trim())
+  const qs = params.toString()
+  return apiFetch(`/vendors${qs ? `?${qs}` : ''}`)
 }
 
 export async function createVendor(data: { code: string; name: string }): Promise<Vendor> {
