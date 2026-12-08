@@ -169,5 +169,15 @@
     "verdict": "判定",
     "param": "测项",
     "wafer": "片号"
-  }
+  },
+  "pat": {
+    "title": "PAT / SYL / SBL",
+    "version": "依 PAT 管制值 V{{v}}（SYL {{syl}}）",
+    "byWafer": "各片明细",
+    "waiting": "PAT 管制值累积中：{{lots}} / {{needLots}} 批、{{wafers}} / {{needWafers}} 片，达到后自动计算第一版。",
+    "notRun": "这批还没有 PAT 结果，执行审核后会判定。",
+    "yield": "PAT 良率",
+    "fail": "PAT 不良"
+  },
+  "exportReport": "导出良率报告 Excel"
 }

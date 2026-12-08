@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle, Library, FileSpreadsheet, Database } from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle, Library, FileSpreadsheet, Database, Activity } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -22,7 +22,8 @@ import { getPackagingSpecs } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
 import { useConfirm } from '@/components/ui/useConfirm'
 import OverflowMenu from '@/components/ui/OverflowMenu'
-import { CpLibraryModal, ErpImportModal, VbaImportModal } from '@/components/settings/SpecSourceModals'
+import { CpLibraryModal, ErpImportModal, PatModal, VbaImportModal } from '@/components/settings/SpecSourceModals'
+import { patSettingsFor } from '@/services/pat'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
@@ -1162,6 +1163,14 @@ function RuleGroupCard({
   onCpAdopted: () => void
 }) {
   const [cpOpen, setCpOpen] = useState(false)
+  // 強茂 PAT: the button shows only where the site has PAT on.
+  const [patOpen, setPatOpen] = useState(false)
+  const [patOn, setPatOn] = useState(false)
+  useEffect(() => {
+    let live = true
+    if (group.domain) patSettingsFor(group.domain).then((s) => { if (live) setPatOn(!!s?.enabled) })
+    return () => { live = false }
+  }, [group.domain])
   const { t } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
@@ -1248,6 +1257,16 @@ function RuleGroupCard({
           >
             <Library size={14} />
           </button>
+          {patOn && (
+            <button onClick={() => setPatOpen(true)} className="p-1.5 text-text-muted hover:text-accent cursor-pointer"
+                    title={t('pat.button')}>
+              <Activity size={14} />
+            </button>
+          )}
+          {patOpen && (
+            <PatModal productId={group.productId} site={group.domain ?? ''}
+                      label={group.displayName || group.productCode} onClose={() => setPatOpen(false)} />
+          )}
           {cpOpen && (
             <CpLibraryModal productId={group.productId}
                             label={group.displayName || group.productCode}

@@ -88,6 +88,10 @@ def run_review(req: ReviewExecuteRequest, db: Session = Depends(get_db), user: U
     before = lot.judgement
     results = execute_review(db, req.lot_id, req.params)
     verdict, value = judge_lot(db, lot, user=user, note=note)
+    # 強茂: recalculate PAT / SYL / SBL when enough lots have built up, then
+    # judge this lot against it. Nothing happens on a site with PAT off.
+    from app.services import pat as pat_service
+    pat_service.run_for_lot(db, lot, user.id)
 
     moved = "" if before == verdict else "（原 %s）" % _VERDICT_ZH.get(before, before or "未判定")
     audit.record(
@@ -159,6 +163,8 @@ def run_batch_review(req: BatchReviewRequest, db: Session = Depends(get_db), use
             results = execute_review(db, lot_id)
             before = lot.judgement
             verdict, value = judge_lot(db, lot, user=user, note="批量審核")
+            from app.services import pat as pat_service
+            pat_service.run_for_lot(db, lot, user.id)
             audit.record(
                 db, user, "execute_review", audit.REVIEW, lot.id, domain=lot.domain,
                 summary="%s 批量判定 %s" % (lot.lot_id, _VERDICT_ZH.get(verdict, verdict or "—")),

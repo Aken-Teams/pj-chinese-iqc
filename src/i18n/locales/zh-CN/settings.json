@@ -780,5 +780,26 @@
     "vbaSetting_edge_bins": "Edge Die Bin",
     "vbaSetting_accept_yield": "允收良率",
     "vbaWas": "原"
+  },
+  "pat": {
+    "title": "PAT 管制值 — {{name}}",
+    "sub": "PAT = 中位数 ± 倍数 × IQR／1.35；SYL = 平均 − 倍数 × σ（每片 PAT 良率）；SBL = 平均 + 倍数 × σ（每片各类不良数）／总 Die。设定为整个厂区共用。",
+    "enabled": "启用 PAT",
+    "every": "每累积",
+    "lots": "批 且",
+    "wafers": "片重算",
+    "save": "保存设定",
+    "pending": "上次计算后累积：{{lots}} / {{needLots}} 批、{{wafers}} / {{needWafers}} 片",
+    "recalc": "立即计算",
+    "recalcHint": "不等累积条件，用上次计算后的批次马上算一版（例如第一版的基准不足十批时）",
+    "none": "还没有管制值。累积到条件后，执行审核时会自动计算。",
+    "basis": "{{lots}} 批、{{wafers}} 片",
+    "manual": "手动",
+    "auto": "自动",
+    "category": "类别",
+    "lower": "下限",
+    "upper": "上限",
+    "lotsUsed": "参与批次：",
+    "button": "PAT 管制值"
   }
 }

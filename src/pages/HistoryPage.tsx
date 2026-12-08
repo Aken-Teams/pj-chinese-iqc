@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PageHeader from '@/components/layout/PageHeader'
-import { Download, Search, Loader2, FileText } from 'lucide-react'
+import { Download, Search, Loader2, FileText, FileSpreadsheet } from 'lucide-react'
+import { downloadYieldReport } from '@/services/pat'
 import SearchSelect from '@/components/ui/SearchSelect'
 import { getHistory, lotCode, getLotFilterOptions, type HistoryRow, type HistoryResponse } from '@/services/history'
 import { getVendors, getProducts, type Product } from '@/services/vendors'
@@ -112,6 +113,7 @@ export default function HistoryPage() {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [page, setPage] = useState(1)
+  const [reportError, setReportError] = useState('')
   const [allItems, setAllItems] = useState<HistoryRow[]>([])
   const [vendorCodes, setVendorCodes] = useState<string[]>([])
   const [products, setProducts] = useState<Product[]>([])
@@ -362,6 +364,7 @@ export default function HistoryPage() {
           </div>
         ) : (
           <>
+            {reportError && <p className="mt-3 text-[12px] text-error">{reportError}</p>}
             <table className="w-full mt-4">
               <thead>
                 <tr className="border-b border-border-light">
@@ -373,6 +376,7 @@ export default function HistoryPage() {
                   <th className="text-left text-[11px] font-bold text-text-tertiary tracking-[1px] uppercase py-2.5 pr-4">{t('table.wafers')}</th>
                   <th className="text-left text-[11px] font-bold text-text-tertiary tracking-[1px] uppercase py-2.5 pr-4">{t('table.avgYield')}</th>
                   <th className="text-left text-[11px] font-bold text-text-tertiary tracking-[1px] uppercase py-2.5">{t('table.status')}</th>
+                  <th className="w-10" />
                 </tr>
               </thead>
               <tbody>
@@ -392,9 +396,19 @@ export default function HistoryPage() {
                         'bg-badge-fail text-error'
                       }`}>{row.status}</span>
                     </td>
+                    <td className="py-3 text-right">
+                      {/* 「<lot>批良率結果.xlsx」, once the lot has been reviewed. */}
+                      {row.reviewed && (
+                        <button type="button" title={t('report')} aria-label={t('report')}
+                                onClick={() => downloadYieldReport(row.id).catch((e) => setReportError(String(e.message ?? e)))}
+                                className="p-1 text-text-muted hover:text-accent">
+                          <FileSpreadsheet size={15} />
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 )) : (
-                  <tr><td colSpan={isAdmin ? 8 : 7} className="py-8 text-center text-text-muted">{t('noRecords')}</td></tr>
+                  <tr><td colSpan={isAdmin ? 9 : 8} className="py-8 text-center text-text-muted">{t('noRecords')}</td></tr>
                 )}
               </tbody>
             </table>

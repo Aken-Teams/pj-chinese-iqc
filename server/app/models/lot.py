@@ -39,6 +39,9 @@ class Lot(Base):
     # version (migration 036). Null = 1. The old lot names its replacement.
     version = Column(Integer)
     replaced_by = Column(Integer)
+    # PAT_SYL / PAT_SBL against the 型號's latest control values (migration
+    # 037), as JSON. Null where the site has PAT off or nothing was judged.
+    pat_result = Column(Text)
 
     product = relationship("Product", back_populates="lots")
     wafers = relationship("Wafer", back_populates="lot", cascade="all, delete-orphan")

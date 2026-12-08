@@ -780,5 +780,26 @@
     "vbaSetting_edge_bins": "Edge die bins",
     "vbaSetting_accept_yield": "Accept yield",
     "vbaWas": "was"
+  },
+  "pat": {
+    "title": "PAT control values — {{name}}",
+    "sub": "PAT = median ± k × IQR / 1.35; SYL = mean − k × σ (wafer PAT yield); SBL = (mean + k × σ of a category's failing dies) / total dies. Settings apply to the whole site.",
+    "enabled": "PAT on",
+    "every": "Recalculate every",
+    "lots": "lots and",
+    "wafers": "wafers",
+    "save": "Save settings",
+    "pending": "Since the last calculation: {{lots}} / {{needLots}} lots, {{wafers}} / {{needWafers}} wafers",
+    "recalc": "Calculate now",
+    "recalcHint": "Calculate a version now from the lots since the last one, without waiting",
+    "none": "No control values yet. They are calculated on review once enough lots have built up.",
+    "basis": "{{lots}} lots, {{wafers}} wafers",
+    "manual": "manual",
+    "auto": "auto",
+    "category": "Category",
+    "lower": "lower",
+    "upper": "upper",
+    "lotsUsed": "Lots used: ",
+    "button": "PAT control values"
   }
 }

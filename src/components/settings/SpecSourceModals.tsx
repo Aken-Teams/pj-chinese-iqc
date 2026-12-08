@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { forgetPatSettings, getProductPat, recalculatePat, savePatSettings, type PatSettings, type ProductPat } from '@/services/pat'
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Upload, X, AlertTriangle } from 'lucide-react'
 import {
   adoptCpSpecs, confirmVba, getCpLibrary, getErpSummary, importErpBom, previewVba,
@@ -435,6 +436,131 @@ export function CpLibraryModal({ productId, label, onClose, onDone }: {
             ))}
           </tbody>
         </table>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}
+
+/**
+ * 強茂 PAT 管制值 for one 型號: the site's settings, how far the next
+ * calculation is, and every version with its limits, SYL and SBL.
+ */
+export function PatModal({ productId, label, site, onClose }: {
+  productId: number; label: string; site: string; onClose: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const [data, setData] = useState<ProductPat | null>(null)
+  const [form, setForm] = useState<PatSettings | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = () => getProductPat(productId)
+    .then((d) => { setData(d); setForm(d.settings); setOpen(d.versions[0]?.version ?? null) })
+    .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  useEffect(() => { void load() }, [productId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function save() {
+    if (!form) return
+    setBusy(true); setError('')
+    try {
+      await savePatSettings({ site, enabled: form.enabled, minLots: form.minLots, minWafers: form.minWafers,
+                              patSigma: form.patSigma, limitSigma: form.limitSigma })
+      forgetPatSettings()
+      await load()
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  async function recalc() {
+    setBusy(true); setError('')
+    try { await recalculatePat(productId); await load() } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally { setBusy(false) }
+  }
+  const num = (v: number) => (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : v.toFixed(4))
+  const pct = (v: number | null | undefined, d = 2) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(d)}%`)
+  const field = 'w-16 border border-border-light bg-white px-1.5 py-0.5 text-[12px]'
+
+  return (
+    <Frame wide title={t('pat.title', { name: label })} subtitle={t('pat.sub')} onClose={() => !busy && onClose()}
+           footer={<button className={ghost} onClick={onClose} disabled={busy}>{t('specSrc.cancel')}</button>}>
+      {!data || !form ? (error ? null : <Loader2 size={16} className="animate-spin text-text-muted" />) : (
+        <div className="flex flex-col gap-4 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border border-border-light bg-bg-page px-3 py-2">
+            <label className="flex items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+              {t('pat.enabled')}
+            </label>
+            <span>{t('pat.every')}
+              <input className={`${field} mx-1`} type="number" value={form.minLots}
+                     onChange={(e) => setForm({ ...form, minLots: Number(e.target.value) })} />{t('pat.lots')}
+              <input className={`${field} mx-1`} type="number" value={form.minWafers}
+                     onChange={(e) => setForm({ ...form, minWafers: Number(e.target.value) })} />{t('pat.wafers')}
+            </span>
+            <span>PAT ±<input className={`${field} mx-1`} type="number" step="0.5" value={form.patSigma}
+                     onChange={(e) => setForm({ ...form, patSigma: Number(e.target.value) })} />σ</span>
+            <span>SYL / SBL<input className={`${field} mx-1`} type="number" step="0.5" value={form.limitSigma}
+                     onChange={(e) => setForm({ ...form, limitSigma: Number(e.target.value) })} />σ</span>
+            <button className={primary} onClick={save} disabled={busy}>{t('pat.save')}</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{t('pat.pending', { lots: data.pending.lots, wafers: data.pending.wafers,
+                                      needLots: data.settings.minLots, needWafers: data.settings.minWafers })}</span>
+            <button className={ghost} onClick={recalc} disabled={busy || data.pending.lots === 0}
+                    title={t('pat.recalcHint')}>
+              {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('pat.recalc')}
+            </button>
+          </div>
+          {data.versions.length === 0 ? (
+            <p className="text-text-muted">{t('pat.none')}</p>
+          ) : data.versions.map((v) => (
+            <div key={v.id} className="border border-border-light">
+              <button type="button" onClick={() => setOpen(open === v.version ? null : v.version)}
+                      className="flex w-full flex-wrap items-center gap-3 px-3 py-2 text-left hover:bg-bg-page">
+                {open === v.version ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <b>V{v.version}</b>
+                <span className="text-text-secondary">{(v.calculatedAt ?? '').replace('T', ' ').slice(0, 16)}</span>
+                <span className="text-text-secondary">{t('pat.basis', { lots: v.lots, wafers: v.wafers })}</span>
+                <span className="text-text-muted">{v.trigger === 'manual' ? t('pat.manual') : t('pat.auto')}</span>
+                <span className="ml-auto">SYL <b>{pct(v.syl)}</b></span>
+              </button>
+              {open === v.version && (
+                <div className="grid gap-4 border-t border-border-light px-3 py-2.5 md:grid-cols-[1.6fr_1fr]">
+                  <table className="w-full">
+                    <thead><tr className="text-left text-[11px] text-text-muted">
+                      <th className="py-1">{t('specSrc.vbaParam')}</th><th>{t('pat.category')}</th>
+                      <th className="text-right">PAT {t('pat.lower')}</th><th className="text-right">PAT {t('pat.upper')}</th>
+                      <th className="text-right">n</th>
+                    </tr></thead>
+                    <tbody>
+                      {Object.entries(v.limits).map(([p, l]) => (
+                        <tr key={p} className="border-t border-border-light tabular-nums">
+                          <td className="py-1 font-mono">{p}</td><td>{l.category}</td>
+                          <td className="text-right">{num(l.lower)}</td><td className="text-right">{num(l.upper)}</td>
+                          <td className="text-right text-text-muted">{l.n}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="flex flex-col gap-2">
+                    <table>
+                      <thead><tr className="text-left text-[11px] text-text-muted"><th className="py-1">SBL</th><th className="text-right" /></tr></thead>
+                      <tbody>
+                        {Object.entries(v.sbl).map(([c, x]) => (
+                          <tr key={c} className="border-t border-border-light"><td className="py-1">{c}</td>
+                            <td className="text-right tabular-nums">{pct(x, 3)}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="text-[11px] text-text-muted">
+                      {t('pat.lotsUsed')}{(v.lotCodes ?? []).join('、')}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
       )}
       {error && <ErrorBox text={error} />}
     </Frame>

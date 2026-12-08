@@ -216,7 +216,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序與進度</h2>
-  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：945 個通過；第 2、3 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：954 個通過；第 2～5 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
   <div class="legend" style="margin-bottom:14px">
     <span><span class="badge b-done">完成</span> 已完成並測試</span>
     <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
@@ -385,13 +385,34 @@ const PHASES = [
       note: '三廠都適用：徐州、無錫判異常時也要填原因。' },
   ]},
   { n: 4, name: 'PAT / SYL / SBL', items: [
-    { t: '計算：照莫迅 VBA 公式', who: ['pj', 'opt'], s: 'todo' },
-    { t: '管制值版本', who: ['pj', 'opt'], s: 'todo' },
-    { t: '單批判定 PAT_SYL、PAT_SBL', who: ['pj', 'opt'], s: 'todo' },
+    { t: '計算：照莫迅 VBA 公式', who: ['pj', 'opt'], s: 'done',
+      what: '依莫迅 VBA 與需求 PPT：PAT = 中位數 ± 6 ×（Q3 − Q1）÷ 1.35（每個測項，用累積批次的讀值）；每片任一測項超出 PAT 算 PAT 不良，測項依 IGSS／Vth／IDSS／BVDSS／RDSON／VFSD 分類；SYL = 各片 PAT 良率平均 − 4σ；SBL = 各類每片不良數（平均 + 4σ）÷ 總 Die。PAT 監看的測項 = 型號規則有涵蓋的測項（同 VBA 的電性項目）。累積 ≥ 10 批且 ≥ 240 片時，執行審核會自動算新版，之後重新累積；第一版就是基準。',
+      shots: [['計畫截圖/p4_04_pat_modal.png', 'PAT 管制值視窗：設定、版本、PAT 上下限、SBL']],
+      test: ['8 個自動測試（類別判斷、PAT 公式、等累積再算、離群片判 FAIL、沒開啟的廠區不動、手動重算只用新批次、migration 037）', '實測（茂矽 NP92384，1 批 25 片，手動立即計算）：8 個測項算出 PAT 上下限；第 10、21 片 VSD 整片偏高被 PAT 抓出（CP 上下限都合格）', '修正：讀值解析度粗、IQR = 0 的測項（茂矽 IDSS 1250 顆有 1238 顆是 0.705）改用標準差，不再把 0.710 判成 PAT 不良'],
+      manual: ['規則頁型號卡片的「PAT 管制值」→ 按「立即計算」，看 PAT 上下限、SYL、SBL'],
+      note: '待確認：基準批次裡有整片偏移的片時，平均 − 4σ 會讓 SYL 變負數、SBL 超過 100%（實測 1 批時 SYL −19.16%、VFSD SBL 119%），要請強茂確認離群片是否該排除。正式機部署需要執行 migration 037。廠區設定（開關、批數、片數、倍數）在 PAT 管制值視窗；岡山預設開啟，徐州、無錫預設關閉。' },
+    { t: '管制值版本', who: ['pj', 'opt'], s: 'done',
+      what: '每次計算存成一個版本（V1、V2…）：計算日期、自動或手動、參與的批次與片數、每個測項的 PAT 上下限、SYL、各類 SBL、當時的設定。只新增不修改，可在 PAT 管制值視窗查各版本。',
+      shots: [['計畫截圖/p4_04_pat_modal.png', '版本列表與參與批次']],
+      test: ['自動測試：版本只新增、第二版只用上次之後的批次', '實測：V1 記錄計算時間、手動、1 批 25 片、參與批次 NP92384；算完後累積歸零'],
+      manual: ['PAT 管制值視窗確認版本列表與參與批次'] },
+    { t: '單批判定 PAT_SYL、PAT_SBL', who: ['pj', 'opt'], s: 'done',
+      what: '執行審核時用該型號最新版判這一批：每片 PAT 良率 < SYL → PAT_SYL 不合格；任一類別不良比例 > SBL → PAT_SBL 不合格；兩項都通過才 PASS。CP 審核頁多一個 PAT 區塊，可展開各片明細；還沒有管制值時顯示累積進度。',
+      shots: [['計畫截圖/p4_01_pat_panel.png', 'CP 審核頁的 PAT 區塊'], ['計畫截圖/p4_02_pat_wafers.png', '各片明細'], ['計畫截圖/p4_03_pat_waiting.png', '還沒有 PAT 結果的批次']],
+      test: ['自動測試：正常批 PASS、10 顆 Vth 離群的片 PAT_SBL FAIL', '實測：NP92384 依 V1 判 PAT_SYL PASS、PAT_SBL FAIL（第 25 片 IDSS 3 顆離群，6% > SBL 5.04%）；還沒有管制值的型號顯示累積進度'],
+      manual: ['CP 審核頁看 PAT 區塊與各片明細'] },
   ]},
   { n: 5, name: '良率報告匯出', items: [
-    { t: '三工作表 Excel', who: ['all'], s: 'todo' },
-    { t: '單批與歷史查詢都能匯出', who: ['all'], s: 'todo' },
+    { t: '三工作表 Excel', who: ['all'], s: 'done',
+      what: '照良率報告範例產生「<批號>批良率結果.xlsx」：CP Yield（每片 CP Yield、Good Die、Edge Die、PAT_SYL、PAT_SBL、PAT 良率、各類不良比例、各測項 PAT 不良數）、CP ELEC Summary（每個測項 Average、STDEV、5%／Q1／Q2／Q3／95%，良品 Die、測規單位）、Yield Result（每個成品每個測項的 IN_S／QC_S 良率，70~95% 黃底、70% 以下橘底）。',
+      shots: [['計畫截圖/p5_01_more_menu.png', 'CP 審核頁「更多」→ 匯出良率報告 Excel']],
+      test: ['自動測試：三個工作表名稱、表頭、片號、PAT 欄位', '實測：NP92384、L00698 匯出三個工作表；CP ELEC Summary 依測規單位（Rds ×1000 為 mΩ）；Yield Result 逐成品、IN_S／QC_S 兩欄，與範例版面一致；測項依編號排序'],
+      manual: ['匯出一批，用 Excel 打開比對良率報告範例的格式'] },
+    { t: '單批與歷史查詢都能匯出', who: ['all'], s: 'done',
+      what: 'CP 審核頁「更多」→「匯出良率報告 Excel」；歷史查詢每一列多一個下載按鈕（已執行審核的批次）。匯出會記在稽核紀錄。',
+      shots: [['計畫截圖/p5_02_history.png', '歷史查詢每列的下載按鈕']],
+      test: ['前端型別檢查通過', '實測：CP 審核頁與歷史查詢都下載到「NP92384批良率結果.xlsx」'],
+      manual: ['歷史查詢按下載，確認檔名是「<批號>批良率結果.xlsx」'] },
   ]},
   { n: 6, name: '良率趨勢擴充', items: [
     { t: '良率趨勢：CP／QC／內規／SYL', who: ['all'], s: 'todo' },

@@ -169,5 +169,15 @@
     "verdict": "Result",
     "param": "Item",
     "wafer": "Wafer"
-  }
+  },
+  "pat": {
+    "title": "PAT / SYL / SBL",
+    "version": "Against PAT control values V{{v}} (SYL {{syl}})",
+    "byWafer": "By wafer",
+    "waiting": "Building the PAT base: {{lots}} / {{needLots}} lots, {{wafers}} / {{needWafers}} wafers; the first version is calculated once reached.",
+    "notRun": "No PAT result yet; run the review to judge it.",
+    "yield": "PAT yield",
+    "fail": "PAT fails"
+  },
+  "exportReport": "Export yield report (Excel)"
 }

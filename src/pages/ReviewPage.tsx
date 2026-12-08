@@ -18,6 +18,8 @@ import LotSearchSelect from '@/components/ui/LotSearchSelect'
 import LotFilterBar, { FilterField } from '@/components/ui/LotFilterBar'
 import JudgementBar from '@/components/review/JudgementBar'
 import GroupResults from '@/components/review/GroupResults'
+import PatPanel from '@/components/review/PatPanel'
+import { downloadYieldReport } from '@/services/pat'
 import JudgementHistory from '@/components/review/JudgementHistory'
 import OverflowMenu from '@/components/ui/OverflowMenu'
 import { useAuthStore } from '@/store/authStore'
@@ -453,6 +455,14 @@ export default function ReviewPage() {
     downloadCsv(`review_${summary?.lotId ?? 'lot'}.csv`, [headers, ...rows])
   }
 
+  // 強茂's 「<lot>批良率結果.xlsx」 (CP Yield / CP ELEC Summary / Yield Result).
+  const handleExportReport = async () => {
+    if (selectedLotId === null) return
+    try { await downloadYieldReport(selectedLotId) } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const handleExportPdf = () => {
     if (!matrix) return
     const topHeader = matrix.params
@@ -506,6 +516,8 @@ export default function ReviewPage() {
                   onClick: handleExportCsv, disabled: !hasMatrix },
                 { icon: <FileText size={14} />, label: t('exportPdf'),
                   onClick: handleExportPdf, disabled: !hasMatrix },
+                { icon: <FileText size={14} />, label: t('exportReport'),
+                  onClick: handleExportReport, disabled: !hasMatrix || selectedLotId === null },
                 { icon: <Layers size={14} />, label: t('batch.button'),
                   onClick: openBatch },
               ]}
@@ -747,6 +759,7 @@ export default function ReviewPage() {
           </div>
 
           {/* 強茂: one chip, several finished products, each judged on its own. */}
+          {selectedLotId !== null && <PatPanel lotId={selectedLotId} refreshKey={summary} />}
           {selectedLotId !== null && <GroupResults lotId={selectedLotId} refreshKey={summary} />}
 
           {/* Overview Table — per-wafer BIN1 + status only. Per-item Q yields
