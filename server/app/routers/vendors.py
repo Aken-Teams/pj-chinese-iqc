@@ -614,6 +614,9 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
     share_change = None
     if "shared_domains" in fields:
         share_change = _set_shares(fmt, fields.pop("shared_domains"), user)
+    vendor_change = None
+    if "vendor_id" in fields:
+        vendor_change = _move_format_vendor(db, fmt, fields.pop("vendor_id"), user)
     if "domain" in fields and not can_see_all_domains(user):
         # Only an administrator moves a template between sites or unassigns
         # it. A site user's screen has no 廠區 control, so this only refuses
@@ -630,6 +633,8 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
     changed = audit.diff(before, {f: getattr(fmt, f, None) for f in tracked}, tracked)
     if share_change:
         changed = {**(changed or {}), "shared_domains": share_change}
+    if vendor_change:
+        changed = {**(changed or {}), "vendor": vendor_change}
     if changed:
         # 無錫 ran for weeks on a template built from 徐州's layout and nobody
         # could say when it had been changed or by whom. This row is that answer.
@@ -645,6 +650,30 @@ def update_format(vendor_id: int, fmt_id: int, req: VendorFormatUpdate,
 
 
 _SITE_CODES = {d["code"] for d in AD_DOMAINS}
+
+
+def _move_format_vendor(db: Session, fmt: VendorFormat, vendor_id: int | None,
+                        user: User) -> list | None:
+    """Move a template to another vendor. Returns the audit diff.
+
+    Only the owning site (or an administrator) moves it, and only to a vendor
+    that site can see: a template shared with a site is read by it, not filed
+    by it."""
+    if not vendor_id or vendor_id == fmt.vendor_id:
+        return None
+    if not can_see_all_domains(user) and fmt.domain != user.domain:
+        raise HTTPException(403, "只有建立此模板的廠區可以更換廠商")
+    target = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if target is None:
+        raise HTTPException(404, "找不到廠商")
+    if not can_see_all_domains(user):
+        sites = [d.domain for d in db.query(VendorDomain)
+                 .filter(VendorDomain.vendor_id == target.id).all()]
+        if sites and user.domain not in sites:
+            raise HTTPException(404, "找不到廠商")
+    before = db.query(Vendor).filter(Vendor.id == fmt.vendor_id).first()
+    fmt.vendor_id = target.id
+    return [before.code if before else None, target.code]
 
 
 def _set_shares(fmt: VendorFormat, wanted: list[str] | None, user: User) -> list | None:

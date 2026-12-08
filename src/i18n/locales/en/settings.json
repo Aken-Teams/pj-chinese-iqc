@@ -708,5 +708,13 @@
     "note": "Ticked sites use this template for their uploads and may edit it; only the owning site can delete it. Each site's imported review rules stay separate.",
     "cancel": "Cancel",
     "save": "Save"
+  },
+  "moveVendor": {
+    "menu": "Move to another vendor",
+    "title": "Move template to another vendor",
+    "pick": "Choose a vendor",
+    "note": "The template moves under the chosen vendor; files it reads from now on are filed there. Uploaded lots are not changed - if a model is under the wrong vendor too, change it in Review Rules.",
+    "cancel": "Cancel",
+    "confirm": "Move"
   }
 }

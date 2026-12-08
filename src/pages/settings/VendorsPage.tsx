@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
@@ -23,6 +23,7 @@ import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import OverflowMenu from '@/components/ui/OverflowMenu'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import ShareSitesButton from '@/components/ui/ShareSitesButton'
+import MoveFormatVendorDialog from '@/components/settings/MoveFormatVendorDialog'
 import Select from '@/components/ui/Select'
 import FormatWizard from '@/components/settings/FormatWizard'
 import TemplateImportModal from '@/components/settings/TemplateImportModal'
@@ -240,6 +241,7 @@ function FormatRow({
   fmt,
   vendorId,
   vendorCode,
+  vendorName,
   onSaved,
   onDeleted,
   onCopied,
@@ -249,6 +251,7 @@ function FormatRow({
   fmt: VendorFormat | null
   vendorId: number
   vendorCode: string
+  vendorName?: string
   onSaved: (f: VendorFormat) => void
   onDeleted?: () => void
   /** A copy lands as a new row, so the whole list has to be refetched. */
@@ -275,6 +278,7 @@ function FormatRow({
   const [importOpen, setImportOpen] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
+  const [movingVendor, setMovingVendor] = useState(false)
 
   const tv = (k: string) => t(`vendors.${k}`)
 
@@ -396,6 +400,18 @@ function FormatRow({
       <div className="flex items-center gap-3 flex-wrap px-4 py-3 bg-bg-page
                       border border-border-light">
         {dialog}
+        {movingVendor && fmt && (
+          <MoveFormatVendorDialog
+            formatName={fmt.format_name || vendorCode}
+            currentVendor={{ id: vendorId, code: vendorCode, name: vendorName ?? '' }}
+            onClose={() => setMovingVendor(false)}
+            onMove={async (vid) => {
+              await updateVendorFormat(vendorId, fmt.id, { vendor_id: vid })
+              // It now lives under another vendor: this list no longer has it.
+              await onReload?.()
+            }}
+          />
+        )}
         <span className="flex-1 text-sm text-text-primary font-medium">{fmt?.format_name || '—'}</span>
         {!!fmt?.version && (
           <span className="px-1.5 py-0.5 bg-accent/10 text-accent text-[11px] font-heading
@@ -504,6 +520,10 @@ function FormatRow({
           // of the occasional actions.
           { icon: <Pencil size={14} />, label: t('vendors.renameFormat'),
             onClick: () => setRenaming(fmt?.format_name ?? '') },
+          // The owning site moves it; a site it is only shared with cannot.
+          ...(fmt && (isAdmin || fmt.domain === userDomain) ? [{
+            icon: <ArrowRightLeft size={14} />, label: t('moveVendor.menu'),
+            onClick: () => setMovingVendor(true) }] : []),
           { icon: <SlidersHorizontal size={14} />, label: t('vendors.editFields'),
             onClick: () => setEditing(true) },
           // A site a template is only shared with may not delete it: the
@@ -1030,6 +1050,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen }: {
                 fmt={fmt}
                 vendorId={vendor.id}
                 vendorCode={vendor.code}
+                vendorName={vendor.name}
                 onSaved={(saved) => setFormats((prev) =>
                   ordered(prev.map((f) => (f.id === saved.id ? saved : f))))}
                 onDeleted={() => setFormats((prev) => prev.filter((f) => f.id !== fmt.id))}

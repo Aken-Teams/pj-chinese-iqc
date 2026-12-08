@@ -101,6 +101,8 @@ export interface VendorFormat {
   domain?: string | null
   /** Other 廠區 it is shared with; they may use and edit it too (migration 034). */
   shared_domains?: string[]
+  /** Write-only: send to move the template to another vendor. */
+  vendor_id?: number
   /** Saved versions. 0 means the template predates history tracking. */
   version?: number
   /** Newest kept sample, for the download action on the template row. */

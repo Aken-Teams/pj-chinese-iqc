@@ -129,6 +129,10 @@ class VendorFormatUpdate(_LayoutExtras):
     # Other 廠區 that may also use it (migration 034). The full list each time:
     # sending ["PJXZ"] shares with 徐州 and stops sharing with anyone else.
     shared_domains: list[str] | None = None
+    # Move the template to another vendor: one built under the wrong supplier
+    # (same tester format, picked from the wrong row) reads that supplier's
+    # files as someone else's.
+    vendor_id: int | None = None
     header_row: int | None = None
     data_start_row: int | None = None
     lower_limit_row: int | None = None

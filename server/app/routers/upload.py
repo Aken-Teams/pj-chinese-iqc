@@ -124,6 +124,18 @@ def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, 
     return _best_format_parser(vendor, fmts, actual_path)
 
 
+def _product_vendor(db: Session, product_code: str | None, domain: str | None):
+    """The vendor a site's existing 型號 belongs to, if any."""
+    if not product_code or not domain:
+        return None
+    product = (db.query(Product)
+               .filter(Product.product_code == product_code, Product.domain == domain)
+               .first())
+    if product is None or product.vendor_id is None:
+        return None
+    return db.query(Vendor).filter(Vendor.id == product.vendor_id).first()
+
+
 def _preview_quality(pv: dict, affinity: float = 0.0) -> tuple:
     """Rank one template's reading of a file, best first when sorted descending.
 
@@ -465,6 +477,7 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     vendor = db.query(Vendor).filter(Vendor.code == result.vendor_code).first()
     if not vendor:
         raise HTTPException(400, f"Vendor {result.vendor_code} not found in database")
+    read_with = None   # set when the 型號 files the lot under another vendor
 
     # Gate the parsed identifiers the same way the preview does. Hiding a bogus
     # product in the preview but writing it anyway would be worse than either
@@ -491,15 +504,19 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
             existing_vendor = (
                 db.query(Vendor).filter(Vendor.id == product.vendor_id).first()
             )
-            existing_code = existing_vendor.code if existing_vendor else f"id={product.vendor_id}"
-            raise HTTPException(
-                400,
-                err["product_vendor_mismatch"].format(
-                    code=product_code,
-                    existing=existing_code,
-                    new=vendor.code,
-                ),
-            )
+            if existing_vendor is None:
+                raise HTTPException(
+                    400,
+                    err["product_vendor_mismatch"].format(
+                        code=product_code, existing=f"id={product.vendor_id}", new=vendor.code),
+                )
+            # The 型號 already says whose part this is. 無錫's 世界先进, 绿星 and
+            # 大中 share one tester format, so a file can read equally well under
+            # any of their templates; the template only says how to read it, the
+            # product says who supplied it. This used to refuse the upload
+            # ("產品已屬於廠商…"), which is what stranded LV-WMP0007A.
+            read_with = vendor.code
+            vendor = existing_vendor
     else:
         product = Product(product_code=product_code, vendor_id=vendor.id, domain=domain)
         db.add(product)
@@ -653,11 +670,12 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
     audit.record(
         db, user, "merge_upload" if merged_into_existing else "create_upload",
         audit.UPLOAD, lot.id, domain=domain,
-        summary="%s / %s %s %d 片（共 %d 片）" % (
-            result.vendor_code, product_code, lot.lot_id,
-            added_wafers if merged_into_existing else lot_wafers, lot_wafers),
+        summary="%s / %s %s %d 片（共 %d 片）%s" % (
+            vendor.code, product_code, lot.lot_id,
+            added_wafers if merged_into_existing else lot_wafers, lot_wafers,
+            "（以 %s 模板讀取，依型號歸 %s）" % (read_with, vendor.code) if read_with else ""),
         detail={"fileName": file_name or getattr(result, "file_name", None),
-                "vendor": result.vendor_code, "product": product_code,
+                "vendor": vendor.code, "readWith": read_with, "product": product_code,
                 "lotCode": lot.lot_id, "wafersAdded": added_wafers,
                 "wafersTotal": lot_wafers, "merged": merged_into_existing,
                 "parsedProductId": getattr(result, "product_id", None),
@@ -680,6 +698,8 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
         # tell by looking at the file name.
         "vendor": vendor.code,
         "vendorName": vendor.name,
+        # The template's vendor, when the 型號 filed the lot under another.
+        "readWith": read_with,
     }
 
 
@@ -723,6 +743,12 @@ async def upload_cp_data(
         if "old .xls" in err_str or "xlrd" in err_str:
             raise HTTPException(400, err["xls_not_supported"])
         raise HTTPException(400, err["parse_failed"].format(detail=err_str))
+
+    # The 型號 decides the vendor when the site already knows it (see
+    # _persist_result); say so before confirming, not after.
+    owner = _product_vendor(db, _clean_id(preview.get("productId")), getattr(user, "domain", None))
+    if owner is not None:
+        det_vendor = owner.code
 
     return UploadPreview(
         fileName=file.filename,
