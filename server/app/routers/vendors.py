@@ -256,8 +256,22 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db),
         removed_products = db.query(Product).filter(
             Product.vendor_id == vendor_id).delete(synchronize_session=False)
 
+    # Rows that point at the vendor and mean nothing without it: its computed
+    # scores (a vendor with no lots has nothing behind them) and any
+    # per-vendor judging bar. Left in place, the foreign keys refused the
+    # delete with a bare 500 - 強茂's leftover test vendors could not go.
+    from app.models.vendor_score import VendorScore
+    from app.models.review import ReviewThreshold
+    db.query(VendorScore).filter(VendorScore.vendor_id == vendor_id).delete(synchronize_session=False)
+    db.query(ReviewThreshold).filter(ReviewThreshold.vendor_id == vendor_id).delete(synchronize_session=False)
     db.query(VendorDomain).filter(
         VendorDomain.vendor_id == vendor_id).delete(synchronize_session=False)
+    from app.services import audit
+    audit.record(db, user, "delete_vendor", "vendor", vendor_id,
+                 domain=domains[0] if len(domains) == 1 else None,
+                 summary="刪除廠商 %s %s（模板 %d、型號 %d）" % (
+                     vendor.code, vendor.name, len(format_ids), len(product_ids)),
+                 detail={"code": vendor.code, "name": vendor.name, "sites": domains})
     db.delete(vendor)
     db.commit()
     return {"success": True, "deletedFormats": len(format_ids),
