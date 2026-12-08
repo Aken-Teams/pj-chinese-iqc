@@ -123,13 +123,14 @@ def vendor_by_name(db: Session, domain: str, name: str | None) -> Vendor | None:
     if not key:
         return None
     from app.models.vendor import VendorDomain
-    for v in db.query(Vendor).all():
-        if _name_key(v.name) != key:
-            continue
+    # Vendors are shared by all sites; one linked to this site is preferred,
+    # but 广闳 linked only to 無錫 is still 岡山's 廣閎.
+    same = [v for v in db.query(Vendor).all() if _name_key(v.name) == key]
+    for v in same:
         sites = [d.domain for d in db.query(VendorDomain).filter(VendorDomain.vendor_id == v.id)]
         if not sites or domain in sites:
             return v
-    return None
+    return same[0] if same else None
 
 
 def _site_formats(db: Session, domain: str) -> list[VendorFormat]:

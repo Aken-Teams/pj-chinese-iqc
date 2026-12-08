@@ -2605,6 +2605,13 @@ export default function RulesPage() {
       g.rules.push(r)
     }
     let arr = Array.from(map.values())
+    // A chip with 成品群組: each group's rules together, the product's own first.
+    for (const g of arr) {
+      if (g.rules.some((r) => r.group_name)) {
+        g.rules.sort((a, b) => (a.group_name ?? '').localeCompare(b.group_name ?? '')
+          || a.param_name.localeCompare(b.param_name))
+      }
+    }
     arr.sort((a, b) => {
       const vc = (a.vendorCode ?? '').localeCompare(b.vendorCode ?? '')
       if (vc !== 0) return vc

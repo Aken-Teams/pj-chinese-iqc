@@ -45,6 +45,8 @@ export interface VbaPreviewFile {
   rules: VbaRulePlan[]
   problems: string[]
   ready: boolean
+  /** Already imported, nothing changed. */
+  up_to_date?: boolean
 }
 export async function previewVba(files: File[], site = ''): Promise<VbaPreviewFile[]> {
   const form = new FormData()

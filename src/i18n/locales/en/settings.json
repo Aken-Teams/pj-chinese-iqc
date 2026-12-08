@@ -769,6 +769,7 @@
     "cpCurrent": "Current CP spec",
     "cpConflict": "lots differ",
     "cpLots": "{{n}} lots, newest {{lot}}",
-    "cpAdopt": "Adopt {{n}}"
+    "cpAdopt": "Adopt {{n}}",
+    "vbaUpToDate": "Already imported, no changes"
   }
 }

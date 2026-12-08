@@ -75,7 +75,11 @@ def _describe(db: Session, domain: str, path: str, file_name: str, token: str,
         "rules": [{"group": pl.group, "param": pl.param, "q2": list(pl.q2), "q3": list(pl.q3),
                    "scale": pl.scale, "status": pl.status, "before": pl.before} for pl in plans],
         "problems": res.problems,
-        "ready": bool(plans) and bool(res.product_code) and not res.problems,
+        # A vendor guessed from templates alone needs a person's look first.
+        "ready": any(pl.status != "same" for pl in plans) and bool(res.product_code)
+                 and not res.problems and not res.vendor_guessed,
+        # Everything already imported, unchanged: nothing to do.
+        "up_to_date": bool(plans) and all(pl.status == "same" for pl in plans),
     }
     return out, res, plans
 

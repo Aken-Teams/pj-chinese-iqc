@@ -135,9 +135,10 @@ function VbaFileCard({ f, checked, onCheck, code, onCode }: {
   const [open, setOpen] = useState(false)
   const needsCode = !f.product_code && f.rules.length > 0
   const usable = f.ready || (needsCode && !!code.trim())
+  const quiet = f.up_to_date && !f.problems.length
   const counts = f.rules.reduce((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {} as Record<string, number>)
   return (
-    <div className={`border ${usable ? 'border-border-light' : 'border-warning/40 bg-badge-warn/30'}`}>
+    <div className={`border ${usable || quiet ? 'border-border-light' : 'border-warning/40 bg-badge-warn/30'} ${quiet ? 'opacity-70' : ''}`}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <input id={`vba-${f.token}`} type="checkbox" checked={checked && usable} disabled={!usable}
                onChange={(e) => onCheck(e.target.checked)} />
@@ -164,7 +165,9 @@ function VbaFileCard({ f, checked, onCheck, code, onCode }: {
           </span>
         )}
         <span className="text-[11.5px] text-text-muted">
-          {t('specSrc.vbaCounts', { n: counts.new ?? 0, c: counts.changed ?? 0, s: counts.same ?? 0 })}
+          {f.up_to_date
+            ? t('specSrc.vbaUpToDate')
+            : t('specSrc.vbaCounts', { n: counts.new ?? 0, c: counts.changed ?? 0, s: counts.same ?? 0 })}
         </span>
       </div>
       {f.problems.length > 0 && (

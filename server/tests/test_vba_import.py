@@ -185,3 +185,11 @@ def test_preview_then_confirm_through_the_api(db, tmp_path, monkeypatch):
     rev = db.query(RuleRevision).one()
     assert rev.action == "import" and rev.version == out["version"]
     assert not os.path.exists(tmp_path / row["token"])       # token cleaned up
+
+
+def test_vendor_found_by_name_even_if_linked_to_another_site(db):
+    from app.models.vendor import VendorDomain
+    db.add(Vendor(id=3, code="GH", name="广闳"))
+    db.add(VendorDomain(vendor_id=3, domain="WXPJ"))
+    db.commit()
+    assert vendor_by_name(db, "PANJIT", "廣閎").code == "GH"

@@ -769,6 +769,7 @@
     "cpCurrent": "目前 CP 規格",
     "cpConflict": "各批不同",
     "cpLots": "{{n}} 批，最新 {{lot}}",
-    "cpAdopt": "採用 {{n}} 項"
+    "cpAdopt": "採用 {{n}} 項",
+    "vbaUpToDate": "已匯入，沒有變更"
   }
 }
