@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""VBA workbook limits -> review rules (岡山, phase 2)."""
+
+import os
+import shutil
+
+import openpyxl
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.models  # noqa: F401
+from app.database import Base
+from app.models.erp_bom import ErpBomItem
+from app.models.product import Product, ProductGroup
+from app.models.review import ReviewRule
+from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
+from app.services import vba_import
+from app.services.vba_import import apply_rules, plan_rules, resembles, resolve, vendor_by_name
+from app.services.vba_rules import read_totallist
+
+HERE = os.path.dirname(__file__)
+VBA = os.path.join(HERE, "..", "..", "data", "CP Data")
+MOXUN = os.path.join(VBA, "資料彙整", "3.巨集", "CP Data Analysis _莫迅_MMP3136E.xlsm")
+JM_DBF = os.path.join(VBA, "資料彙整", "1.供應商格式", "01.璟茂", "SK268218-01-01.dbf")
+
+
+@pytest.mark.skipif(not os.path.exists(MOXUN), reason="sample missing")
+def test_multi_group_workbook():
+    s = read_totallist(MOXUN)
+    assert s.wafer_part_no == "WAF004595" and s.multi_group
+    assert s.items[0].name == "3 Igss_8" and s.items[0].column == 8 and s.items[0].scale == 1000000
+    assert len(s.groups) >= 3
+    g = s.groups[0]
+    assert "PJA3432-AU_R1_000A1" in g.pj_types
+    assert g.q2[0] == (0, 4) and g.q3[0] == (0, 5)       # IGSS 內規 0~4, QC 0~5
+    assert s.acceptance_yield == 0.95
+
+
+def _single(path, limits_label="PJ 內規上限 :"):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "TotalList"
+    ws["A2"], ws["B2"] = "晶片料號 : ", "WAF902552"
+    ws["A5"], ws["B5"] = "成品型號 : ", "SB36_R1_00001"
+    rows = {14: ("電性項目 : ", ["RXDATA1--VF", "RXDATA7--VZ2", "RXDATA9--IR"]),
+            15: ("欄位 : ", [4, 10, 12]),
+            16: ("需乘上數值 : ", [1, -1, 1000]),
+            17: ("PJ 點測站PAT規格上限 : ", [1, 1, 1]),          # not a review limit
+            19: (limits_label, [310, 150, 1]),
+            20: ("PJ 內規下限 : ", [0, 33, 0]),
+            21: ("PJ QC上限 : ", [320, None, None]),
+            22: ("PJ QC下限 : ", [0, None, None])}
+    for r, (label, vals) in rows.items():
+        ws.cell(r, 1, label)
+        for j, v in enumerate(vals):
+            ws.cell(r, 2 + j, v)
+    wb.save(path)
+
+
+def test_single_product_workbook(tmp_path):
+    p = tmp_path / "v.xlsm"
+    _single(p)
+    s = read_totallist(str(p))
+    assert s.wafer_part_no == "WAF002552"                  # k number folded
+    assert [i.column for i in s.items] == [4, 10, 12]
+    assert len(s.groups) == 1
+    g = s.groups[0]
+    assert g.q2 == {0: (0, 310), 1: (33, 150), 2: (0, 1)}
+    assert g.q3 == {0: (0, 320)}                           # 點測站 PAT ignored
+
+
+def test_item_and_param_names_resemble():
+    assert resembles("RXDATA7--VZ2", "RXDATA7")
+    assert resembles("3 Igss_8", "IGSS")
+    assert resembles("VTH1_250uA", "VTH1")
+    assert not resembles("RXDATA7--VZ2", "RXDATA1")
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    if not os.path.exists(JM_DBF):
+        pytest.skip("sample missing")
+    monkeypatch.setattr(vba_import.settings, "UPLOAD_DIR", str(tmp_path))
+    vba_import._COLMAP_CACHE.clear()
+    shutil.copy(JM_DBF, tmp_path / "jm.dbf")
+    e = create_engine("sqlite://")
+    Base.metadata.create_all(e)
+    s = sessionmaker(bind=e)()
+    s.add(Vendor(id=1, code="JM", name="璟茂"))
+    s.add(VendorFormat(id=1, vendor_id=1, format_name="JM", domain="PANJIT", header_row=1,
+                       data_start_row=2, electrical_start_col=4, bin_col=3,
+                       wafer_id_source="single"))
+    s.add(VendorFormatSample(vendor_format_id=1, file_name="jm.dbf", stored_name="jm.dbf"))
+    s.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF002552", wafer_type="5SM011030ATA-K",
+                     wafer_vendor="璟茂", product_part_no="SB36_R1_00001", pj_type="SB36"))
+    s.commit()
+    yield s
+    s.close()
+
+
+def test_resolve_plan_apply(db, tmp_path):
+    p = tmp_path / "v.xlsm"
+    _single(p)
+    res = resolve(db, "PANJIT", read_totallist(str(p)))
+    assert res.problems == []
+    assert (res.product, res.product_code, res.vendor.code) == (None, "5SM011030ATA", "JM")
+    assert [(m.param, m.sure) for m in res.matches] == [
+        ("RXDATA1", True), ("RXDATA7", True), ("RXDATA9", True)]
+
+    plans = plan_rules(db, res)
+    assert [(pl.param, pl.q2, pl.q3, pl.scale, pl.status) for pl in plans] == [
+        ("RXDATA1", (0, 310), (0, 320), None, "new"),
+        ("RXDATA7", (33, 150), (None, None), -1, "new"),
+        ("RXDATA9", (0, 1), (None, None), 1000, "new")]
+
+    out = apply_rules(db, "PANJIT", res, plans, user_id=1)
+    db.commit()
+    assert (out["created"], out["updated"]) == (3, 0)
+    prod = db.query(Product).one()
+    assert (prod.product_code, prod.wafer_part_no, prod.vendor_id) == ("5SM011030ATA", "WAF002552", 1)
+    r = db.query(ReviewRule).filter_by(param_name="RXDATA7").one()
+    assert (r.q2_lower, r.q2_upper, r.scale, r.group_id) == (33, 150, -1, None)
+
+    # Again: nothing changes.
+    res2 = resolve(db, "PANJIT", read_totallist(str(p)))
+    assert {pl.status for pl in plan_rules(db, res2)} == {"same"}
+
+
+def test_multi_group_rules_go_to_groups(db, tmp_path):
+    p = tmp_path / "m.xlsm"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "TotalList"
+    ws["A2"], ws["B2"] = "Wafer Type : ", "WAF002552"
+    ws["A22"], ws["B22"], ws["C22"] = "成品型號 : ", "電性項目 : ", "RXDATA1"
+    ws["B23"], ws["C23"] = "欄位 : ", 4
+    ws["B24"], ws["C24"] = "需乘上數值 : ", 1
+    for r, (g, label, v) in enumerate([("A/B", "內規上限", 10), ("A/B", "內規下限", 1),
+                                       ("C", "內規上限", 20), ("C", "內規下限", 2)], start=27):
+        ws.cell(r, 1, g)
+        ws.cell(r, 2, label)
+        ws.cell(r, 3, v)
+    wb.save(p)
+    res = resolve(db, "PANJIT", read_totallist(str(p)))
+    plans = plan_rules(db, res)
+    assert [(pl.group, pl.q2) for pl in plans] == [("A/B", (1, 10)), ("C", (2, 20))]
+    apply_rules(db, "PANJIT", res, plans, user_id=1)
+    db.commit()
+    groups = {g.name: g for g in db.query(ProductGroup)}
+    assert set(groups) == {"A/B", "C"} and groups["A/B"].pj_types == '["A", "B"]'
+    assert db.query(ReviewRule).filter(ReviewRule.group_id.isnot(None)).count() == 2
+    assert db.query(ReviewRule).filter(ReviewRule.group_id.is_(None)).count() == 0
+
+
+def test_supplier_names_traditional_and_simplified(db):
+    db.add(Vendor(id=2, code="GH", name="广闳"))
+    db.commit()
+    assert vendor_by_name(db, "PANJIT", "廣閎").code == "GH"
+    assert vendor_by_name(db, "PANJIT", "不存在") is None
+
+
+def test_preview_then_confirm_through_the_api(db, tmp_path, monkeypatch):
+    import io
+    from fastapi import UploadFile
+    from app.models.user import User
+    from app.models.review import RuleRevision
+    from app.routers import vba_import as api
+    monkeypatch.setattr(api.settings, "UPLOAD_DIR", str(tmp_path))
+    db.add(User(id=1, employee_id="pj", name="強茂", password_hash="x", role="user", domain="PANJIT"))
+    db.commit()
+    p = tmp_path / "v.xlsm"
+    _single(p)
+    up = UploadFile(filename="SB36良率統計.xlsm", file=io.BytesIO(p.read_bytes()))
+    (row,) = api.preview(files=[up], site="", db=db, user=db.get(User, 1))
+    assert row["ready"] and row["product_code"] == "5SM011030ATA" and not row["product_exists"]
+    assert [r["status"] for r in row["rules"]] == ["new", "new", "new"]
+    assert db.query(ReviewRule).count() == 0                 # preview writes nothing
+
+    out = api.confirm(api.ConfirmRequest(files=[api.ConfirmFile(token=row["token"],
+                                                                 file_name=row["file_name"])]),
+                      db=db, user=db.get(User, 1))
+    assert out["results"][0]["created"] == 3
+    assert db.query(ReviewRule).count() == 3
+    rev = db.query(RuleRevision).one()
+    assert rev.action == "import" and rev.version == out["version"]
+    assert not os.path.exists(tmp_path / row["token"])       # token cleaned up

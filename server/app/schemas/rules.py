@@ -38,6 +38,11 @@ class ReviewRuleResponse(BaseModel):
     q2_upper: float | None
     q3_lower: float | None
     q3_upper: float | None
+    # 成品群組 (migration 035): null = the product's own rules.
+    group_id: int | None = None
+    group_name: str | None = None
+    # Multiply the reading by this before judging; null = 1.
+    scale: float | None = None
     # Enriched fields (populated when listing across products)
     product_code: str | None = None
     vendor_code: str | None = None

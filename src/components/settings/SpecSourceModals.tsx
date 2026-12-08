@@ -1,0 +1,423 @@
+import { createPortal } from 'react-dom'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Upload, X, AlertTriangle } from 'lucide-react'
+import {
+  adoptCpSpecs, confirmVba, getCpLibrary, getErpSummary, importErpBom, previewVba,
+  type CpLibraryParam, type ErpImportResult, type ErpSummary, type VbaPreviewFile,
+} from '@/services/specSources'
+
+/** Shared frame: title, scrolling body, footer. */
+function Frame({ title, subtitle, onClose, children, footer, wide }: {
+  title: string; subtitle?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+      <div className={`flex max-h-[88vh] w-full flex-col bg-bg-card shadow-xl ${wide ? 'max-w-[980px]' : 'max-w-[560px]'}`}
+           onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-border-light px-5 py-3.5">
+          <div>
+            <div className="text-[15px] font-semibold text-text-primary">{title}</div>
+            {subtitle && <div className="mt-0.5 text-[12px] text-text-muted">{subtitle}</div>}
+          </div>
+          <button onClick={onClose} className="text-text-muted hover:text-text-primary"><X size={17} /></button>
+        </div>
+        <div className="flex-1 overflow-auto px-5 py-4">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-2 border-t border-border-light px-5 py-2.5">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+const btn = 'px-4 py-1.5 text-[13px] font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
+const primary = `${btn} bg-accent text-white hover:bg-accent/90`
+const ghost = `${btn} text-text-secondary hover:text-text-primary`
+
+function ErrorBox({ text }: { text: string }) {
+  return <div className="mt-3 bg-badge-fail px-3 py-2 text-[12.5px] font-medium text-error">{text}</div>
+}
+
+const fmtLim = (lo: number | null | undefined, hi: number | null | undefined) =>
+  lo == null && hi == null ? '—' : `${lo ?? '−∞'} ~ ${hi ?? '∞'}`
+
+// ---------------------------------------------------------------------------
+// ERP 用料表
+
+export function ErpImportModal({ onClose, onDone }: { onClose: () => void; onDone?: () => void }) {
+  const { t } = useTranslation('settings')
+  const [summary, setSummary] = useState<ErpSummary | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<ErpImportResult | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => { getErpSummary().then(setSummary).catch(() => setSummary(null)) }, [])
+
+  async function run() {
+    if (!file) return
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await importErpBom(file))
+      onDone?.()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Frame title={t('specSrc.erpTitle')} subtitle={t('specSrc.erpSub')} onClose={() => !busy && onClose()}
+           footer={result
+             ? <button className={primary} onClick={onClose}>{t('specSrc.done')}</button>
+             : <>
+                 <button className={ghost} onClick={onClose} disabled={busy}>{t('specSrc.cancel')}</button>
+                 <button className={primary} onClick={run} disabled={!file || busy}>
+                   {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('specSrc.erpImport')}
+                 </button>
+               </>}>
+      {summary && summary.lines > 0 && !result && (
+        <p className="mb-3 text-[12.5px] text-text-muted">
+          {t('specSrc.erpCurrent', { chips: summary.chips, lines: summary.lines,
+                                     at: summary.importedAt ? summary.importedAt.slice(0, 16).replace('T', ' ') : '—' })}
+        </p>
+      )}
+      {!result ? (
+        <>
+          <label className="flex cursor-pointer items-center gap-3 border border-dashed border-border-light px-4 py-5 hover:border-accent">
+            <Upload size={18} className="text-text-muted" />
+            <span className="text-[13px] text-text-secondary">{file ? file.name : t('specSrc.erpPick')}</span>
+            <input id="erp-file" type="file" accept=".xlsx,.xlsm" className="hidden"
+                   onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <p className="mt-2 text-[12px] text-text-muted">{t('specSrc.erpNote')}</p>
+          {busy && <p className="mt-2 text-[12px] text-accent">{t('specSrc.erpBusy')}</p>}
+        </>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-[14px] font-medium text-success">
+            <CheckCircle2 size={18} />{t('specSrc.erpOk')}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {[['specSrc.erpChips', result.chips], ['specSrc.erpLines', result.lines], ['specSrc.erpLinked', result.linked.length]].map(([k, v]) => (
+              <div key={k as string} className="border border-border-light px-3 py-2">
+                <div className="text-[11px] text-text-muted">{t(k as string)}</div>
+                <div className="text-[18px] font-semibold tabular-nums">{v as number}</div>
+              </div>
+            ))}
+          </div>
+          {result.linked.length > 0 && (
+            <p className="text-[12px] text-text-muted">
+              {result.linked.slice(0, 8).map((l) => `${l.product_code} → ${l.wafer_part_no}`).join('、')}
+              {result.linked.length > 8 ? ' …' : ''}
+            </p>
+          )}
+        </div>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// VBA 規格轉入
+
+const STATUS_TONE: Record<string, string> = {
+  new: 'bg-badge-pass text-success', changed: 'bg-badge-warn text-warning', same: 'bg-bg-page text-text-muted',
+}
+
+function VbaFileCard({ f, checked, onCheck, code, onCode }: {
+  f: VbaPreviewFile; checked: boolean; onCheck: (v: boolean) => void; code: string; onCode: (v: string) => void
+}) {
+  const { t } = useTranslation('settings')
+  const [open, setOpen] = useState(false)
+  const needsCode = !f.product_code && f.rules.length > 0
+  const usable = f.ready || (needsCode && !!code.trim())
+  const counts = f.rules.reduce((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {} as Record<string, number>)
+  return (
+    <div className={`border ${usable ? 'border-border-light' : 'border-warning/40 bg-badge-warn/30'}`}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <input id={`vba-${f.token}`} type="checkbox" checked={checked && usable} disabled={!usable}
+               onChange={(e) => onCheck(e.target.checked)} />
+        <button onClick={() => setOpen((v) => !v)} className="text-text-muted">
+          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        </button>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={f.file_name}>{f.file_name}</span>
+        <span className="font-mono text-[12px] text-text-secondary">{f.wafer_part_no ?? '—'}</span>
+        <span className="text-[12px] text-text-muted">→</span>
+        {needsCode ? (
+          <input id={`vba-code-${f.token}`} value={code} onChange={(e) => onCode(e.target.value)}
+                 placeholder={t('specSrc.vbaCodePlaceholder')}
+                 className="w-[150px] border border-warning/60 bg-bg-page px-2 py-0.5 font-mono text-[12px]" />
+        ) : (
+          <span className="font-mono text-[12.5px] font-semibold">{f.product_code ?? '—'}</span>
+        )}
+        {f.product_code && !f.product_exists && (
+          <span className="bg-bg-page px-1.5 py-0.5 text-[10px] text-text-muted">{t('specSrc.vbaNewProduct')}</span>
+        )}
+        {f.vendor_code && (
+          <span className={`px-1.5 py-0.5 text-[11px] font-semibold ${f.vendor_guessed ? 'bg-badge-warn text-warning' : 'bg-accent/10 text-accent'}`}
+                title={f.vendor_guessed ? t('specSrc.vbaVendorGuessed') : undefined}>
+            {f.vendor_code}{f.vendor_guessed ? '?' : ''}
+          </span>
+        )}
+        <span className="text-[11.5px] text-text-muted">
+          {t('specSrc.vbaCounts', { n: counts.new ?? 0, c: counts.changed ?? 0, s: counts.same ?? 0 })}
+        </span>
+      </div>
+      {f.problems.length > 0 && (
+        <div className="flex items-start gap-1.5 px-3 pb-2 text-[12px] text-warning">
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" />{f.problems.join('；')}
+        </div>
+      )}
+      {open && (
+        <div className="grid gap-3 border-t border-border-light px-3 py-2.5 md:grid-cols-[1fr_1.6fr]">
+          <div>
+            <div className="mb-1 text-[11px] font-semibold text-text-muted">{t('specSrc.vbaItems')}</div>
+            <table className="w-full text-[12px]">
+              <tbody>
+                {f.items.map((m, i) => (
+                  <tr key={i} className="border-b border-border-light/60">
+                    <td className="py-1 pr-2 font-mono">{m.item}</td>
+                    <td className="py-1 pr-2 text-text-muted tabular-nums">{m.column ?? ''}</td>
+                    <td className={`py-1 font-mono ${m.param ? '' : 'text-warning'}`}>
+                      {m.param ?? t('specSrc.vbaUnmapped')}{m.param && !m.sure ? ' ?' : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="overflow-auto">
+            <div className="mb-1 text-[11px] font-semibold text-text-muted">{t('specSrc.vbaRules')}</div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[11px] text-text-muted">
+                  {(f.groups ?? []).length > 0 && <th className="pr-2">{t('specSrc.vbaGroup')}</th>}
+                  <th className="pr-2">{t('specSrc.vbaParam')}</th><th className="pr-2">{t('specSrc.vbaInner')}</th>
+                  <th className="pr-2">{t('specSrc.vbaQc')}</th><th className="pr-2">{t('specSrc.vbaScale')}</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {f.rules.map((r, i) => (
+                  <tr key={i} className="border-b border-border-light/60">
+                    {(f.groups ?? []).length > 0 && <td className="max-w-[160px] truncate py-1 pr-2" title={r.group ?? ''}>{r.group}</td>}
+                    <td className="py-1 pr-2 font-mono">{r.param}</td>
+                    <td className="py-1 pr-2 tabular-nums">{fmtLim(r.q2[0], r.q2[1])}</td>
+                    <td className="py-1 pr-2 tabular-nums">{fmtLim(r.q3[0], r.q3[1])}</td>
+                    <td className="py-1 pr-2 tabular-nums">{r.scale ?? ''}</td>
+                    <td className="py-1"><span className={`px-1.5 py-0.5 text-[10px] ${STATUS_TONE[r.status]}`}>{t(`specSrc.st_${r.status}`)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function VbaImportModal({ onClose, onDone }: { onClose: () => void; onDone?: () => void }) {
+  const { t } = useTranslation('settings')
+  const [files, setFiles] = useState<File[]>([])
+  const [preview, setPreview] = useState<VbaPreviewFile[] | null>(null)
+  const [picked, setPicked] = useState<Record<string, boolean>>({})
+  const [codes, setCodes] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState<string | null>(null)
+
+  async function runPreview() {
+    setBusy(true)
+    setError('')
+    try {
+      const rows = await previewVba(files)
+      setPreview(rows)
+      setPicked(Object.fromEntries(rows.filter((r) => r.token).map((r) => [r.token as string, r.ready])))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chosen = (preview ?? []).filter((f) => f.token && picked[f.token]
+    && (f.ready || (!f.product_code && (codes[f.token] ?? '').trim())))
+
+  async function runConfirm() {
+    setBusy(true)
+    setError('')
+    try {
+      const out = await confirmVba(chosen.map((f) => ({
+        token: f.token as string, file_name: f.file_name,
+        product_code: f.product_code ? null : (codes[f.token as string] ?? '').trim() })))
+      const ok = out.results.filter((r) => !r.skipped)
+      setDone(t('specSrc.vbaDone', {
+        files: ok.length, created: ok.reduce((a, r) => a + (r.created ?? 0), 0),
+        updated: ok.reduce((a, r) => a + (r.updated ?? 0), 0), version: out.version }))
+      onDone?.()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const readyCount = (preview ?? []).filter((f) => f.ready).length
+  return (
+    <Frame wide title={t('specSrc.vbaTitle')} subtitle={t('specSrc.vbaSub')} onClose={() => !busy && onClose()}
+           footer={done
+             ? <button className={primary} onClick={onClose}>{t('specSrc.done')}</button>
+             : preview
+               ? <>
+                   <span className="mr-auto text-[12px] text-text-muted">
+                     {t('specSrc.vbaSummary', { total: preview.length, ready: readyCount, chosen: chosen.length })}
+                   </span>
+                   <button className={ghost} onClick={() => setPreview(null)} disabled={busy}>{t('specSrc.back')}</button>
+                   <button className={primary} onClick={runConfirm} disabled={busy || chosen.length === 0}>
+                     {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('specSrc.vbaConfirm', { n: chosen.length })}
+                   </button>
+                 </>
+               : <>
+                   <button className={ghost} onClick={onClose} disabled={busy}>{t('specSrc.cancel')}</button>
+                   <button className={primary} onClick={runPreview} disabled={busy || files.length === 0}>
+                     {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('specSrc.vbaPreview')}
+                   </button>
+                 </>}>
+      {done ? (
+        <div className="flex items-center gap-2 text-[14px] font-medium text-success"><CheckCircle2 size={18} />{done}</div>
+      ) : !preview ? (
+        <>
+          <label className="flex cursor-pointer items-center gap-3 border border-dashed border-border-light px-4 py-5 hover:border-accent">
+            <Upload size={18} className="text-text-muted" />
+            <span className="text-[13px] text-text-secondary">
+              {files.length ? t('specSrc.vbaPicked', { n: files.length }) : t('specSrc.vbaPick')}
+            </span>
+            <input id="vba-files" type="file" accept=".xlsm,.xlsx" multiple className="hidden"
+                   onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+          </label>
+          <p className="mt-2 text-[12px] leading-relaxed text-text-muted">{t('specSrc.vbaNote')}</p>
+        </>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {preview.map((f, i) => (
+            <VbaFileCard key={f.token ?? i} f={f}
+                         checked={!!(f.token && picked[f.token])}
+                         onCheck={(v) => f.token && setPicked((p) => ({ ...p, [f.token as string]: v }))}
+                         code={(f.token && codes[f.token]) || ''}
+                         onCode={(v) => {
+                           if (!f.token) return
+                           setCodes((c) => ({ ...c, [f.token as string]: v }))
+                           setPicked((p) => ({ ...p, [f.token as string]: true }))
+                         }} />
+          ))}
+        </div>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// CP 規格庫
+
+export function CpLibraryModal({ productId, label, onClose, onDone }: {
+  productId: number; label: string; onClose: () => void; onDone?: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const [params, setParams] = useState<CpLibraryParam[] | null>(null)
+  const [choice, setChoice] = useState<Record<string, number>>({})
+  const [take, setTake] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    getCpLibrary(productId)
+      .then((r) => {
+        setParams(r.params)
+        // Most lots first; take the ones not yet adopted.
+        setChoice(Object.fromEntries(r.params.map((p) => [p.param, 0])))
+        setTake(Object.fromEntries(r.params.map((p) => [p.param, !p.adopted && !p.conflict])))
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [productId])
+
+  const items = (params ?? []).filter((p) => take[p.param]).map((p) => {
+    const v = p.variants[choice[p.param] ?? 0]
+    return { param: p.param, lower: v.lower, upper: v.upper }
+  })
+
+  async function run() {
+    setBusy(true)
+    setError('')
+    try {
+      await adoptCpSpecs(productId, items)
+      onDone?.()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Frame wide title={t('specSrc.cpTitle', { name: label })} subtitle={t('specSrc.cpSub')} onClose={() => !busy && onClose()}
+           footer={<>
+             <button className={ghost} onClick={onClose} disabled={busy}>{t('specSrc.cancel')}</button>
+             <button className={primary} onClick={run} disabled={busy || items.length === 0}>
+               {busy && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}{t('specSrc.cpAdopt', { n: items.length })}
+             </button>
+           </>}>
+      {!params ? (
+        error ? null : <Loader2 size={16} className="animate-spin text-text-muted" />
+      ) : params.length === 0 ? (
+        <p className="text-[13px] text-text-muted">{t('specSrc.cpEmpty')}</p>
+      ) : (
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b-2 border-border-light text-left text-[11px] text-text-muted">
+              <th className="w-8 py-1.5" /><th className="py-1.5 pr-2">{t('specSrc.vbaParam')}</th>
+              <th className="py-1.5 pr-2">{t('specSrc.cpVariants')}</th><th className="py-1.5">{t('specSrc.cpCurrent')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {params.map((p) => (
+              <tr key={p.param} className="border-b border-border-light align-top">
+                <td className="py-1.5">
+                  <input id={`cp-${p.param}`} type="checkbox" checked={!!take[p.param]}
+                         onChange={(e) => setTake((x) => ({ ...x, [p.param]: e.target.checked }))} />
+                </td>
+                <td className="py-1.5 pr-2 font-mono">
+                  {p.param}
+                  {p.conflict && <span className="ml-1.5 bg-badge-warn px-1 text-[10px] text-warning">{t('specSrc.cpConflict')}</span>}
+                </td>
+                <td className="py-1.5 pr-2">
+                  <div className="flex flex-col gap-0.5">
+                    {p.variants.map((v, i) => (
+                      <label key={i} className="flex cursor-pointer items-center gap-1.5">
+                        <input type="radio" name={`cpv-${p.param}`} checked={(choice[p.param] ?? 0) === i}
+                               onChange={() => { setChoice((c) => ({ ...c, [p.param]: i })); setTake((x) => ({ ...x, [p.param]: true })) }} />
+                        <span className="tabular-nums">{fmtLim(v.lower, v.upper)} {v.unit ?? ''}</span>
+                        <span className="text-[11px] text-text-muted">
+                          {t('specSrc.cpLots', { n: v.lots, lot: v.latest_lot ?? '—' })}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </td>
+                <td className="py-1.5 tabular-nums text-text-secondary">
+                  {p.current ? fmtLim(p.current[0], p.current[1]) : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {error && <ErrorBox text={error} />}
+    </Frame>
+  )
+}

@@ -30,6 +30,11 @@ class Product(Base):
     # rule-less 4845 beside it. This is the name; product_code stays the key.
     # Null shows the code. See migration 031.
     display_name = Column(String(100))
+    # 強茂's own part number for the chip (WAF007958), the key their ERP 用料表
+    # and VBA files use. Stored canonical: purchasing orders the same chip as a
+    # "k" number (WAF9…) or a "pcs" number (WAF0…), and both mean this product.
+    # See app/services/wafer_part.py and migration 035.
+    wafer_part_no = Column(String(30), index=True)
     vendor_id = Column(Integer, ForeignKey("vendors.id"))
     description = Column(Text)
     domain = Column(String(20), index=True)
@@ -45,6 +50,31 @@ class Product(Base):
     packaging_specs = relationship("PackagingSpec", back_populates="product")
     package_codes = relationship("ProductPackageCode", back_populates="product",
                                  cascade="all, delete-orphan")
+    groups = relationship("ProductGroup", back_populates="product",
+                          cascade="all, delete-orphan", order_by="ProductGroup.sort_order")
+
+
+class ProductGroup(Base):
+    """One set of finished products judged by the same limits.
+
+    岡山 puts one chip into several finished products (PJ Types), each with
+    its own 成品測規. Those whose 測規 are the same form one group, and each
+    group has its own rules - so one wafer gets one 內規 / QC yield per group.
+    A product with no groups keeps the single set of rules it always had
+    (徐州, 無錫, and most of 岡山's vendors). See migration 035.
+    """
+    __tablename__ = "product_groups"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    # The PJ Types / finished part numbers in the group, as a JSON list.
+    pj_types = Column(Text)
+    sort_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+
+    product = relationship("Product", back_populates="groups")
 
 
 class ProductPackageCode(Base):

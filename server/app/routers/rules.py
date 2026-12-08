@@ -155,12 +155,19 @@ def list_rules(
             return "not_tested"
         return "mismatch"
 
+    from app.models.product import ProductGroup
+    group_names = ({g.id: g.name for g in db.query(ProductGroup)
+                    .filter(ProductGroup.product_id.in_(pids))} if pids else {})
+
     out: list[ReviewRuleResponse] = []
     for rule, product, vendor in rows:
         out.append(ReviewRuleResponse(
             id=rule.id,
             product_id=rule.product_id,
             param_name=rule.param_name,
+            group_id=rule.group_id,
+            group_name=group_names.get(rule.group_id) if rule.group_id else None,
+            scale=rule.scale,
             q1_lower=rule.q1_lower,
             q1_upper=rule.q1_upper,
             q2_lower=rule.q2_lower,

@@ -24,6 +24,14 @@ class ReviewRule(Base):
     q2_upper = Column(DOUBLE)
     q3_lower = Column(DOUBLE)
     q3_upper = Column(DOUBLE)
+    # The 成品群組 this rule belongs to; null = the product's own rules, which
+    # is every rule written before migration 035.
+    group_id = Column(Integer, ForeignKey("product_groups.id", ondelete="CASCADE"),
+                      nullable=True, index=True)
+    # Multiply the CP reading by this before comparing with the limits: unit
+    # conversion and sign (VBA's 需乘上數值 - 1000 for A to mA, -1 for P-channel).
+    # Null = 1.
+    scale = Column(DOUBLE)
     created_by = Column(Integer)
     created_at = Column(DateTime, server_default=func.now())
 

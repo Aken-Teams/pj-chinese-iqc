@@ -106,6 +106,19 @@ def calculate_wafer_param_review(
     }
 
 
+def scaled_limits(lower: Optional[float], upper: Optional[float],
+                  scale: float) -> tuple[Optional[float], Optional[float]]:
+    """Limits on (reading x scale), expressed on the reading itself.
+
+    `reading * scale` within [lower, upper] is `reading` within
+    [lower / scale, upper / scale] - with the ends swapped when the scale is
+    negative (a P-channel part: -1 turns 1.2 ~ 2.5 V into -2.5 ~ -1.2 V).
+    """
+    lo = lower / scale if lower is not None else None
+    hi = upper / scale if upper is not None else None
+    return (hi, lo) if scale < 0 else (lo, hi)
+
+
 def combined_die_yield(
     die_vectors: dict,
     limits: dict[str, tuple[Optional[float], Optional[float]]],
@@ -163,7 +176,12 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
     # Get review rules for this product
     rules = {}
     if lot.product_id:
-        rule_rows = db.query(ReviewRule).filter(ReviewRule.product_id == lot.product_id).all()
+        # The product's own rules. Rules of a 成品群組 (migration 035) are judged
+        # per group, not mixed in here.
+        rule_rows = (db.query(ReviewRule)
+                     .filter(ReviewRule.product_id == lot.product_id,
+                             ReviewRule.group_id.is_(None))
+                     .all())
         for r in rule_rows:
             rules[r.param_name] = r
 
@@ -247,6 +265,12 @@ def execute_review(db: Session, lot_id: int, param_names: list[str] | None = Non
             q2_hi = float(rule.q2_upper) if rule and rule.q2_upper is not None else None
             q3_lo = float(rule.q3_lower) if rule and rule.q3_lower is not None else None
             q3_hi = float(rule.q3_upper) if rule and rule.q3_upper is not None else None
+            # Limits written in the 測規's units and sign (VBA 需乘上數值): bring
+            # them to the file's instead of rescaling every reading.
+            scale = float(rule.scale) if rule and rule.scale not in (None, 0) else None
+            if scale is not None and scale != 1:
+                q2_lo, q2_hi = scaled_limits(q2_lo, q2_hi, scale)
+                q3_lo, q3_hi = scaled_limits(q3_lo, q3_hi, scale)
 
             # Collect limits for the wafer-level combined (die-intersection) yield.
             if q1_lo is not None or q1_hi is not None:

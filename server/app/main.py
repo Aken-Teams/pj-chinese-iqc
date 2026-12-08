@@ -7,6 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import Base, engine, SessionLocal
 from app.routers import (
+    cp_library,
+    erp_bom,
+    vba_import,
     auth,
     audit as audit_router,
     upload,
@@ -78,6 +81,9 @@ def create_app() -> FastAPI:
     app.include_router(audit_router.router)
     app.include_router(format_wizard.router)
     app.include_router(template_import.router)
+    app.include_router(erp_bom.router)
+    app.include_router(cp_library.router)
+    app.include_router(vba_import.router)
 
     @app.get("/api/health")
     def health():

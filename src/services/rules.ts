@@ -11,6 +11,11 @@ export interface ReviewRule {
   q2_upper: number | null
   q3_lower: number | null
   q3_upper: number | null
+  /** 成品群組 (one chip, several finished products); null = the product's own rules. */
+  group_id?: number | null
+  group_name?: string | null
+  /** Multiply the reading by this before judging (VBA 需乘上數值); null = 1. */
+  scale?: number | null
   // Enriched fields populated when listing across products
   product_code?: string | null
   vendor_code?: string | null

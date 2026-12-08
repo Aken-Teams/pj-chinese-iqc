@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { useLevelNames } from '@/i18n/levels'
 import {
-  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle } from 'lucide-react'
+  AlertTriangle, Check, CheckCircle, ChevronDown, ChevronRight, Download, History, Loader2, PackagePlus, Pencil, Plus, RefreshCw, RotateCcw, Search, Table2, Trash2, Upload, SlidersHorizontal, X, XCircle, Library, FileSpreadsheet, Database } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -21,6 +21,8 @@ import {
 import { getPackagingSpecs } from '@/services/packaging_specs'
 import { useAuthStore } from '@/store/authStore'
 import { useConfirm } from '@/components/ui/useConfirm'
+import OverflowMenu from '@/components/ui/OverflowMenu'
+import { CpLibraryModal, ErpImportModal, VbaImportModal } from '@/components/settings/SpecSourceModals'
 import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import { updateProductDomain } from '@/services/vendors'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
@@ -234,6 +236,19 @@ function RuleRow({
       {dialog}
         <td className="px-4 py-2.5 text-sm font-medium text-text-primary">
           {rule?.param_name}
+          {/* 成品群組 and multiplier, from the VBA import (migration 035). */}
+          {rule?.group_name && (
+            <span className="ml-2 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-accent"
+                  title={t('specSrc.groupHint')}>
+              {rule.group_name}
+            </span>
+          )}
+          {rule?.scale != null && rule.scale !== 1 && (
+            <span className="ml-1.5 bg-bg-page px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
+                  title={t('specSrc.scaleHint')}>
+              ×{rule.scale}
+            </span>
+          )}
           {/* The limit is on record but no CP file has ever reported this
               name, so nothing has been checked against it. Normal while a
               spec arrives ahead of the first delivery; a standing problem if
@@ -1112,6 +1127,7 @@ function RuleGroupCard({
   onRename,
   vendors,
   onVendorChange,
+  onCpAdopted,
   unset,
   cpCount,
   ready,
@@ -1142,7 +1158,10 @@ function RuleGroupCard({
   /** Vendors this site may move the 型號 to. */
   vendors: Vendor[]
   onVendorChange: (vendor: Vendor) => void
+  /** CP 規格庫 adopted limits: the rules on screen are stale. */
+  onCpAdopted: () => void
 }) {
+  const [cpOpen, setCpOpen] = useState(false)
   const { t } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
@@ -1222,6 +1241,19 @@ function RuleGroupCard({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => setCpOpen(true)}
+            className="p-1.5 text-text-muted hover:text-accent cursor-pointer"
+            title={t('specSrc.cpButton')}
+          >
+            <Library size={14} />
+          </button>
+          {cpOpen && (
+            <CpLibraryModal productId={group.productId}
+                            label={group.displayName || group.productCode}
+                            onClose={() => setCpOpen(false)}
+                            onDone={onCpAdopted} />
+          )}
           <CopyToSiteButton
             currentDomain={group.domain}
             label={group.productCode}
@@ -2389,6 +2421,8 @@ export default function RulesPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [newRuleOpen, setNewRuleOpen] = useState(false)
+  const [vbaOpen, setVbaOpen] = useState(false)
+  const [erpOpen, setErpOpen] = useState(false)
   // Products with no rules are always listed now; this narrows to them.
   const [onlyEmpty, setOnlyEmpty] = useState(false)
   // Both keyed by product id. Fetched once for the page: a badge that only
@@ -2728,6 +2762,16 @@ export default function RulesPage() {
     })
   }
 
+  async function reloadRules() {
+    try {
+      const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
+      setRules(freshRules)
+      setProducts(freshProducts)
+    } catch (e) {
+      setPageError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   function handleVendorChange(group: RuleGroup, vendor: Vendor) {
     ask({
       title: t('rules.changeVendorTitle'),
@@ -2865,10 +2909,19 @@ export default function RulesPage() {
             >
               <Upload size={16} /> {t('rules.importExcel')}
             </button>
+            {/* Other ways rules arrive - 岡山's VBA workbooks and the ERP 用料表
+                that ties their chips to products. Behind one menu so the
+                header keeps its three doors. */}
+            <OverflowMenu size="trigger" label={t('specSrc.moreSources')} items={[
+              { icon: <FileSpreadsheet size={14} />, label: t('specSrc.vbaMenu'), onClick: () => setVbaOpen(true) },
+              { icon: <Database size={14} />, label: t('specSrc.erpMenu'), onClick: () => setErpOpen(true) },
+            ]} />
           </div>
         }
       />
 
+      {vbaOpen && <VbaImportModal onClose={() => setVbaOpen(false)} onDone={() => void reloadRules()} />}
+      {erpOpen && <ErpImportModal onClose={() => setErpOpen(false)} onDone={() => void reloadRules()} />}
       {pageError && (
         <div className="mt-4 bg-badge-fail px-4 py-2.5 text-sm font-medium text-error">
           {pageError}
@@ -3021,6 +3074,7 @@ export default function RulesPage() {
               }}
               vendors={vendors}
               onVendorChange={(v) => handleVendorChange(group, v)}
+              onCpAdopted={() => void reloadRules()}
             />
           ))}
           {totalPages > 1 && (

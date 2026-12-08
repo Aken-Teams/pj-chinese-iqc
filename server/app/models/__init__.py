@@ -3,7 +3,8 @@ from app.models.vendor import (
     Vendor, VendorFormat, VendorDomain,
     VendorFormatSample, VendorFormatRevision,
 )
-from app.models.product import Product
+from app.models.product import Product, ProductGroup
+from app.models.erp_bom import ErpBomItem
 from app.models.lot import Lot
 from app.models.wafer import Wafer
 from app.models.die_data import DieData, ElectricalValue
@@ -20,7 +21,7 @@ __all__ = [
     "User",
     "Vendor", "VendorFormat", "VendorDomain",
     "VendorFormatSample", "VendorFormatRevision",
-    "Product",
+    "Product", "ProductGroup", "ErpBomItem",
     "Lot",
     "Wafer",
     "DieData", "ElectricalValue",
