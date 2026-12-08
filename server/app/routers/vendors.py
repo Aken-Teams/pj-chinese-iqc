@@ -24,6 +24,7 @@ from app.schemas.vendor import (
     ProductCreate,
     ProductDisplayNameUpdate,
     ProductDomainUpdate,
+    ProductVendorUpdate,
     VendorCreate,
     VendorUpdate, VendorResponse,
     VendorFormatCreate, VendorFormatUpdate, VendorFormatResponse,
@@ -373,6 +374,44 @@ def update_product_display_name(product_id: int, req: ProductDisplayNameUpdate,
                      domain=product.domain,
                      detail={"productCode": product.product_code,
                              "from": before, "to": name})
+    db.commit()
+    db.refresh(product)
+    return _product_response(product)
+
+
+@router.put("/products/{product_id}/vendor", response_model=ProductResponse)
+def update_product_vendor(product_id: int, req: ProductVendorUpdate,
+                          db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """Move a 型號 - with its rules, specs and lots - to another vendor.
+
+    Everything hangs off the product, so the move is the one field. A site
+    user may only move it to a vendor their own site can see.
+    """
+    product = scope_products_by_domain(
+        db.query(Product).filter(Product.id == product_id), user
+    ).first()
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    if vendor is None:
+        raise HTTPException(404, "找不到廠商")
+    if not can_see_all_domains(user):
+        sites = [d.domain for d in db.query(VendorDomain)
+                 .filter(VendorDomain.vendor_id == vendor.id).all()]
+        if sites and user.domain not in sites:
+            raise HTTPException(404, "找不到廠商")
+    before = product.vendor
+    if product.vendor_id != vendor.id:
+        product.vendor_id = vendor.id
+        lots = db.query(Lot).filter(Lot.product_id == product.id).count()
+        audit.record(db, user, "move_product_vendor", audit.PRODUCT, product.id,
+                     summary="%s 廠商：%s → %s（含 %d 個批次）" % (
+                         product.product_code, before.code if before else "—", vendor.code, lots),
+                     domain=product.domain,
+                     detail={"productCode": product.product_code,
+                             "from": before.code if before else None, "to": vendor.code,
+                             "lots": lots})
     db.commit()
     db.refresh(product)
     return _product_response(product)

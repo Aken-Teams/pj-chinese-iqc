@@ -7,7 +7,7 @@ import {
 import PageHeader from '@/components/layout/PageHeader'
 import ThresholdSettings from '@/components/settings/ThresholdSettings'
 import { downloadBlob } from '@/utils/downloadBlob'
-import { createProduct, getProducts, getVendorFormats, getVendors, updateProductDisplayName, type Product, type Vendor } from '@/services/vendors'
+import { createProduct, getProducts, getVendorFormats, getVendors, updateProductDisplayName, updateProductVendor, type Product, type Vendor } from '@/services/vendors'
 import {
   getRules, createRule, updateRule, deleteRule, deleteProductRules,
   restoreRuleRevision,
@@ -1110,6 +1110,8 @@ function RuleGroupCard({
   onSiteChange,
   onCopyToSite,
   onRename,
+  vendors,
+  onVendorChange,
   unset,
   cpCount,
   ready,
@@ -1137,6 +1139,9 @@ function RuleGroupCard({
   onSiteChange: (domain: string | null) => void
   onCopyToSite: (domain: string | null) => Promise<void>
   onRename: (name: string | null) => Promise<void>
+  /** Vendors this site may move the 型號 to. */
+  vendors: Vendor[]
+  onVendorChange: (vendor: Vendor) => void
 }) {
   const { t } = useTranslation('settings')
   const userDomain = useAuthStore((s) => s.user?.domain)
@@ -1158,11 +1163,22 @@ function RuleGroupCard({
         <div className="text-text-muted shrink-0">
           {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
         </div>
-        {group.vendorCode && (
-          <span className="px-2 py-0.5 bg-accent/10 text-accent text-xs font-semibold rounded shrink-0">
-            {group.vendorCode}
-          </span>
-        )}
+        {/* A control, not just a badge: a 型號 read with the wrong vendor's
+            template lands under that vendor, and nothing else can move it. */}
+        <span className="shrink-0" onClick={(e) => e.stopPropagation()}
+              title={t('rules.changeVendorHint')}>
+          <Select
+            size="sm"
+            className="w-[128px] [&>button]:bg-accent/10 [&>button]:text-accent [&>button]:font-semibold"
+            value={vendors.find((v) => v.code === group.vendorCode)?.id.toString() ?? ''}
+            onChange={(v) => {
+              const target = vendors.find((x) => x.id.toString() === v)
+              if (target && target.code !== group.vendorCode) onVendorChange(target)
+            }}
+            options={vendors.map((v) => ({ value: v.id.toString(), label: `${v.code} — ${v.name}` }))}
+            placeholder={group.vendorCode ?? '—'}
+          />
+        </span>
         {/* A product with no 廠區 is not shared — it is invisible to every
             site user, admins included only because they bypass the filter. So
             this is a control, not a badge, and it says so when unset. */}
@@ -2712,6 +2728,24 @@ export default function RulesPage() {
     })
   }
 
+  function handleVendorChange(group: RuleGroup, vendor: Vendor) {
+    ask({
+      title: t('rules.changeVendorTitle'),
+      subject: group.displayName || group.productCode,
+      body: t('rules.changeVendorBody', { from: group.vendorCode ?? '—', to: `${vendor.code}（${vendor.name}）` }),
+      confirmLabel: t('rules.changeVendorConfirm'),
+    }, async () => {
+      try {
+        await updateProductVendor(group.productId, vendor.id)
+        const [freshRules, freshProducts] = await Promise.all([getRules(), getProducts()])
+        setRules(freshRules)
+        setProducts(freshProducts)
+      } catch (e) {
+        setPageError(e instanceof Error ? e.message : String(e))
+      }
+    })
+  }
+
   async function handleSiteChange(group: RuleGroup, domain: string | null) {
     try {
       await updateProductDomain(group.productId, domain)
@@ -2985,6 +3019,8 @@ export default function RulesPage() {
                 await updateProductDisplayName(group.productId, name)
                 setProducts(await getProducts())
               }}
+              vendors={vendors}
+              onVendorChange={(v) => handleVendorChange(group, v)}
             />
           ))}
           {totalPages > 1 && (

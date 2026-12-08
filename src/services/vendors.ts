@@ -130,6 +130,14 @@ export interface Product {
 }
 
 /** Name a product on screen. Empty goes back to showing the code. */
+/** Move a 型號 (with its rules and lots) to the vendor it really belongs to. */
+export async function updateProductVendor(productId: number, vendorId: number): Promise<Product> {
+  return apiFetch(`/vendors/products/${productId}/vendor`, {
+    method: 'PUT',
+    body: JSON.stringify({ vendor_id: vendorId }),
+  })
+}
+
 export async function updateProductDisplayName(
   productId: number, displayName: string | null,
 ): Promise<Product> {

@@ -304,7 +304,11 @@
     "revisionAction_template": "模板导入",
     "importPlan": "将新增 {{create}} 条、更新 {{update}} 条；{{same}} 条与现有规则相同，不会变动。",
     "importBlankKeeps": "表格里空白或「/」的栏位，会保留原本的数字。",
-    "importNoChange": "无变更"
+    "importNoChange": "无变更",
+    "changeVendorHint": "型号挂错厂商时，在这里改成正确的厂商",
+    "changeVendorTitle": "更换型号的厂商",
+    "changeVendorBody": "从 {{from}} 改到 {{to}}。这个型号的审核规则、规格和已上传的批次都会一起移过去，之后该厂商上传这个型号也不会再被挡下。",
+    "changeVendorConfirm": "确认更换"
   },
   "specs": {
     "title": "封装测规管理",

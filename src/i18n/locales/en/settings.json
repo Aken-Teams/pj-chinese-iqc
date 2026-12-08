@@ -304,7 +304,11 @@
     "revisionAction_template": "Template",
     "importPlan": "Will add {{create}} and update {{update}} rules; {{same}} already match and stay as they are.",
     "importBlankKeeps": "Blank or \"/\" cells keep the number on file.",
-    "importNoChange": "No change"
+    "importNoChange": "No change",
+    "changeVendorHint": "If this model is under the wrong vendor, change it here",
+    "changeVendorTitle": "Move model to another vendor",
+    "changeVendorBody": "From {{from}} to {{to}}. Its review rules, specs and uploaded lots move with it, and that vendor's uploads of this model are no longer refused.",
+    "changeVendorConfirm": "Move"
   },
   "specs": {
     "title": "Packaging Specs",

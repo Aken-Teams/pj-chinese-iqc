@@ -304,7 +304,11 @@
     "revisionAction_template": "模板匯入",
     "importPlan": "將新增 {{create}} 條、更新 {{update}} 條；{{same}} 條與現有規則相同，不會變動。",
     "importBlankKeeps": "表格裡空白或「/」的欄位，會保留原本的數字。",
-    "importNoChange": "無變更"
+    "importNoChange": "無變更",
+    "changeVendorHint": "型號掛錯廠商時，在這裡改成正確的廠商",
+    "changeVendorTitle": "更換型號的廠商",
+    "changeVendorBody": "從 {{from}} 改到 {{to}}。這個型號的審核規則、規格和已上傳的批次都會一起移過去，之後該廠商上傳這個型號也不會再被擋下。",
+    "changeVendorConfirm": "確認更換"
   },
   "specs": {
     "title": "封裝測規管理",

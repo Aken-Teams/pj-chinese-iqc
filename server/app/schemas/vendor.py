@@ -194,6 +194,17 @@ class ProductDisplayNameUpdate(BaseModel):
     display_name: str | None = None
 
 
+class ProductVendorUpdate(BaseModel):
+    """Move a 型號 to the vendor it really comes from.
+
+    A file read with the wrong vendor's template files its 型號 under that
+    vendor (無錫's LV-WMP0007A, a 大中 part, landed under 世界先进 on
+    2026-11-25). Until now nothing could move it, the product could not be
+    deleted while it had lots, and the right vendor's uploads were refused
+    with "this 型號 belongs to another vendor"."""
+    vendor_id: int
+
+
 class ProductDomainUpdate(BaseModel):
     """Move a product between 廠區. Null means every site.
 
