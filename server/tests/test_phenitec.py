@@ -65,3 +65,32 @@ def test_failed_die_keeps_its_bin_code():
     di = os.path.join(DIR, "20261204PJT_Di5---_O00003_5_ChipData.csv")
     bins = {d.bin for r in make().parse_all(di) for w in r.wafers for d in w.dies}
     assert 1 in bins and {3, 4, 5, 8} <= bins        # 03F / 04F / 05F / 08F
+
+
+OTHER = os.path.join(os.path.dirname(__file__), "..", "..", "data", "CP Data", "資料彙整",
+                     "1.供應商格式", "02.Phenitec", "20260904PJT_Tr----_O00001_5_ChipData.csv")
+
+
+def _fixed_columns_template():
+    """As saved: the twelve spaced columns of the 20261127 Tr sample."""
+    return DynamicParser("PHENITEC", header_row=1, data_start_row=6, electrical_start_col=8,
+                         param_cols=list(range(8, 31, 2)), upper_limit_row=3, lower_limit_row=4,
+                         unit_row=2, bin_col=7, lot_id_col=3, product_id_col=2,
+                         product_id_pattern=r"^(\S+)", wafer_id_source="column", wafer_id_col=5,
+                         pass_rule="suffix", pass_col=7, pass_value="P")
+
+
+@pytest.mark.skipif(not os.path.exists(OTHER), reason="sample missing")
+def test_preview_reads_a_product_with_more_tests_than_the_sample():
+    """6C964BP carries sixteen tests, the sample's product twelve; the
+    preview stopped at column 30 and lost VCE(sat)1/2 and VBE(sat)1/2."""
+    pv = _fixed_columns_template().preview(OTHER)
+    assert len(pv["paramNames"]) == 16
+    assert pv["paramNames"][-4:] == ["VCE(sat)1", "VCE(sat)2", "VBE(sat)1", "VBE(sat)2"]
+
+
+def test_preview_reads_the_samples_own_twelve_and_no_stray_rows():
+    """"12P" / "23F" in the bin column are dies, not stray rows."""
+    pv = _fixed_columns_template().preview(TR)
+    assert len(pv["paramNames"]) == 12 and pv["paramNames"][-1] == "<hFE"
+    assert pv["junkRows"] == 0 and pv["dataRows"] > 10000

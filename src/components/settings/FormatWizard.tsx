@@ -8,6 +8,7 @@ import {
   detectFormat, dryRunFormat, previewSample, downloadSample,
   inferFromCell, inferFromFilename, saveTemplate, getSamples, getRevisions,
   checkSameFormat, attachSample, type SameFormatMatch,
+  tryExisting, adoptTemplate, type ExistingCandidate,
   type Candidate, type DetectResponse, type DryRunResponse, type GridPreview,
   type InferOption, type InferResult, type InferRole,
   type Revision, type SavedSample,
@@ -254,16 +255,51 @@ export default function FormatWizard({
     setDry(null)
   }, [])
 
+  // Templates that already read the uploaded file - this vendor's at another
+  // site, or another vendor's with the same layout (莫迅 and 新順微 use the same
+  // tester). Asked right after upload, before anyone looks at a single field.
+  const [existing, setExisting] = useState<ExistingCandidate[] | null>(null)
+  const [existingIdx, setExistingIdx] = useState(0)
+
   const runDetect = useCallback(async (f: File) => {
-    setBusy('detect'); setError(null)
+    setBusy('detect'); setError(null); setExisting(null)
     try {
-      applyDetection(await detectFormat(f, { useAi }))
+      const res = await detectFormat(f, { useAi })
+      applyDetection(res)
+      // Only when building a new template; editing one is not choosing one.
+      if (!formatId && res.fileToken) {
+        tryExisting({
+          vendor_id: vendorId, file_token: res.fileToken, site: site ?? '',
+          template: res.template,
+        })
+          .then((r) => { setExistingIdx(0); setExisting(r.candidates.length ? r.candidates : null) })
+          .catch(() => setExisting(null))
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
     }
-  }, [useAi, applyDetection])
+  }, [useAi, applyDetection, formatId, vendorId, site])
+
+  const adopt = async (c: ExistingCandidate) => {
+    if (!detected?.fileToken) return
+    setBusy('save'); setError(null)
+    try {
+      const res = await adoptTemplate({
+        format_id: c.format_id, vendor_id: vendorId, file_token: detected.fileToken,
+        file_name: detected.fileName, site: site ?? '',
+      })
+      setExisting(null)
+      onSaved?.(res.format_id, {
+        sampleId: res.sample_id, newSample: true, formatName: res.format_name || c.format_name,
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const reopenSample = async (sample: SavedSample) => {
     setBusy('detect'); setError(null)
@@ -931,6 +967,66 @@ export default function FormatWizard({
                         className="ml-auto px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary cursor-pointer">
                   {t('wizard.sameCancel')}
                 </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+      {existing && !same && (() => {
+        const c = existing[Math.min(existingIdx, existing.length - 1)]
+        const joins = c.own_site && c.same_vendor
+        return (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
+            <div className="w-full max-w-[480px] bg-bg-card" data-testid="existing-template">
+              <div className="border-b border-border-light px-6 py-4">
+                <h3 className="font-heading text-base font-bold text-text-primary">{t('wizard.exTitle')}</h3>
+              </div>
+              <div className="flex flex-col gap-4 px-6 py-5 text-[13px]">
+                {existing.length > 1 && (
+                  <Select
+                    value={String(c.format_id)}
+                    onChange={(v) => setExistingIdx(existing.findIndex((x) => String(x.format_id) === v))}
+                    options={existing.map((x) => ({
+                      value: String(x.format_id),
+                      label: `${x.format_name}（${x.vendor_code}・${x.domain ?? '-'}）`,
+                    }))}
+                  />
+                )}
+                <div className="flex flex-col gap-1">
+                  <p className="text-text-primary">
+                    {t('wizard.exBody', { name: c.format_name, wafers: c.wafers ?? '-', params: c.params, lot: c.lot ?? '-' })}
+                  </p>
+                  <p className="text-[11.5px] text-text-muted">
+                    {c.same_vendor ? t('wizard.exSameVendor') : t('wizard.exOtherVendor')}
+                    {' · '}
+                    {t('wizard.exFrom', { vendor: `${c.vendor_code} ${c.vendor_name}`.trim(), site: c.domain ?? '-' })}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <button
+                    onClick={() => void adopt(c)}
+                    disabled={busy === 'save'}
+                    className="flex items-center justify-center gap-2 bg-accent px-4 py-2.5 text-white
+                               hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                  >
+                    {busy === 'save' && <Loader2 size={14} className="animate-spin" />}
+                    {joins ? t('wizard.exUse') : t('wizard.exCopy')}
+                  </button>
+                  <p className="text-center text-[11.5px] text-text-muted">
+                    {joins ? t('wizard.exUseHint') : t('wizard.exCopyHint', { vendor: vendorCode })}
+                  </p>
+                  <button
+                    onClick={() => setExisting(null)}
+                    disabled={busy === 'save'}
+                    className="border border-border-light px-4 py-2 text-text-secondary
+                               hover:bg-bg-page disabled:opacity-50 cursor-pointer"
+                  >
+                    {t('wizard.exNew')}
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center border-t border-border-light px-6 py-3">
+                <span className="text-[11.5px] text-text-muted">{t('wizard.sameSafe')}</span>
               </div>
             </div>
           </div>

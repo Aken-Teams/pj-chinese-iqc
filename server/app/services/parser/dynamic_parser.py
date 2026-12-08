@@ -191,7 +191,16 @@ class DynamicParser(BaseParser):
         """
         sectioned = bool(getattr(self, "_section", None))
         if self.PARAM_COLS and not sectioned:
-            return [int(c) for c in self.PARAM_COLS if int(c) >= 1]
+            cols = [int(c) for c in self.PARAM_COLS if int(c) >= 1]
+            # A spacer after every test (Phenitec): the template lists the
+            # columns of the product it was built on - twelve tests - while
+            # another product's file carries sixteen. Keep stepping over the
+            # spacers while the header still names a test, as parse_all
+            # already does, so the preview does not stop at the sample's twelve.
+            if len(cols) > 2 and all(b - a == 2 for a, b in zip(cols, cols[1:])):
+                while grid.cell(self.HEADER_ROW, cols[-1] + 2) not in (None, ""):
+                    cols.append(cols[-1] + 2)
+            return cols
         cols = []
         col = self.ELECTRICAL_START_COL
         while True:
@@ -682,7 +691,10 @@ class DynamicParser(BaseParser):
             # apart: they share a tester format, but 禾納's files carry an extra
             # "wafer number <n>" line before the dies, so 新潔能's template reads
             # one row too early and picks up that line as a die.
-            if self.BIN_COL and to_float(grid.cell(r, self.BIN_COL)) is None:
+            if self.BIN_COL and to_float(grid.cell(r, self.BIN_COL)) is None and not (
+                    # Phenitec writes its bins "12P" / "23F": a die, not a stray row.
+                    self.PASS_RULE == "suffix"
+                    and re.fullmatch(r"\s*\d+\s*[A-Za-z]\s*", str(grid.cell(r, self.BIN_COL) or ""))):
                 junk_rows += 1
             key = self._row_lot(grid, r)
             if key is not None:

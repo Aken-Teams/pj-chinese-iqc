@@ -344,6 +344,10 @@ def _detect_limit_rows(grid: Grid, sigs: list[str], data_start: int,
     return labelled_upper, labelled_lower, warnings
 
 
+# "6 KV", "29 K", and the grading bands beside them, "10 100-120".
+_NUMBERED_NAME = re.compile(r"^\s*\d{1,3}\s+\S*[A-Za-z-]")
+
+
 def detect_param_cols(grid: Grid, header_row: Optional[int], elec_start: Optional[int],
                       max_col: int) -> Optional[list[int]]:
     """Electrical columns when the header skips columns between them.
@@ -355,9 +359,17 @@ def detect_param_cols(grid: Grid, header_row: Optional[int], elec_start: Optiona
     """
     if not header_row or not elec_start:
         return None
+    last = max(max_col, grid.n_cols or 0)
+    # 徐州's JXW numbers its tests "4 BVCBO1", "7 BVCEO" - and two of them,
+    # "6 KV" and "29 K", read as a value (6 kV, 29 thousand). When the row's
+    # names are numbered like that, a cell in the same form is a name too.
+    cells = [grid.cell(header_row, c) for c in range(elec_start, last + 1)]
+    named = [v for v in cells if _is_text(v)]
+    numbered = len(named) >= 4 and sum(bool(_NUMBERED_NAME.match(str(v))) for v in named) >= 0.8 * len(named)
     cols, blanks, gaps = [], 0, False
-    for c in range(elec_start, max(max_col, grid.n_cols or 0) + 1):
-        if _is_text(grid.cell(header_row, c)):
+    for c in range(elec_start, last + 1):
+        v = grid.cell(header_row, c)
+        if _is_text(v) or (numbered and isinstance(v, str) and _NUMBERED_NAME.match(v)):
             if blanks and cols:
                 gaps = True
             cols.append(c)

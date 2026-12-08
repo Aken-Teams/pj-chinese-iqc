@@ -131,7 +131,9 @@ export default function TemplateImportModal({
     }
   }
 
-  const fmt = (v: number | null) => (v == null ? '—' : String(v))
+  // Twelve significant digits: enough for any limit, and 0.043 stays 0.043
+  // rather than showing the float's 0.043000000000000003.
+  const fmt = (v: number | null) => (v == null ? '—' : String(Number(v.toPrecision(12))))
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={onClose}>

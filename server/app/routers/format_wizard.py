@@ -12,15 +12,15 @@ by saving it and doing a real upload, so a wrong number was discovered as a
 failed import rather than as a red field in a form.
 """
 import os
-from typing import Optional
 import re
 import time
+from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.config import settings
 from app.dependencies import (
@@ -987,3 +987,199 @@ def list_revisions(format_id: int, db: Session = Depends(get_db),
         previous = snapshot
     out.reverse()   # newest first for display
     return out
+
+
+# ---------------------------------------------------------------------------
+# Try the templates that already exist before building a new one
+# ---------------------------------------------------------------------------
+
+class TryExistingRequest(BaseModel):
+    vendor_id: int
+    file_token: str
+    site: str = ""
+    # The wizard's detected draft. Another vendor's template is judged against
+    # what it reads; sent so the file is not detected twice (漢磊's workbook
+    # takes over a minute). Detected here when absent.
+    template: Optional[dict] = None
+
+
+def _site_of(user: User, site: str) -> str | None:
+    return (site or None) if can_see_all_domains(user) else user.domain
+
+
+def _own_junk_rate(vendor_code: str, fmt: VendorFormat) -> float | None:
+    """Share of stray rows the template reads on its own newest sample, or
+    None when that sample cannot be read."""
+    from app.models.vendor import VendorFormatSample
+    db = object_session(fmt)
+    newest = (db.query(VendorFormatSample).filter(VendorFormatSample.vendor_format_id == fmt.id)
+              .order_by(VendorFormatSample.id.desc()).first()) if db else None
+    path = os.path.join(settings.UPLOAD_DIR, newest.stored_name) if newest else None
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        pv = DynamicParser.from_vendor_format(vendor_code, fmt).preview(path)
+    except Exception:  # noqa: BLE001
+        return None
+    return (pv.get("junkRows") or 0) / max(1, pv.get("dataRows") or 0)
+
+
+@router.post("/try-existing")
+def try_existing(req: TryExistingRequest, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    """Templates that already read this sample well - before anyone builds a
+    new one.
+
+    Tried: every template of this vendor at any site (無錫's 博盛 template for
+    強茂's 博盛 file), and the templates of other vendors this site can use
+    whose sample is the same kind of file (莫迅's -Data.xls reads under 新順微's
+    template - one tester, two vendors). Each one parses the file for real; a
+    candidate has to find wafers of a sensible size, no stray rows, a lot that
+    looks like a lot, and close to as many tests as the detection sees.
+    """
+    from app.dependencies import formats_for_site
+    from app.models.vendor import VendorFormatSample
+    from app.routers.upload import _affinity, _looks_like_id, _preview_quality
+    from app.services.parser.layout_detect import detect_layout
+
+    path = _resolve(req.file_token)
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    if vendor is None:
+        raise HTTPException(404, "找不到廠商")
+    site = _site_of(user, req.site)
+    ext = os.path.splitext(path)[1].lower()
+
+    draft = req.template
+    if draft is None:
+        try:
+            grid = open_grid(path, sheet_selector=_data_sheet(path))
+            det = detect_layout(grid)
+            _lot_from_filename(det, os.path.basename(path))
+            draft = _template_from(det, grid, os.path.basename(path))
+        except Exception:  # noqa: BLE001 - no draft only removes the bar
+            draft = None
+    expected, det_lot = 0, None
+    if draft:
+        try:
+            dpv = _draft_parser(vendor.code, draft).preview(path)
+            expected = len([n for n in dpv.get("paramNames") or [] if n not in (None, "", "None")])
+            det_lot = dpv.get("lotId") if _looks_like_id(dpv.get("lotId")) else None
+        except Exception:  # noqa: BLE001
+            pass
+
+    same_vendor = db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor.id).all()
+    others = []
+    if site:
+        for f in formats_for_site(db.query(VendorFormat), site).filter(
+                VendorFormat.vendor_id != vendor.id).all():
+            newest = (db.query(VendorFormatSample).filter(VendorFormatSample.vendor_format_id == f.id)
+                      .order_by(VendorFormatSample.id.desc()).first())
+            if newest and os.path.splitext(newest.file_name or "")[1].lower() == ext:
+                others.append(f)
+
+    vendors = {v.id: v for v in db.query(Vendor).filter(
+        Vendor.id.in_({f.vendor_id for f in same_vendor + others} or {0}))}
+    found = []
+    for f in same_vendor + others:
+        code = vendors[f.vendor_id].code if f.vendor_id in vendors else vendor.code
+        try:
+            pv = DynamicParser.from_vendor_format(code, f).preview(path)
+        except Exception:  # noqa: BLE001 - a template that cannot read it is not a candidate
+            continue
+        q = _preview_quality(pv, _affinity(f, pv))
+        n_params = len([n for n in pv.get("paramNames") or [] if n not in (None, "", "None")])
+        rows = pv.get("dataRows") or 0
+        if q[0] != 1 or not n_params:
+            continue
+        junk = pv.get("junkRows") or 0
+        # This vendor's own templates were vetted on this vendor's files. Some
+        # read a few stray rows by design - Phenitec's repeated header blocks,
+        # 大中's summary lines - so the bar is the template's own normal: no
+        # more stray rows here than on the sample it was built from. One aimed
+        # a row too early reads stray rows it never did, and is not offered.
+        # A lot taken from the file name (璟茂, 廣閎) is also how they read.
+        if f.vendor_id == vendor.id and junk:
+            own = _own_junk_rate(code, f)
+            # Its sample gone from disk (無錫's came from another server): a
+            # few stray rows are tolerated rather than the template dropped.
+            if junk > (2 * own * rows if own is not None else 0.01 * rows):
+                continue
+        # Another vendor's template has to earn it: the lot the detection
+        # reads, next to no stray rows, and about as many tests - or it is not
+        # the same layout. (微矽's template reads 廣閎's file, but its lot as "2".)
+        if f.vendor_id != vendor.id and not (
+                _looks_like_id(pv.get("lotId"))
+                and (det_lot is None or str(pv.get("lotId")) == str(det_lot))
+                and expected
+                and (pv.get("junkRows") or 0) <= 0.01 * rows
+                and (not expected or abs(n_params - expected) <= max(1, 0.2 * expected))):
+            continue
+        own_site = f.domain == site or (f.domain is None and site is None)
+        found.append({
+            "format_id": f.id, "format_name": f.format_name,
+            "vendor_code": code, "vendor_name": vendors[f.vendor_id].name if f.vendor_id in vendors else "",
+            "same_vendor": f.vendor_id == vendor.id, "domain": f.domain, "own_site": own_site,
+            "wafers": pv.get("wafersDetected"), "rows": pv.get("dataRows"), "params": n_params,
+            "lot": pv.get("lotId"), "product": pv.get("productId"),
+            "_rank": (f.vendor_id == vendor.id, own_site, q),
+        })
+    found.sort(key=lambda x: x["_rank"], reverse=True)
+    for x in found:
+        x.pop("_rank")
+    return {"expected_params": expected, "candidates": found[:3]}
+
+
+class AdoptRequest(BaseModel):
+    format_id: int
+    vendor_id: int
+    file_token: str
+    file_name: str | None = None
+    site: str = ""
+
+
+@router.post("/adopt")
+def adopt(req: AdoptRequest, db: Session = Depends(get_db),
+          user: User = Depends(get_current_user)):
+    """Use an existing template for this vendor's file.
+
+    This site's own template of this vendor: the file joins it as a sample.
+    Anything else - another site's, or another vendor's that reads the same
+    layout - is copied into this site under this vendor; the original is
+    untouched and stays its owner's to edit.
+    """
+    from sqlalchemy import inspect as sa_inspect
+    path = _resolve(req.file_token)
+    src = db.query(VendorFormat).filter(VendorFormat.id == req.format_id).first()
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    if src is None or vendor is None:
+        raise HTTPException(404, "找不到模板或廠商")
+    site = _site_of(user, req.site)
+    if src.vendor_id == vendor.id and src.domain == site:
+        fmt, copied = src, False
+    else:
+        skip = {"id", "vendor_id", "domain", "created_at", "updated_at"}
+        cols = [c.key for c in sa_inspect(VendorFormat).mapper.column_attrs]
+        fmt = VendorFormat(vendor_id=vendor.id, domain=site,
+                           **{k: getattr(src, k) for k in cols if k not in skip})
+        db.add(fmt)
+        db.flush()
+        copied = True
+    sample = VendorFormatSample(
+        vendor_format_id=fmt.id, file_name=req.file_name or os.path.basename(path),
+        stored_name=_safe_token(req.file_token), sheet_selector=fmt.sheet_selector,
+        uploaded_by=user.id)
+    db.add(sample)
+    db.flush()
+    src_vendor = db.query(Vendor).filter(Vendor.id == src.vendor_id).first()
+    note = ("複製自 %s／%s（%s）" % (src_vendor.code if src_vendor else "?", src.format_name,
+                                  src.domain or "未分廠")) if copied else "加入樣本：%s" % sample.file_name
+    db.add(VendorFormatRevision(vendor_format_id=fmt.id, snapshot=_snapshot(fmt),
+                                action="create" if copied else "update",
+                                changed_by=user.id, note=note, sample_id=sample.id))
+    from app.services import audit
+    audit.record(db, user, "adopt_template", "vendor", vendor.id, domain=site,
+                 summary="%s 採用現有模板「%s」%s" % (vendor.code, src.format_name, "（複製一份）" if copied else ""),
+                 detail={"source": src.id, "format": fmt.id, "copied": copied})
+    db.commit()
+    return {"format_id": fmt.id, "format_name": fmt.format_name, "sample_id": sample.id,
+            "copied": copied, "new_sample": True}

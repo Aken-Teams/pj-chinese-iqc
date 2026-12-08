@@ -312,3 +312,49 @@ export async function attachSample(payload: {
     body: JSON.stringify(payload),
   })
 }
+
+export interface ExistingCandidate {
+  format_id: number
+  format_name: string
+  vendor_code: string
+  vendor_name: string
+  /** This vendor's template (else another vendor's with the same layout). */
+  same_vendor: boolean
+  domain: string | null
+  /** Already this site's: the file just joins it. Otherwise it is copied. */
+  own_site: boolean
+  wafers: number | null
+  rows: number | null
+  params: number
+  lot: string | null
+  product: string | null
+}
+
+/** Right after a sample is uploaded: existing templates - this vendor's at any
+ *  site, or another vendor's of the same file type - that read it well. */
+export async function tryExisting(payload: {
+  vendor_id: number
+  file_token: string
+  site?: string
+  template?: Partial<VendorFormat> | null
+}): Promise<{ expected_params: number; candidates: ExistingCandidate[] }> {
+  return apiFetch('/format-wizard/try-existing', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+/** Use an existing template: joins it when it is this site's and vendor's,
+ *  otherwise a copy is made for this site and vendor; the original stays. */
+export async function adoptTemplate(payload: {
+  format_id: number
+  vendor_id: number
+  file_token: string
+  file_name?: string | null
+  site?: string
+}): Promise<{ format_id: number; format_name: string; sample_id: number; copied: boolean }> {
+  return apiFetch('/format-wizard/adopt', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
