@@ -97,7 +97,9 @@ def test_chuangyuan_lenient_xls_and_dominant_good_bin():
     # xlrd calls the workbook corrupt; Excel opens it. Good dies are bin 81.
     tpl, r = _read("35.創圓/EK58962-01.xls")
     assert (tpl.get("pass_rule"), tpl.get("pass_value")) == ("equals", "81")
-    assert _dies(r) == 1771 and _good(r) == 1672
+    # 1,767 dies: the AVE: / MAX: / MIN: / STDEV: rows under them are statistics,
+    # once counted as four more dies.
+    assert _dies(r) == 1767 and _good(r) == 1672
 
 
 @pytest.mark.parametrize("rel,lot,dies", [

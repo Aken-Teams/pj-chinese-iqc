@@ -12,6 +12,9 @@ export interface UploadPreview {
   productFromFile?: boolean
   /** The template takes the product at upload: confirming needs one chosen. */
   productRequired?: boolean
+  /** What the template used leaves unanswered (lot, 型號, wafer ...). */
+  templateGaps?: { key: string; label: string; hint: string }[]
+  templateName?: string | null
   lotId: string | null
   paramNames: string[]
   /** Vendor auto-detected from file content (independent of selection). */

@@ -190,6 +190,8 @@ class VendorFormatResponse(_LayoutExtras):
     # is otherwise only exercised at upload time, by which point a bad reading
     # looks like a problem with the file.
     health: str = "unchecked"
+    # What the template's settings leave unanswered (lot, 型號, wafer ...).
+    gaps: list[dict] = []
     healthReason: str | None = None
     healthDetail: dict | None = None
 

@@ -258,6 +258,17 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
           {t('warning.noData')}
         </div>
       )}
+      {(preview?.templateGaps?.length ?? 0) > 0 && (
+        <div className="mt-4 border border-error/30 bg-badge-fail px-4 py-3 text-[13px] text-error" data-testid="template-gaps">
+          <div className="font-semibold">
+            {t('warning.templateIncomplete', { name: preview?.templateName ?? preview?.format ?? '' })}
+          </div>
+          <ul className="mt-1 list-disc pl-5">
+            {(preview?.templateGaps ?? []).map((g) => <li key={g.key}>{g.label}：{g.hint}</li>)}
+          </ul>
+          <div className="mt-1 text-[12px]">{t('warning.templateIncompleteHint')}</div>
+        </div>
+      )}
       {needsProduct ? (
         <div className="mt-4 border border-error/30 bg-badge-fail px-4 py-3 text-[13px] text-error">
           {t('warning.productRequired')}

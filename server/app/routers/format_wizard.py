@@ -363,6 +363,7 @@ def _template_from(detection, grid, file_name: str) -> dict:
         "sheet_selector": grid.sheet_used if grid.sheet_used != "-" else None,
         "text_delimiter": grid.delimiter,
         "merge_sheets": v("merge_sheets"),
+        "product_at_upload": v("product_at_upload"),
     }
     return {k: val for k, val in template.items() if val is not None}
 
@@ -374,6 +375,9 @@ async def detect(
     use_ai: bool = Form(True),
     verify: bool = Form(False),
     sheet: str = Form(""),
+    site: str = Form(""),
+    vendor_code: str = Form(""),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Analyse a sample file and propose a template.
@@ -424,6 +428,14 @@ async def detect(
     _wafer_from_filename(detection, (file.filename if file else token) or token)
     _lot_from_filename(detection, (file.filename if file else token) or token)
     _propose_merge(detection, grid, path)
+    # Lot and 型號 the rules could not settle: filled here (ERP, then the
+    # on-premise model, then the file name), each proven on the sample - so a
+    # user who never opens a field still gets a complete template.
+    from app.services.template_autofill import autofill
+    filled = autofill(detection, grid, path, (file.filename if file else token) or token,
+                      vendor_code=vendor_code or "X",
+                      site=(site or None) if can_see_all_domains(user) else user.domain,
+                      db=db, use_ai=use_ai, user_id=user.id)
 
     populated = [c for c in detection.fields.values() if c]
     stats = DetectStats(
@@ -448,6 +460,7 @@ async def detect(
         conflicts=conflicts,
         template=_template_from(detection, grid,
                                 (file.filename if file else token) or token),
+        filled=filled,
     )
 
 
@@ -726,6 +739,17 @@ def save_template(req: SaveTemplateRequest,
     if layout.get("wafer_id_source") == "column" and not layout.get("wafer_id_col"):
         raise HTTPException(400, "片號來源為「欄位」時必須指定片號欄")
 
+    # A template must answer lot, 型號 and wafer, and read its own sample. Users
+    # do not look at the fields; a template saved with a gap showed it only
+    # later, as an upload with no lot - taken for a fault in the CP file.
+    from app.services.template_check import template_gaps
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
+    sample = os.path.join(settings.UPLOAD_DIR, _safe_token(req.file_token)) if req.file_token else None
+    gaps = template_gaps(layout, vendor.code if vendor else "X", sample)
+    if gaps:
+        raise HTTPException(400, "模板還不完整：%s" % "；".join(
+            "%s（%s）" % (g["label"], g["hint"]) for g in gaps))
+
     if req.format_id:
         # Scoped like every other template endpoint. Unscoped, a site user who
         # knew an id could rewrite another site's layout — and with it how
@@ -792,6 +816,23 @@ def save_template(req: SaveTemplateRequest,
         previous_sample is None or previous_sample.stored_name != sample.stored_name)
     return {"id": fmt.id, "action": action, "changes": _diff(previous, after),
             "sample_id": sample.id if sample else None, "new_sample": new_sample}
+
+
+class CheckRequest(BaseModel):
+    vendor_id: int | None = None
+    template: TemplateDraft
+    file_token: str | None = None
+
+
+@router.post("/check")
+def check_template(req: CheckRequest, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """What the draft still lacks - the list the save button waits on."""
+    from app.services.template_check import template_gaps
+    layout = {k: v for k, v in req.template.model_dump().items() if k != "format_name"}
+    vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first() if req.vendor_id else None
+    sample = os.path.join(settings.UPLOAD_DIR, _safe_token(req.file_token)) if req.file_token else None
+    return {"gaps": template_gaps(layout, vendor.code if vendor else "X", sample)}
 
 
 class SameFormatRequest(BaseModel):
@@ -1183,3 +1224,89 @@ def adopt(req: AdoptRequest, db: Session = Depends(get_db),
     db.commit()
     return {"format_id": fmt.id, "format_name": fmt.format_name, "sample_id": sample.id,
             "copied": copied, "new_sample": True}
+
+
+# ---------------------------------------------------------------------------
+# Ask the on-premise model about this template
+# ---------------------------------------------------------------------------
+
+class AskRequest(BaseModel):
+    file_token: str
+    template: TemplateDraft
+    question: str
+    focus: str | None = None          # the field the user is on, when any
+    vendor_code: str = ""
+
+
+# What a suggestion may change: the template's own fields, nothing else.
+_ASK_FIELDS = set(TemplateDraft.model_fields) - {"format_name"}
+
+
+def _reading(preview: dict) -> dict:
+    return {"wafers": preview.get("wafersDetected"), "waferIds": (preview.get("waferIds") or [])[:6],
+            "rows": preview.get("dataRows"), "junk": preview.get("junkRows"),
+            "lot": preview.get("lotId"), "product": preview.get("productId"),
+            "params": len([n for n in preview.get("paramNames") or [] if n not in (None, "", "None")])}
+
+
+@router.post("/ask")
+def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
+    """A question about this template, answered by the on-premise model.
+
+    Nobody writes a regex, and a field's help text is not read. Here the user
+    asks in their own words - "批號要從哪裡取？" - and gets an answer about this
+    file, with the settings to apply when there are any. A suggestion is read
+    against the sample before it is returned, so what 「套用」 would do is
+    shown, and a pattern that reads nothing never reaches the button.
+    """
+    import json as _json
+    from app.services.parser import ai_layout
+    path = _resolve(req.file_token)
+    draft = {k: v for k, v in req.template.model_dump().items() if v is not None}
+    code = req.vendor_code or "X"
+    try:
+        now = _reading(_draft_parser(code, draft).preview(path))
+    except Exception:  # noqa: BLE001
+        now = {}
+    if not ai_layout.is_configured():
+        return {"answer": "本地 AI 目前沒有啟用，請聯絡系統管理員。", "patch": None, "reads": None, "now": now}
+    grid = open_grid(path, sheet_selector=draft.get("sheet_selector") or None)
+    system = (
+        "你是半導體 CP 測試資料模板的助手，用繁體中文、簡短（三句內）回答使用者。"
+        "模板欄位（列、欄都從 1 起算）：header_row 標題列、data_start_row 資料起始列、"
+        "upper_limit_row/lower_limit_row 上下限列、electrical_start_col 電性起始欄、bin_col BIN 欄、"
+        "wafer_id_source 片號來源（column|cell|label|filename|single|sheet）及 wafer_id_col/wafer_id_cell/"
+        "wafer_id_label/wafer_id_pattern、lot_id_cell/lot_id_col/lot_id_label/lot_id_pattern/"
+        "lot_id_filename_pattern 批號、product_id_cell/product_id_col/product_id_label/product_id_pattern/"
+        "product_id_filename_pattern 型號、product_at_upload（檔案沒有型號時設 true）。"
+        "儲存格寫成 \"列,欄\"；pattern 是 Python 正規表達式，第一個群組取出值；"
+        "*_filename_pattern 套用在不含副檔名的檔名。"
+        "只回 JSON：{\"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
+        "沒有把握就 patch 給 null，並在 answer 說明需要使用者確認什麼。")
+    user_msg = (
+        "檔名：%s\n目前模板：%s\n目前讀出：%s\n使用者正在看的欄位：%s\n\n檔案前幾列：\n%s\n\n使用者的問題：%s"
+        % (os.path.basename(path), _json.dumps(draft, ensure_ascii=False, default=str),
+           _json.dumps(now, ensure_ascii=False), req.focus or "-", ai_layout.grid_excerpt(grid),
+           req.question.strip()[:500]))
+    reply = ai_layout._ask(settings.LLM_DETECT_MODEL, system, user_msg,
+                           feature="layout_ask", user_id=user.id) or {}
+    # The model now and then emits a broken character mid-word; drop it.
+    answer = str(reply.get("answer") or "AI 沒有給出回答，請換個方式再問一次。").replace("�", "")[:1000]
+    patch = reply.get("patch") if isinstance(reply.get("patch"), dict) else None
+    reads = None
+    if patch:
+        patch = {k: v for k, v in patch.items() if k in _ASK_FIELDS}
+        for k in [k for k in patch if k.endswith("_pattern") and patch[k]]:
+            try:
+                re.compile(str(patch[k]))
+            except re.error:
+                patch.pop(k)
+        if patch:
+            try:
+                reads = _reading(_draft_parser(code, {**draft, **patch}).preview(path))
+            except Exception as exc:  # noqa: BLE001 - a suggestion that cannot read is not offered
+                answer += "（AI 建議的設定讀不了這個檔案：%s）" % str(exc)[:80]
+                patch = None
+        else:
+            patch = None
+    return {"answer": answer, "patch": patch, "reads": reads, "now": now}

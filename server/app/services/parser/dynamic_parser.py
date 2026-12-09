@@ -116,6 +116,19 @@ class DynamicParser(BaseParser):
     # ------------------------------------------------------------------
     @classmethod
     def from_vendor_format(cls, vendor_code: str, fmt) -> "DynamicParser":
+        parser = cls._from_vendor_format(vendor_code, fmt)
+        # The template's own settings, kept so an upload can say what an
+        # incomplete template lacks (app/services/template_check.py).
+        try:
+            from sqlalchemy import inspect as sa_inspect
+            parser.LAYOUT = {c.key: getattr(fmt, c.key) for c in sa_inspect(type(fmt)).mapper.column_attrs}
+            parser.FORMAT_NAME = getattr(fmt, "format_name", None)
+        except Exception:  # noqa: BLE001 - a stand-in fmt in tests has no mapper
+            parser.LAYOUT = None
+        return parser
+
+    @classmethod
+    def _from_vendor_format(cls, vendor_code: str, fmt) -> "DynamicParser":
         """Build a parser from a VendorFormat ORM object.
 
         Every field added after the original schema is read with getattr so a
@@ -507,6 +520,32 @@ class DynamicParser(BaseParser):
             return False
         return all(grid.cell(row, c) in (None, "") for c in param_cols)
 
+    # Statistics a tester writes under the dies. 廣閎 ends its pass sheet with
+    # "Pass 2738", "Yiled 99.92701" (sic), Max, Min, Mean, Stdv: six rows
+    # counted as dies made 2,740 dies 2,746 and the yield 99.71% for the file's
+    # own 99.93%. Pass / Fail / Total only count where the template has X / Y
+    # and the row has neither - without coordinates, "PASS" in the first
+    # column could be a die's own result.
+    _STAT_ALWAYS = {"max", "min", "mean", "avg", "ave", "average", "std", "stdev", "stdv", "stddev",
+                    "sigma", "yield", "yiled", "median", "range"}
+    _STAT_WITH_XY = _STAT_ALWAYS | {"pass", "fail", "total", "count", "sum"}
+
+    def _stats_row(self, grid: Grid, row: int) -> bool:
+        first = None
+        for c in range(1, max(2, self.ELECTRICAL_START_COL or 2)):
+            v = grid.cell(row, c)
+            if v not in (None, ""):
+                first = v
+                break
+        if not isinstance(first, str):
+            return False
+        word = first.strip().rstrip(":：").lower()
+        if self.X_COORD_COL and self.Y_COORD_COL:
+            no_xy = (grid.cell(row, self.X_COORD_COL) in (None, "")
+                     and grid.cell(row, self.Y_COORD_COL) in (None, ""))
+            return no_xy and word in self._STAT_WITH_XY
+        return word in self._STAT_ALWAYS
+
     def _row_is_blank(self, grid: Grid, row: int, param_cols: list[int]) -> bool:
         """A row counts as blank when it carries no id and no measurement."""
         for c in (self.WAFER_ID_COL, self.BIN_COL, self.X_COORD_COL, self.Y_COORD_COL):
@@ -681,6 +720,8 @@ class DynamicParser(BaseParser):
                     break
                 continue
             blank_run = 0
+            if self._stats_row(grid, r):
+                continue      # 廣閎's Pass / Yiled / Max / Min / Mean / Stdv
             if (self.WAFER_ID_SOURCE == "column" and self.WAFER_ID_COL
                     and self._marker_row(grid, r, param_cols)):
                 continue      # 茂矽's "01" line opening a wafer is not a die
@@ -820,6 +861,8 @@ class DynamicParser(BaseParser):
                     break
                 continue
             blank_run = 0
+            if self._stats_row(grid, r):
+                continue      # 廣閎's Pass / Yiled / Max / Min / Mean / Stdv
 
             if self.WAFER_ID_SOURCE == "column":
                 raw = grid.cell(r, self.WAFER_ID_COL) if self.WAFER_ID_COL else None

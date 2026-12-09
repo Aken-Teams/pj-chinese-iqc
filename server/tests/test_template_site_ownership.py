@@ -26,7 +26,9 @@ from app.schemas.vendor import VendorFormatCreate, VendorFormatUpdate
 
 LAYOUT = dict(header_row=5, data_start_row=6, lower_limit_row=2,
               upper_limit_row=3, electrical_start_col=12, bin_col=9,
-              wafer_id_source="column", wafer_id_col=4)
+              wafer_id_source="column", wafer_id_col=4,
+              # A template must say where lot and 型號 come from to be saved.
+              lot_id_col=2, product_at_upload=True)
 
 
 @pytest.fixture

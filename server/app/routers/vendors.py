@@ -598,6 +598,9 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
         if newest:
             item.sampleToken = newest.stored_name
             item.sampleName = newest.file_name
+        from app.services.template_check import layout_gaps
+        from sqlalchemy import inspect as _insp
+        item.gaps = layout_gaps({c.key: getattr(fmt, c.key) for c in _insp(VendorFormat).mapper.column_attrs})
         # Only a remembered result: re-reading every sample made this list
         # take as long as the slowest file (38 s for 漢磊). A template not yet
         # checked comes back "pending"; the page asks /health for it.

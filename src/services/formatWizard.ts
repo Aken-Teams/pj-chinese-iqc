@@ -39,6 +39,8 @@ export interface DetectResponse {
   missing: string[]
   conflicts: Conflict[]
   template: Partial<VendorFormat>
+  /** What the AI filled after detection (lot / 型號), one sentence each. */
+  filled?: string[]
 }
 
 export interface SpecPreview {
@@ -69,7 +71,7 @@ export interface DryRunResponse {
  *  sample days later). */
 export async function detectFormat(
   file: File | { fileToken: string },
-  opts: { useAi?: boolean; verify?: boolean; sheet?: string } = {},
+  opts: { useAi?: boolean; verify?: boolean; sheet?: string; site?: string; vendorCode?: string } = {},
 ): Promise<DetectResponse> {
   const body = new FormData()
   if (file instanceof File) body.append('file', file)
@@ -77,6 +79,9 @@ export async function detectFormat(
   body.append('use_ai', String(opts.useAi ?? true))
   body.append('verify', String(opts.verify ?? false))
   if (opts.sheet) body.append('sheet', opts.sheet)
+  // Which site's ERP the AI may match a 型號 against, and the vendor's code.
+  if (opts.site) body.append('site', opts.site)
+  if (opts.vendorCode) body.append('vendor_code', opts.vendorCode)
 
   const token = localStorage.getItem('iqc-auth-token')
   const res = await fetch('/api/format-wizard/detect', {
@@ -357,4 +362,41 @@ export async function adoptTemplate(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export interface TemplateGap {
+  key: string
+  label: string
+  hint: string
+}
+
+/** What a draft still lacks before it may be saved. Empty = complete. */
+export async function checkTemplate(payload: {
+  vendor_id?: number
+  template: Partial<VendorFormat>
+  file_token?: string | null
+}): Promise<{ gaps: TemplateGap[] }> {
+  return apiFetch('/format-wizard/check', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export interface AskReading {
+  wafers: number | null
+  waferIds: string[]
+  rows: number | null
+  junk: number | null
+  lot: string | null
+  product: string | null
+  params: number
+}
+
+/** Ask the on-premise model about this template. A suggested change comes
+ *  back already read against the sample (`reads`), never unverified. */
+export async function askTemplateAi(payload: {
+  file_token: string
+  template: Partial<VendorFormat>
+  question: string
+  focus?: string | null
+  vendor_code?: string
+}): Promise<{ answer: string; patch: Partial<VendorFormat> | null; reads: AskReading | null; now: AskReading | null }> {
+  return apiFetch('/format-wizard/ask', { method: 'POST', body: JSON.stringify(payload) })
 }

@@ -600,10 +600,20 @@ def _choose_product(file_value, chosen: str | None, err: dict) -> str | None:
     return from_file or pick
 
 
-def _require_product(parser, chosen: str | None, err: dict) -> None:
-    """Refuse an upload through a 「上傳時選擇型號」 template that names none."""
-    if getattr(parser, "PRODUCT_AT_UPLOAD", False) and not (chosen or "").strip():
-        raise HTTPException(400, err["product_required"])
+def _require_product(parser, chosen: str | None, err: dict, db: Session | None = None,
+                     domain: str | None = None, results=None, file_name: str | None = None) -> None:
+    """Refuse an upload through a 「上傳時選擇型號」 template that names none -
+    unless the site can tell the 型號 by itself. 強茂's files mostly carry no
+    型號, but their WAF number or the vendor code in the file name finds it in
+    ERP; making the uploader pick it anyway would be a step back."""
+    if not getattr(parser, "PRODUCT_AT_UPLOAD", False) or (chosen or "").strip():
+        return
+    if db is not None and domain and results:
+        found = all(_chip_product(db, domain, r.product_id, getattr(r, "wafer_parts", None))
+                    or _erp_model_from_name(db, domain, file_name)[1] for r in results)
+        if found:
+            return
+    raise HTTPException(400, err["product_required"])
 
 
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
@@ -929,7 +939,17 @@ async def upload_cp_data(
                              getattr(user, "domain", None), preview.get("waferIds"))
 
     lot_count = max(1, len(preview.get("rowLots") or []))
+    # The template's own gaps, less what this upload settles anyway: a 型號
+    # the file, ERP or the WAF number supplies, a lot that was read.
+    from app.services.template_check import layout_gaps
+    gaps = layout_gaps(parser.LAYOUT) if getattr(parser, "LAYOUT", None) else []
+    if _clean_id(preview.get("productId")) or suggested or chosen_product or waf:
+        gaps = [g for g in gaps if g["key"] != "product_id"]
+    if _clean_id(preview.get("lotId")):
+        gaps = [g for g in gaps if g["key"] != "lot_id"]
     return UploadPreview(
+        templateGaps=gaps,
+        templateName=getattr(parser, "FORMAT_NAME", None),
         fileName=file.filename,
         wafersDetected=preview.get("lotWafers") if lot_count > 1 and preview.get("lotWafers")
         else preview["wafersDetected"],
@@ -945,7 +965,10 @@ async def upload_cp_data(
         # chosen at upload. A disagreement is refused here, before confirming.
         productId=_choose_product(preview.get("productId"), product, err),
         productFromFile=bool(_clean_id(preview.get("productId"))),
-        productRequired=bool(getattr(parser, "PRODUCT_AT_UPLOAD", False)),
+        # 「上傳時選擇」 needs a pick only when the site cannot tell by itself
+        # (ERP via the WAF number or the vendor code in the file name).
+        productRequired=bool(getattr(parser, "PRODUCT_AT_UPLOAD", False))
+        and not (suggested or waf or _erp_model_from_name(db, site_domain, file.filename)[1]),
         lotId=_clean_id(preview.get("lotId")),
         paramNames=preview.get("paramNames", []),
         detectedVendor=det_vendor,
@@ -993,9 +1016,8 @@ def confirm_upload(
     # preview showed rather than whatever template happened to read most rows.
     parser = _best_format_parser(vendor_code, fmts, file_path)
     parser.site = domain       # site-specific reading rules (晶新微 at 岡山)
-    _require_product(parser, req.product_code, err)
-
     results = _parse_lots(parser, file_path)
+    _require_product(parser, req.product_code, err, db, domain, results, os.path.basename(file_path))
     summaries = [_persist_result(r, db, err, domain=domain, user=user,
                                  file_name=os.path.basename(file_path),
                                  product_code=req.product_code if len(results) == 1 else None,
@@ -1035,8 +1057,8 @@ async def batch_upload(
             # labelling, since "which vendor did it think this was" is usually
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
-            _require_product(parser, product, err)
             results = _parse_lots(parser, actual_path)
+            _require_product(parser, product, err, db, domain, results, file.filename)
             # One product for the whole batch: 無錫 uploads a shipping list's
             # wafers together, and the list names the product once.
             summaries = [_persist_result(r, db, err, domain=domain, user=user,

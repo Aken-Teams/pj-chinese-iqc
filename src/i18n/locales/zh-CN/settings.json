@@ -183,7 +183,9 @@
     "pvRole_wafer": "片号",
     "pvRole_bin": "Bin／良品判定列",
     "sharedWith": "共用",
-    "sharedWithHint": "这家厂商也给这些厂区使用（在「共用厂区」设定）"
+    "sharedWithHint": "这家厂商也给这些厂区使用（在「共用厂区」设定）",
+    "myTemplates": "本厂区的模板",
+    "incomplete": "模板不完整：缺{{what}}"
   },
   "rules": {
     "title": "审核规则",
@@ -646,7 +648,26 @@
     "pass_filled": "最后测项有值",
     "passHint_filled": "文件没有 Bin 栏，最后一个测项有读值代表全部测项都通过（大中）。系统自动判断。",
     "pass_limits": "依文件上下限",
-    "passHint_limits": "文件没有 Bin 栏，所有测项都在文件写的上下限内才算良品；没有读值的算不良（茂矽）。系统自动判断。"
+    "passHint_limits": "文件没有 Bin 栏，所有测项都在文件写的上下限内才算良品；没有读值的算不良（茂矽）。系统自动判断。",
+    "aiFilledTitle": "AI 已自动补齐",
+    "gapsTitle": "还不能保存，缺：",
+    "gapsBlock": "模板还有字段没设定好，补齐后才能保存",
+    "askTitle": "问 AI（这份模板）",
+    "askLocal": "本地模型，数据不外传",
+    "askPlaceholder": "例如：批号要从哪里取？",
+    "askSend": "问",
+    "askPatch": "AI 建议的设定：",
+    "askReads": "套用后会读到：{{wafers}} 片、{{rows}} 行、{{params}} 项测试，批号 {{lot}}，型号 {{product}}",
+    "askApply": "套用",
+    "askAbout": "「{{label}}」要怎么设？",
+    "askLot": "批号要从哪里取？",
+    "askProduct": "型号要从哪里取？",
+    "askWafer": "片号要怎么设？",
+    "askRegex": "帮我写正则表达式",
+    "sumMissing": "还缺 {{count}} 项，补齐才能保存",
+    "sumChecking": "检查中…",
+    "sumComplete": "模板已完整，可以保存",
+    "sumDecided": "系统自动判断（不对再改）"
   },
   "thresholds": {
     "title": "判定门槛",

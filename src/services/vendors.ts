@@ -116,6 +116,8 @@ export interface VendorFormat {
   /** Re-reading this template's own sample: ok / suspect / broken / unchecked. */
   health?: string
   healthReason?: string | null
+  /** What its settings leave unanswered: lot, 型號, wafer source ... */
+  gaps?: { key: string; label: string; hint: string }[]
   healthDetail?: {
     params?: number; wafers?: number; rows?: number
     productId?: string | null; lotId?: string | null; sampleName?: string | null

@@ -183,7 +183,9 @@
     "pvRole_wafer": "Wafer",
     "pvRole_bin": "Bin / pass column",
     "sharedWith": "Shared",
-    "sharedWithHint": "Also used by these sites (set in Sites)"
+    "sharedWithHint": "Also used by these sites (set in Sites)",
+    "myTemplates": "This site's templates",
+    "incomplete": "Incomplete: {{what}}"
   },
   "rules": {
     "title": "Review Rules",
@@ -646,7 +648,26 @@
     "pass_filled": "Last test has a reading",
     "passHint_filled": "No bin column; a reading in the last test means every test passed. Set automatically.",
     "pass_limits": "Inside the file's limits",
-    "passHint_limits": "No bin column; a die is good when every test is inside the limits the file states, a missing reading fails. Set automatically."
+    "passHint_limits": "No bin column; a die is good when every test is inside the limits the file states, a missing reading fails. Set automatically.",
+    "aiFilledTitle": "Filled by AI",
+    "gapsTitle": "Cannot save yet, missing:",
+    "gapsBlock": "Some fields are still unset; save is available once they are",
+    "askTitle": "Ask AI (this template)",
+    "askLocal": "On-premise model; data stays inside",
+    "askPlaceholder": "e.g. Where does the lot come from?",
+    "askSend": "Ask",
+    "askPatch": "Suggested settings:",
+    "askReads": "With these: {{wafers}} wafers, {{rows}} rows, {{params}} tests, lot {{lot}}, product {{product}}",
+    "askApply": "Apply",
+    "askAbout": "How do I set “{{label}}”?",
+    "askLot": "Where does the lot come from?",
+    "askProduct": "Where does the product come from?",
+    "askWafer": "How do I set the wafer?",
+    "askRegex": "Write the regex for me",
+    "sumMissing": "{{count}} missing - complete them to save",
+    "sumChecking": "Checking…",
+    "sumComplete": "Template complete, ready to save",
+    "sumDecided": "Decided automatically (change if wrong)"
   },
   "thresholds": {
     "title": "Thresholds",

@@ -45,6 +45,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 .pill.shared-xz { border-color: var(--xz); border-width: 2px; }
 .pill.shared-wx { border-color: var(--wx); border-width: 2px; }
 .pill.own { border-style: dashed; color: var(--muted); }
+.pill.shared { border-width: 2px; border-color: #b9b2a6; font-weight: 600; }
 .link { text-align: center; color: var(--muted); font-size: 13px; }
 .link b { display: block; font-size: 20px; color: var(--fg); }
 .callout { margin-top: 16px; border-left: 4px solid var(--ext); background: var(--bg); padding: 10px 14px; border-radius: 0 6px 6px 0; font-size: 14px; }
@@ -105,6 +106,19 @@ h2 { margin: 0 0 6px; font-size: 19px; }
   .scope { font-size: 13px; }
 }
 .shot{margin:8px 0 14px}.shot img{width:100%;border:1px solid #ddd;border-radius:6px}.shot figcaption{font-size:12px;color:#666;margin-top:4px}
+.tbl-wrap { overflow-x: auto; }
+.share-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.share-tbl th, .share-tbl td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; }
+.share-tbl th { font-size: 12.5px; color: var(--muted); font-weight: 600; background: var(--bg); }
+.share-tbl th.h-xz, .share-tbl th.h-gs, .share-tbl th.h-wx { text-align: center; width: 70px; }
+.share-tbl th.h-xz { color: var(--xz); } .share-tbl th.h-gs { color: var(--gs); } .share-tbl th.h-wx { color: var(--wx); }
+.share-tbl td.code { font-family: ui-monospace, Consolas, monospace; color: var(--muted); }
+.share-tbl td.c-yes, .share-tbl td.c-no, .share-tbl td.c-part { text-align: center; }
+.share-tbl td.c-yes { font-weight: 700; color: #1d8a4e; }
+.share-tbl td.c-part { color: #b7791f; } .share-tbl td.c-part small { display: block; font-size: 10.5px; }
+.share-tbl td.c-no { color: #c9c3b8; }
+.share-tbl td.note { color: var(--muted); font-size: 12.5px; }
+.share-tbl tr.grp td { background: var(--bg); font-weight: 700; font-size: 12.5px; color: var(--text, #333); padding-top: 9px; }
 </style>
 </head>
 <body>
@@ -175,48 +189,60 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 
 <!-- 2 -->
 <section class="panel">
-  <h2>③ 廠商模板三廠共用</h2>
-  <p class="sub">徐州：新順微（XSW）、晶新微（JXW）和岡山共用。無錫：除了祥瑞微、天狼芯，其他都和岡山共用。</p>
-  <div class="share">
-    <div class="site-box xz">
-      <h3>徐州</h3>
-      <div class="pills">
-        <span class="pill shared-xz">新順微 XSW</span>
-        <span class="pill shared-xz">晶新微 JXW</span>
-        <span class="pill own">其他：徐州自己的</span>
-      </div>
-    </div>
-    <div class="site-box gs">
-      <h3>強茂（岡山）23 家</h3>
-      <div class="pills">
-        <span class="pill">璟茂</span><span class="pill">Phenitec</span><span class="pill">山東強茂</span><span class="pill">芯旭</span>
-        <span class="pill">元隆</span><span class="pill">茂矽</span><span class="pill shared-wx">博盛</span><span class="pill">杰利</span>
-        <span class="pill shared-wx">莫迅</span><span class="pill shared-wx">廣閎</span><span class="pill">大中</span><span class="pill">漢磊</span>
-        <span class="pill">士蘭微</span><span class="pill">力源</span><span class="pill">昇陽</span><span class="pill">翰特</span>
-        <span class="pill">強茂 Fab3</span><span class="pill">安芯</span><span class="pill shared-wx">綠星</span>
-        <span class="pill shared-xz">新順微</span><span class="pill">創圓</span><span class="pill shared-xz">晶新微</span><span class="pill">微矽</span>
-      </div>
-      <div class="legend"><span><i class="dot" style="background:var(--xz)"></i>和徐州共用</span><span><i class="dot" style="background:var(--wx)"></i>和無錫共用</span></div>
-    </div>
-    <div class="site-box wx">
-      <h3>無錫</h3>
-      <div class="pills">
-        <span class="pill shared-wx">博盛</span><span class="pill shared-wx">莫迅</span>
-        <span class="pill shared-wx">綠星</span><span class="pill shared-wx">廣閎</span>
-        <span class="pill shared-wx">美格納？</span>
-        <span class="pill own">祥瑞微（自己的）</span><span class="pill own">天狼芯（自己的）</span>
-      </div>
-    </div>
+  <h2>③ 廠商三廠共用（資料庫實際狀況，2026-12-09）</h2>
+  <p class="sub">共用的是廠商；模板各廠自己的。徐州 10 家、台灣 21 家、無錫 13 家；強茂和別廠共用 7 家。✓ = 該廠區使用這家廠商且有模板；✓無模板 = 已加入但還沒有模板。</p>
+  <div class="tbl-wrap">
+    <table class="share-tbl">
+      <thead><tr><th>廠商</th><th>代號</th><th class="h-xz">徐州</th><th class="h-gs">台灣</th><th class="h-wx">無錫</th><th>備註</th></tr></thead>
+      <tbody>
+      <tr class="grp"><td colspan="6">三廠共用</td></tr>
+      <tr><td>莫迅</td><td class="code">MX</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr class="grp"><td colspan="6">兩廠共用</td></tr>
+      <tr><td>大中</td><td class="code">DZ</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">無錫的大中是另一家 WMP；HAW635.1.xls 是 WAT 資料，未建模板（待確認）</td></tr>
+      <tr><td>晶新微</td><td class="code">JXW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 TESEC csv 模板（樣本良率僅 8%，待確認）</td></tr>
+      <tr><td>新顺微</td><td class="code">XSW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 複製徐州的 .xls 模板到台灣</td></tr>
+      <tr><td>东部高科</td><td class="code">DBH</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>捷捷微</td><td class="code">JJW</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-part" title="已加入，但還沒有模板">✓<small>無模板</small></td><td class="note">無錫尚無自己的模板</td></tr>
+      <tr><td>世界先进</td><td class="code">VIS</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>祥瑞微</td><td class="code">XRW</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note">另有一份未分廠的舊模板</td></tr>
+      <tr><td>广闳</td><td class="code">GH</td><td class="c-no">—</td><td class="c-part" title="已加入，但還沒有模板">✓<small>無模板</small></td><td class="c-yes">✓</td><td class="note">12/9 加入台灣，並複製無錫的模板</td></tr>
+      <tr><td>绿星</td><td class="code">LX</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>博盛</td><td class="code">POTENS</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr class="grp"><td colspan="6">單一廠區</td></tr>
+      <tr><td>华晶微</td><td class="code">HJM</td><td class="c-part" title="已加入，但還沒有模板">✓<small>無模板</small></td><td class="c-no">—</td><td class="c-no">—</td><td class="note">徐州尚無模板</td></tr>
+      <tr><td>吉顺芯</td><td class="code">JSX</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>創圓</td><td class="code">CY</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>強茂Fab3</td><td class="code">FAB3</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 建立（Lot ID 整串是批號，片號在檔名）</td></tr>
+      <tr><td>漢磊</td><td class="code">HL</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>翰特</td><td class="code">HT</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>杰利</td><td class="code">JL</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 建立（依列出的 Die 計算）</td></tr>
+      <tr><td>璟茂</td><td class="code">JM</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>力源</td><td class="code">LY</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 DUT_DATA_PASS/FAIL 格式模板</td></tr>
+      <tr><td>茂矽</td><td class="code">MS</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>Phenitec</td><td class="code">PHENITEC</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>山東強茂</td><td class="code">SDPJ</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>昇陽</td><td class="code">SY</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>微矽</td><td class="code">WS</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>芯旭</td><td class="code">XINXU</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>元隆</td><td class="code">YL</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note"></td></tr>
+      <tr><td>禾纳</td><td class="code">HN</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>美格纳</td><td class="code">MGN</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note">岡山清單沒有對應的廠商</td></tr>
+      <tr><td>新洁能</td><td class="code">NCE</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>天狼芯</td><td class="code">TNX</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
+      <tr><td>大中</td><td class="code">WMP</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note">無錫大中；和 DZ 不是同一家</td></tr>
+      <tr class="grp"><td colspan="6">強茂還沒建立</td></tr>
+      <tr><td>安芯</td><td class="code">—</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-no">—</td><td class="note">等強茂 12/9 新模板</td></tr>
+      <tr><td>士蘭微</td><td class="code">—</td><td class="c-no">—</td><td class="c-no">—</td><td class="c-no">—</td><td class="note">強茂回覆需求刪除，不建立</td></tr>
+      </tbody>
+    </table>
   </div>
-  <div class="callout"><b>要改的地方：</b>模板現在是「一個模板屬於一個廠區」，上傳時只會試自己廠區的模板。要改成<b>一個模板可以勾選多個廠區</b>，共用的模板只維護一份，三廠上傳都會用到。</div>
-  <div class="callout warn"><b>XSW 問題一併處理：</b>徐州回報的兩個問題，一是 XSW 模板片號來源沒設好，二是批次上傳時誤用 VIS 模板。導入岡山新順微模板時，會用岡山的 2 份樣本重建 XSW 模板，並確認批次上傳選得到正確的模板。</div>
-  <div class="callout warn"><b>美格納待對照：</b>岡山的清單裡沒有美格納。它可能對應某家廠商的另一個名字（例如大中），導入時用樣本比對就知道。</div>
+  <div class="callout"><b>怎麼共用：</b>廠商管理的「共用廠區」勾選哪些廠區使用這家廠商（按錯任一使用中的廠區都能改回；有模板或批次的廠區不能移出）。展開廠商可預覽別廠的模板，按「複製到我的廠區」就有自己的一份；新增模板時系統也會先拿現有模板試讀。</div>
 </section>
 
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序與進度</h2>
-  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：1025 個通過；第 2～7 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：1043 個通過；第 2～7 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
   <div class="legend" style="margin-bottom:14px">
     <span><span class="badge b-done">完成</span> 已完成並測試</span>
     <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
@@ -275,7 +301,7 @@ const PHASES = [
              '畫面實測：pjadmin 打開莫迅看到徐州 N84263-002-Data、無錫 RDWK1DAAM；預覽徐州晶新微模板讀出 1 片、888 列、20 個測項；共用廠區勾璟茂後按儲存出現確認，返回取消後沒有寫入任何資料',
              '2026-12-08 復原：創圓被誤加無錫，已移除並記入稽核紀錄'],
       manual: ['廠商管理 → 任一廠商列右側「共用廠區」→ 勾選要共用的廠區 → 儲存', '展開廠商 → 「其他廠區的模板」→ 複製到我的廠區 → 上方出現本廠區的模板'],
-      note: '廣閎目前只掛無錫，強茂看不到；可由無錫帳號或管理者在「共用廠區」勾台灣，或強茂用「新增廠商」輸入代碼 GH、名稱 广闳 自動加入。' },
+      note: '2026-12-09 已依需求把廣閎加入台灣，並把無錫的廣閎模板複製一份到台灣（讀強茂 HAUM88：1 片、16 項、批號 HAUM88）。' },
     { t: '模板可共用給多個廠區', who: ['all'], s: 'verify',
       what: '一個模板可勾選多個廠區共用。被共用的廠區可以使用、修改；只有建立的廠區能設定共用和刪除，也不能把模板搶成自己的。（保留；目前共用 0 筆，多數情況改用上方的「複製到我的廠區」）',
       shots: [['計畫截圖/12_share_dialog.png', '共用設定視窗（強茂建立的模板）'], ['計畫截圖/10b_format_menu.png', '模板選單：移到其他廠商'], ['計畫截圖/13_move_vendor_dialog.png', '模板移到其他廠商視窗'], ['計畫截圖/08_vendor_dropdown.png', '審核規則卡片：型號改掛其他廠商']],
@@ -308,6 +334,14 @@ const PHASES = [
              '畫面實測：查 L00698 → 莫迅展開並框出 L00698-001-Data；查不到時顯示「找不到…」；廠商篩選選莫迅 → 只剩莫迅並展開 2 個模板',
              '順便修正：展開廠商時，模板還在載入就先顯示「尚無格式模板」，改成「載入模板中…」'],
       manual: ['廠商管理 → 查詢框輸入手上 CP 檔的檔名或廠商名稱', '用廠商篩選選一家，確認只剩那一家並展開'] },
+    { t: '模板必填檢查、AI 自動補齊、問 AI', who: ['all'], s: 'done',
+      shots: [['計畫截圖/23_ai_filled.png', '辨識後右側顯示 AI 已自動補齊的項目'], ['計畫截圖/24_ask_ai.png', '問 AI：批號要從哪裡取？'], ['計畫截圖/25_incomplete_badge.png', '現有模板缺型號來源時顯示紅標']],
+      what: '使用者只會「丟檔案 → AI 解析 → 建好」，所以：(1) 片號、批號、型號、標題列、資料起始列、電性起始欄、BIN 任一沒設定，或樣本讀不到晶粒／測項／片號，「儲存模板」就按不下去，旁邊紅字列出缺什麼；(2) 辨識完還缺的批號、型號由 AI 自動補：型號先找檔案或檔名中 ERP 認得的晶片型號，再問本地模型，都找不到就設「上傳時選擇」；批號問本地模型或從檔名取，每個都先拿樣本試讀確認；(3) 廠商管理的模板列出現「模板不完整：缺…」紅標，上傳 CP 時也紅字提醒用到的模板缺什麼；(4) 精靈右側「問 AI」：用自己的話問（例如批號要從哪裡取），本地模型針對這份檔案回答並給可「套用」的設定，套用前先顯示會讀到什麼。',
+      test: ['14 個自動測試：缺批號／型號／片號擋存、「上傳時選擇」算完成、樣本讀不到擋存、ERP 型號自動補、找不到改上傳時選擇、批號從檔名補、問 AI 只接受模板欄位且壞掉的正規式不給、上傳時 ERP 認得型號就不強制選',
+             '強茂 32 個樣本實測自動補齊後全部沒有缺漏；山東強茂／芯旭的型號自動對到 ERP 的 4TRN050060CAGGK-AU、創圓對到 CPB8U045HG',
+             '修正：「上傳時選擇」的模板，若 ERP 能從 WAF 或檔名認出型號，上傳不再強制選',
+             '現有模板檢查：強茂 15 份缺型號來源（多數檔案本來就沒有型號，上傳時由 ERP 帶出），會顯示紅標；可重開模板讓 AI 補齊'],
+      manual: ['廠商管理 → 新增模板 → 智慧辨識上傳樣本 → 看右側「AI 已自動補齊」與下方是否有紅字缺漏', '展開「問 AI」按「批號要從哪裡取？」，看回答與「套用」'] },
     { t: '強茂回覆的 7 家（6 家完成）', who: ['pj'], s: 'done',
       what: '問題集：docs/岡山供應商CP格式確認問題集.docx（8 題）。2026-12-08 已收到回覆（data/CP Data/CP格式問題回覆）。',
       test: ['已符合、不用改：杰利（照列出的 Die 算）、創圓（良品 Bin 81）、強茂 Fab3（整串是批號、片號在檔名）',

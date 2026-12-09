@@ -435,6 +435,15 @@ function FormatRow({
           </span>
         )}
         {fmt && <HealthBadge fmt={fmt} />}
+        {/* Incomplete: said on the row, in red, with what is missing - an
+            incomplete template otherwise only showed at upload. */}
+        {fmt && (fmt.gaps?.length ?? 0) > 0 && (
+          <span className="flex items-center gap-1 bg-badge-fail px-1.5 py-0.5 text-[10px] font-semibold text-error"
+                title={(fmt.gaps ?? []).map((g) => `${g.label}：${g.hint}`).join('\n')}>
+            <AlertTriangle size={11} />
+            {t('vendors.incomplete', { what: (fmt.gaps ?? []).map((g) => g.label).join('、') })}
+          </span>
+        )}
         {fmt && (
           // 廠區 is an administrative concept: a site user's own site is
           // implicit in everything they do, so the control is theirs to read,
@@ -1112,7 +1121,16 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
           {/* Sub-header bar — visually separated from vendor row */}
           <div className="flex items-center justify-between px-5 py-2.5 bg-bg-page border-t border-border-light">
             <span className="text-xs font-bold text-text-muted uppercase tracking-[1px]">
-              {t('vendors.formats')}
+              {/* Whose templates these are: with the vendor shared, the list
+                  below holds another site's too, so this one says it is mine. */}
+              {!amAdmin && myDomain ? (
+                <span className="flex items-center gap-1.5 normal-case tracking-normal">
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(myDomain)}`}>
+                    {siteLabel(myDomain)}
+                  </span>
+                  {t('vendors.myTemplates')}
+                </span>
+              ) : t('vendors.formats')}
             </span>
             <button
               onClick={() => setAddingNew(true)}
@@ -1155,16 +1173,21 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
                 makes this site its own, under this vendor; theirs stays put. */}
             {loaded && others.length > 0 && (
               <div className="mt-3 flex flex-col gap-1.5" data-testid="other-site-templates">
-                <div className="text-[11px] font-bold uppercase tracking-[1px] text-text-muted">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-text-muted">
+                  {Array.from(new Set(others.map((o) => o.domain))).map((d) => (
+                    <span key={d} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(d)}`}>
+                      {siteLabel(d)}
+                    </span>
+                  ))}
                   {t('vendors.otherTitle')}
                 </div>
                 {others.map((o) => (
                   <div key={o.id}
                        className="flex items-center gap-3 border border-dashed border-border-light px-4 py-2.5 text-sm">
-                    <span className="min-w-0 truncate text-text-secondary">{o.format_name}</span>
-                    <span className={`shrink-0 px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(o.domain)}`}>
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(o.domain)}`}>
                       {siteLabel(o.domain)}
                     </span>
+                    <span className="min-w-0 truncate text-text-secondary">{o.format_name}</span>
                     {o.sample && (
                       <span className="hidden min-w-0 truncate text-[11px] text-text-muted md:inline">
                         {t('vendors.otherSample', { file: o.sample })}

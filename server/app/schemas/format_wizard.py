@@ -42,6 +42,8 @@ class DetectResponse(BaseModel):
     conflicts: list[dict] = []
     # A ready-to-save VendorFormat payload built from the detected values.
     template: dict = {}
+    # What the AI filled after detection (lot / 型號), one sentence each.
+    filled: list[str] = []
 
 
 class TemplateDraft(_LayoutExtras):

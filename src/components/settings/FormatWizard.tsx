@@ -9,6 +9,7 @@ import {
   inferFromCell, inferFromFilename, saveTemplate, getSamples, getRevisions,
   checkSameFormat, attachSample, type SameFormatMatch,
   tryExisting, adoptTemplate, type ExistingCandidate,
+  checkTemplate, type TemplateGap, askTemplateAi, type AskReading,
   type Candidate, type DetectResponse, type DryRunResponse, type GridPreview,
   type InferOption, type InferResult, type InferRole,
   type Revision, type SavedSample,
@@ -261,10 +262,26 @@ export default function FormatWizard({
   const [existing, setExisting] = useState<ExistingCandidate[] | null>(null)
   const [existingIdx, setExistingIdx] = useState(0)
 
+  // What the draft still lacks. Saving waits on an empty list: a template with
+  // no lot or 型號 used to save fine and show its gap only at upload, where it
+  // looked like a fault in the CP file. null while being checked.
+  const [gaps, setGaps] = useState<TemplateGap[] | null>(null)
+  useEffect(() => {
+    if (!detected) return
+    setGaps(null)
+    let current = true
+    const h = setTimeout(() => {
+      checkTemplate({ vendor_id: vendorId, template: draft, file_token: detected.fileToken || null })
+        .then((r) => { if (current) setGaps(r.gaps) })
+        .catch(() => { if (current) setGaps([]) })
+    }, 400)
+    return () => { current = false; clearTimeout(h) }
+  }, [draft, detected, vendorId])
+
   const runDetect = useCallback(async (f: File) => {
     setBusy('detect'); setError(null); setExisting(null)
     try {
-      const res = await detectFormat(f, { useAi })
+      const res = await detectFormat(f, { useAi, site: site ?? '', vendorCode })
       applyDetection(res)
       // Only when building a new template; editing one is not choosing one.
       if (!formatId && res.fileToken) {
@@ -280,7 +297,7 @@ export default function FormatWizard({
     } finally {
       setBusy(null)
     }
-  }, [useAi, applyDetection, formatId, vendorId, site])
+  }, [useAi, applyDetection, formatId, vendorId, site, vendorCode])
 
   const adopt = async (c: ExistingCandidate) => {
     if (!detected?.fileToken) return
@@ -416,7 +433,7 @@ export default function FormatWizard({
       setDraft((d) => ({ ...d, sheet_selector: sheet }))
       setGrid(await previewSample(detected.fileToken, sheet))
       const fresh = await detectFormat({ fileToken: detected.fileToken },
-                                       { useAi, sheet })
+                                       { useAi, sheet, site: site ?? '', vendorCode })
       applyDetection(fresh)
       setDraft((d) => ({ ...d, sheet_selector: sheet }))
     } finally {
@@ -765,6 +782,15 @@ export default function FormatWizard({
              className="w-full lg:w-[430px] shrink-0 overflow-auto max-h-[80vh] p-4 flex flex-col gap-4">
           {detected.stats && <StatsBar stats={detected.stats} t={t} />}
 
+          {/* Everything the system decided, and anything still missing, first
+              in the panel: users do not scroll, so notices left at the bottom
+              were never seen - nor the fact that a field had been guessed. */}
+          <DecisionSummary gaps={gaps} filled={detected.filled ?? []} warnings={detected.warnings} t={t}>
+            <AskAiBox fileToken={detected.fileToken} draft={draft} vendorCode={vendorCode}
+                      focus={focused} gaps={gaps ?? []}
+                      onApply={(patch) => setDraft((d) => ({ ...d, ...patch }))} t={t} />
+          </DecisionSummary>
+
           {/* What a click on the sheet means, when there is one. Kept above the
               field list so the answer appears where the user is looking. */}
           {selection?.kind === 'cell' && (
@@ -894,7 +920,7 @@ export default function FormatWizard({
             </div>
           </Section>
 
-          {detected.warnings.map((w, i) => <Banner key={i} tone="warn">{w}</Banner>)}
+
 
           <Collapse title={t('wizard.advanced')} open={showAdvanced}
                     onToggle={() => setShowAdvanced((v) => !v)}>
@@ -906,12 +932,24 @@ export default function FormatWizard({
 
       <div className="border-t border-border-light px-5 py-3 flex items-center gap-3">
         {error && <span className="text-[12px] text-error">{error}</span>}
+        {gaps && gaps.length > 0 && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-error" data-testid="template-gaps">
+            <AlertTriangle size={13} className="shrink-0" />
+            <span className="font-semibold">{t('wizard.gapsTitle')}</span>
+            {gaps.map((g) => (
+              <span key={g.key} title={g.hint} className="border border-error/40 bg-error/10 px-1.5 py-0.5">
+                {g.label}：{g.hint}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="ml-auto flex items-center gap-2">
-          <button onClick={() => void persist()} disabled={busy === 'save'}
+          <button onClick={() => void persist()} disabled={busy === 'save' || gaps === null || gaps.length > 0}
+                  title={gaps && gaps.length ? t('wizard.gapsBlock') : undefined}
                   className="flex items-center gap-2 px-5 py-2 bg-accent text-white
                              font-heading text-[12px] uppercase tracking-[1px]
-                             hover:opacity-90 disabled:opacity-50">
-            {busy === 'save' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                             hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed">
+            {busy === 'save' || gaps === null ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
             {t('wizard.saveTemplate')}
           </button>
         </div>
@@ -2123,5 +2161,160 @@ function PassRuleEditor({ draft, onChange, t }: {
                    onChange={(v) => onChange({ pass_value: v || null } as Draft)} />
       )}
     </Section>
+  )
+}
+
+
+/* ── ask the on-premise model ──
+   Nobody writes a regex, and help text is not read: the user asks in their own
+   words and gets an answer about this file. A suggestion arrives already read
+   against the sample, so 「套用」 shows what it will do before it does it. */
+function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
+  fileToken: string
+  draft: Draft
+  vendorCode: string
+  focus: string | null
+  gaps: TemplateGap[]
+  onApply: (patch: Draft) => void
+  t: (k: string, o?: Record<string, unknown>) => string
+}) {
+  const [open, setOpen] = useState(false)
+  const [question, setQuestion] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [reply, setReply] = useState<{ answer: string; patch: Draft | null; reads: AskReading | null } | null>(null)
+  const [error, setError] = useState('')
+
+  const presets = [
+    ...gaps.slice(0, 2).map((g) => t('wizard.askAbout', { label: g.label })),
+    t('wizard.askLot'), t('wizard.askProduct'), t('wizard.askWafer'), t('wizard.askRegex'),
+  ].filter((q, i, a) => a.indexOf(q) === i).slice(0, 4)
+
+  async function ask(q: string) {
+    if (!q.trim()) return
+    setQuestion(q)
+    setBusy(true); setError(''); setReply(null)
+    try {
+      const r = await askTemplateAi({ file_token: fileToken, template: draft, question: q, focus, vendor_code: vendorCode })
+      setReply({ answer: r.answer, patch: (r.patch as Draft) ?? null, reads: r.reads })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="border border-accent/30 bg-accent/5" data-testid="ask-ai">
+      <button onClick={() => setOpen((v) => !v)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] font-semibold text-accent">
+        <Sparkles size={13} /> {t('wizard.askTitle')}
+        <span className="ml-auto text-[11px] font-normal text-text-muted">{t('wizard.askLocal')}</span>
+        <ChevronDown size={13} className={open ? 'rotate-180' : ''} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border-t border-accent/20 px-3 py-2.5">
+          <div className="flex flex-wrap gap-1">
+            {presets.map((p) => (
+              <button key={p} onClick={() => void ask(p)} disabled={busy}
+                      className="border border-border-light bg-bg-card px-2 py-0.5 text-[11px] text-text-secondary hover:border-accent/50 hover:text-accent disabled:opacity-50">
+                {p}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1.5">
+            <input value={question} onChange={(e) => setQuestion(e.target.value)}
+                   onKeyDown={(e) => { if (e.key === 'Enter') void ask(question) }}
+                   placeholder={t('wizard.askPlaceholder')}
+                   className="min-w-0 flex-1 border border-border-light bg-bg-card px-2 py-1 text-[12px] outline-none focus:border-accent" />
+            <button onClick={() => void ask(question)} disabled={busy || !question.trim()}
+                    className="flex items-center gap-1 bg-accent px-3 py-1 text-[12px] text-white disabled:opacity-50">
+              {busy ? <Loader2 size={12} className="animate-spin" /> : null}{t('wizard.askSend')}
+            </button>
+          </div>
+          {error && <p className="text-[11.5px] text-error">{error}</p>}
+          {reply && (
+            <div className="flex flex-col gap-1.5 bg-bg-card px-2.5 py-2 text-[12px] leading-relaxed">
+              <p className="text-text-primary">{reply.answer}</p>
+              {reply.patch && (
+                <>
+                  <div className="text-[11px] text-text-muted">{t('wizard.askPatch')}</div>
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(reply.patch).map(([k, v]) => (
+                      <code key={k} className="bg-bg-page px-1.5 py-0.5 text-[11px]">{k} = {String(v)}</code>
+                    ))}
+                  </div>
+                  {reply.reads && (
+                    <div className="text-[11px] text-text-secondary">
+                      {t('wizard.askReads', {
+                        wafers: reply.reads.wafers ?? '-', rows: reply.reads.rows ?? '-', params: reply.reads.params,
+                        lot: reply.reads.lot ?? '-', product: reply.reads.product ?? '-',
+                      })}
+                    </div>
+                  )}
+                  <button onClick={() => { onApply(reply.patch as Draft); setReply(null) }}
+                          className="self-start bg-accent px-3 py-1 text-[12px] text-white hover:opacity-90">
+                    {t('wizard.askApply')}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+
+/* ── what the system decided ──
+   One card at the top of the panel: missing items in red first, then one line
+   per decision the system made by itself (a wafer from the file name, sheets
+   merged, a 型號 left for upload). The long notices are cut to their first
+   clause - the rest was the part nobody read. */
+function shortNotice(text: string): string {
+  const first = text.split('。')[0]
+  return first.split(/，(?:否則|若|如果)/)[0]
+}
+
+function DecisionSummary({ gaps, filled, warnings, children, t }: {
+  gaps: TemplateGap[] | null
+  filled: string[]
+  warnings: string[]
+  children: React.ReactNode
+  t: (k: string, o?: Record<string, unknown>) => string
+}) {
+  const missing = gaps ?? []
+  const lines = [
+    ...filled.map((f) => ({ ai: true, text: f })),
+    ...warnings.map((w) => ({ ai: false, text: shortNotice(w) })),
+  ]
+  return (
+    <div className={`flex flex-col gap-2 border-2 px-3 py-2.5 ${missing.length ? 'border-error/60 bg-error/5' : 'border-emerald-500/50 bg-emerald-500/5'}`}
+         data-testid="decision-summary">
+      <div className="flex items-center gap-2 text-[12.5px] font-semibold">
+        {missing.length
+          ? <><AlertTriangle size={14} className="text-error" /><span className="text-error">{t('wizard.sumMissing', { count: missing.length })}</span></>
+          : gaps === null
+            ? <><Loader2 size={14} className="animate-spin text-text-muted" /><span className="text-text-muted">{t('wizard.sumChecking')}</span></>
+            : <><Check size={14} className="text-emerald-600" /><span className="text-emerald-700">{t('wizard.sumComplete')}</span></>}
+      </div>
+      {missing.map((g) => (
+        <div key={g.key} className="flex gap-1.5 text-[12px] text-error">
+          <span className="shrink-0 font-semibold">{g.label}</span><span>{g.hint}</span>
+        </div>
+      ))}
+      {lines.length > 0 && (
+        <div className="flex flex-col gap-1 border-t border-border-light pt-2">
+          <div className="text-[11px] font-semibold text-text-muted">{t('wizard.sumDecided')}</div>
+          {lines.map((l, i) => (
+            <div key={i} className="flex items-start gap-1.5 text-[12px] text-text-primary" data-testid={l.ai ? 'ai-filled' : undefined}>
+              {l.ai ? <Sparkles size={12} className="mt-0.5 shrink-0 text-accent" /> : <Check size={12} className="mt-0.5 shrink-0 text-emerald-600" />}
+              <span>{l.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {children}
+    </div>
   )
 }

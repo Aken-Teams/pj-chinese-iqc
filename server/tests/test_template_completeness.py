@@ -1,0 +1,213 @@
+# -*- coding: utf-8 -*-
+"""A template must be complete before it is saved, and the AI fills what it can.
+
+Users upload a sample and press save; they do not read fields or write
+regexes. A template saved without a lot or 型號 source showed its gap only at
+upload, where it looked like a fault in the CP file. Now:
+
+  - the wizard will not save while lot, 型號 or wafer is unanswered, or while
+    the sample reads no dies / tests / wafers;
+  - detection hands what it left empty to the auto-fill: a 型號 the site's ERP
+    knows, the lot from the file name, else 「上傳時選擇」;
+  - the AI helper answers about this file, and a suggestion it makes is read
+    against the sample before it is offered;
+  - an upload through a 「上傳時選擇」 template is not stopped when ERP can
+    tell the 型號 by itself.
+"""
+import os
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.models  # noqa: F401
+from app.config import settings
+from app.database import Base
+from app.models.erp_bom import ErpBomItem
+from app.services.template_check import layout_gaps, template_gaps
+
+SAMPLE = os.path.join(os.path.dirname(__file__), "..", "..", "test_uploads", "H2XN15.1-01.csv")
+FULL = dict(header_row=19, lower_limit_row=23, upper_limit_row=22, data_start_row=30,
+            electrical_start_col=6, bin_col=3, x_coord_col=4, y_coord_col=5,
+            wafer_id_source="cell", wafer_id_cell="4,2", wafer_id_pattern=r"-(\d+)$",
+            product_id_cell="2,2", lot_id_cell="4,2", text_delimiter="comma")
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    s = sessionmaker(bind=engine)()
+    yield s
+    s.close()
+
+
+def _keys(gaps):
+    return {g["key"] for g in gaps}
+
+
+# ---------------------------------------------------------------------------
+# Completeness
+# ---------------------------------------------------------------------------
+
+def test_a_complete_template_has_no_gaps():
+    assert layout_gaps(FULL) == []
+
+
+def test_lot_and_product_must_have_a_source():
+    layout = {k: v for k, v in FULL.items() if k not in ("lot_id_cell", "product_id_cell")}
+    assert _keys(layout_gaps(layout)) == {"lot_id", "product_id"}
+
+
+def test_product_at_upload_answers_the_product():
+    layout = {**{k: v for k, v in FULL.items() if k != "product_id_cell"}, "product_at_upload": True}
+    assert layout_gaps(layout) == []
+
+
+def test_a_wafer_column_must_be_named():
+    assert "wafer_id_source" in _keys(layout_gaps({**FULL, "wafer_id_source": "column"}))
+    assert "wafer_id_source" in _keys(layout_gaps({**FULL, "wafer_id_source": None}))
+
+
+def test_the_sample_must_actually_read():
+    if not os.path.exists(SAMPLE):
+        pytest.skip("sample missing")
+    assert template_gaps(FULL, "VIS", SAMPLE) == []
+    # Aimed past the table: settings complete, reading empty.
+    assert "data_start_row" in _keys(template_gaps({**FULL, "data_start_row": 9000}, "VIS", SAMPLE))
+
+
+def test_a_source_that_reads_nothing_is_a_gap():
+    if not os.path.exists(SAMPLE):
+        pytest.skip("sample missing")
+    gaps = template_gaps({**FULL, "lot_id_cell": "1,40"}, "VIS", SAMPLE)
+    assert "lot_id" in _keys(gaps)
+
+
+def test_save_refuses_an_incomplete_template(db, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app.models.user import User
+    from app.models.vendor import Vendor
+    from app.routers.format_wizard import save_template
+    from app.schemas.format_wizard import SaveTemplateRequest, TemplateDraft
+    db.add(Vendor(code="VIS", name="世界先进")); db.flush()
+    admin = User(employee_id="a", name="a", password_hash="x", role="admin"); db.add(admin); db.flush()
+    layout = {k: v for k, v in FULL.items() if k != "product_id_cell"}
+    with pytest.raises(HTTPException) as e:
+        save_template(SaveTemplateRequest(vendor_id=1, template=TemplateDraft(format_name="t", **layout)),
+                      db=db, user=admin)
+    assert "型號" in e.value.detail
+
+
+# ---------------------------------------------------------------------------
+# Auto-fill
+# ---------------------------------------------------------------------------
+
+def _detect(path):
+    from app.routers import format_wizard as fw
+    from app.services.parser.grid import open_grid
+    from app.services.parser.layout_detect import detect_layout
+    grid = open_grid(path)
+    det = detect_layout(grid)
+    fw._wafer_from_filename(det, os.path.basename(path))
+    fw._lot_from_filename(det, os.path.basename(path))
+    return det, grid
+
+
+def _csv(tmp_path, name, header_lines):
+    rows = header_lines + [["SITE", "BIN", "X", "Y", "VF", "IR"],
+                           ["", "", "", "", "0.5", "0.1"], ["", "", "", "", "0.9", "1"]]
+    rows += [[str(i), "1", str(i), "1", "0.7", "0.01"] for i in range(1, 40)]
+    p = tmp_path / name
+    p.write_text("\n".join(",".join(r) for r in rows) + "\n", encoding="utf-8")
+    return str(p)
+
+
+def test_a_product_the_erp_knows_is_taken_from_the_file_name(db, tmp_path):
+    from app.services.template_autofill import autofill
+    db.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF500072_CP", wafer_type="S1XK101E-K",
+                      product_part_no="P1")); db.flush()
+    path = _csv(tmp_path, "S1XK101E-65124G_01.csv", [["Tester", "JUNO"]])
+    det, grid = _detect(path)
+    notes = autofill(det, grid, path, os.path.basename(path), site="PANJIT", db=db, use_ai=False)
+    assert det.value("product_id_filename_pattern") and det.fields["product_id_filename_pattern"].source == "ai"
+    assert any("S1XK101E" in n for n in notes)
+
+
+def test_nothing_found_means_choose_at_upload(db, tmp_path):
+    from app.services.template_autofill import autofill
+    path = _csv(tmp_path, "HAUM88-01.csv", [["Tester", "JUNO"]])
+    det, grid = _detect(path)
+    autofill(det, grid, path, os.path.basename(path), site="PANJIT", db=db, use_ai=False)
+    assert det.value("product_at_upload") is True
+
+
+def test_the_lot_falls_back_to_the_file_name(db, tmp_path):
+    from app.services.template_autofill import autofill
+    path = _csv(tmp_path, "Z2V4DB-2540840-15.csv", [["Lot Name:", ""]])
+    det, grid = _detect(path)
+    for k in ("lot_id_cell", "lot_id_col", "lot_id_label", "lot_id_filename_pattern"):
+        det.fields.pop(k, None)
+    autofill(det, grid, path, os.path.basename(path), site=None, db=db, use_ai=False)
+    from app.routers.format_wizard import _draft_parser, _template_from
+    pv = _draft_parser("X", _template_from(det, grid, os.path.basename(path))).preview(path)
+    assert pv["lotId"] == "Z2V4DB-2540840"
+
+
+# ---------------------------------------------------------------------------
+# Ask the AI
+# ---------------------------------------------------------------------------
+
+def _ask(monkeypatch, tmp_path, reply, configured=True):
+    import shutil
+    from app.routers import format_wizard as fw
+    from app.schemas.format_wizard import TemplateDraft
+    from app.services.parser import ai_layout
+    if not os.path.exists(SAMPLE):
+        pytest.skip("sample missing")
+    shutil.copy(SAMPLE, tmp_path / "s.csv")
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(ai_layout, "is_configured", lambda: configured)
+    monkeypatch.setattr(ai_layout, "_ask", lambda *a, **k: reply)
+
+    class U: id = None
+    layout = {k: v for k, v in FULL.items() if k != "lot_id_cell"}
+    return fw.ask_ai(fw.AskRequest(file_token="s.csv", template=TemplateDraft(**layout),
+                                   question="批號要從哪裡取？", vendor_code="VIS"), user=U())
+
+
+def test_a_suggestion_comes_back_read_against_the_sample(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "批號在 B4。", "patch": {"lot_id_cell": "4,2", "evil": 1}})
+    assert out["patch"] == {"lot_id_cell": "4,2"}            # only template fields survive
+    assert out["reads"]["lot"] == "H2XN15.1"
+
+
+def test_a_broken_pattern_is_not_offered(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "試試這個", "patch": {"lot_id_pattern": "(unclosed"}})
+    assert out["patch"] is None
+
+
+def test_without_the_model_the_helper_says_so(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, None, configured=False)
+    assert "沒有啟用" in out["answer"] and out["patch"] is None
+
+
+# ---------------------------------------------------------------------------
+# Upload: 「上傳時選擇」 does not stop what ERP can tell
+# ---------------------------------------------------------------------------
+
+def test_choose_at_upload_passes_when_erp_names_the_product(db):
+    from fastapi import HTTPException
+    from app.routers.upload import _ERR, _require_product
+
+    class P: PRODUCT_AT_UPLOAD = True
+
+    class R:
+        product_id = None
+        wafer_parts = []
+    db.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF1", wafer_type="ABC(PM002A-NDVS)",
+                      product_part_no="X")); db.flush()
+    _require_product(P(), "", _ERR["zh-TW"], db, "PANJIT", [R()], "PM002A-NDVS-C7-CGNGL0-01.csv")
+    with pytest.raises(HTTPException):
+        _require_product(P(), "", _ERR["zh-TW"], db, "PANJIT", [R()], "NOTHING-01.csv")

@@ -25,7 +25,9 @@
     "switchTo": "Switch to {{vendor}}",
     "noData": "No data rows could be parsed with the current settings. Please check the file, or select a different vendor.",
     "noProduct": "The file names no product. Choose one above; otherwise this lot goes to \"{{bucket}}\" with every other unnamed lot, and no review rules apply.",
-    "productRequired": "This template takes the product at upload (the file names none). Choose one above, then confirm."
+    "productRequired": "This template takes the product at upload (the file names none). Choose one above, then confirm.",
+    "templateIncomplete": "The template used for this file, “{{name}}”, is incomplete",
+    "templateIncompleteHint": "The data read may lack the items above. Open the template in Settings → Vendors to complete it, or ask the AI."
   },
   "preview": {
     "title": "Upload Preview",

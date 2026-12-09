@@ -12,6 +12,10 @@ class UploadPreview(BaseModel):
     productFromFile: bool = True
     # The template takes the product at upload: confirming needs one chosen.
     productRequired: bool = False
+    # What the template used for this file leaves unanswered - shown in red so
+    # an incomplete template is not mistaken for a fault in the CP file.
+    templateGaps: list[dict] = []
+    templateName: str | None = None
     lotId: str | None = None
     paramNames: list[str] = []
     # Vendor auto-detected from the file content (independent of the user's
