@@ -36,6 +36,12 @@ interface SearchSelectProps {
   labels?: Record<string, string>
 }
 
+// Traditional -> simplified for the characters in supplier and site names, so
+// 綠星 finds 绿星 (the same pairs the server uses for vendor search).
+const T2S: Record<string, string> = Object.fromEntries(
+  Array.from('廣閎綠順東強創圓陽漢蘭華電體導達實億鴻聯興門進發業國際龍長豐輝與韓觀傑銳邁場勝佳鈞納潔錫蘇寧開環灣廠臺訊樣規數據號').map((c, i) => [c, '广闳绿顺东强创圆阳汉兰华电体导达实亿鸿联兴门进发业国际龙长丰辉与韩观杰锐迈场胜佳钧纳洁锡苏宁开环湾厂台讯样规数据号'[i]]))
+const fold = (s: string) => Array.from(s.toLowerCase()).map((c) => T2S[c] ?? c).join('')
+
 export default function SearchSelect({
   items,
   value,
@@ -55,15 +61,13 @@ export default function SearchSelect({
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const q = query.trim().toLowerCase()
+  const q = fold(query.trim())
   const filtered = q
-    ? items.filter(item => item.toLowerCase().includes(q)
-        || (labels[item] ?? '').toLowerCase().includes(q))
+    ? items.filter(item => fold(item).includes(q) || fold(labels[item] ?? '').includes(q))
     : items
   // Typing an existing item's name is choosing that item, not inventing a new
   // one — offering "create" there is how a name would become a second code.
-  const isKnown = !!q && items.some(item => item.toLowerCase() === q
-    || (labels[item] ?? '').toLowerCase() === q)
+  const isKnown = !!q && items.some(item => fold(item) === q || fold(labels[item] ?? '') === q)
 
   const show = (item: string) => {
     const name = labels[item]

@@ -4,6 +4,9 @@ import { Plus, Search, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, Help
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
+  getOtherSiteTemplates,
+  copyTemplateToMine,
+  type OtherSiteTemplate,
   getVendors,
   createVendor,
   getVendorFormats,
@@ -23,8 +26,11 @@ import CopyToSiteButton from '@/components/ui/CopyToSiteButton'
 import OverflowMenu from '@/components/ui/OverflowMenu'
 import { assignableSiteOptions, siteLabel, siteOptions, siteTone } from '@/config/sites'
 import ShareSitesButton from '@/components/ui/ShareSitesButton'
+import VendorSitesButton from '@/components/ui/VendorSitesButton'
+import OtherTemplatePreviewModal from '@/components/settings/OtherTemplatePreview'
 import MoveFormatVendorDialog from '@/components/settings/MoveFormatVendorDialog'
 import Select from '@/components/ui/Select'
+import SearchSelect from '@/components/ui/SearchSelect'
 import FormatWizard from '@/components/settings/FormatWizard'
 import TemplateImportModal from '@/components/settings/TemplateImportModal'
 import { downloadSample } from '@/services/formatWizard'
@@ -823,6 +829,13 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
   const [nameError, setNameError] = useState('')
   const [formats, setFormats] = useState<VendorFormat[]>([])
   const [loaded, setLoaded] = useState(false)
+  // This vendor's templates other 廠區 keep: shown read-only, copied on request.
+  const [others, setOthers] = useState<OtherSiteTemplate[]>([])
+  const [copying, setCopying] = useState<number | null>(null)
+  const [previewing, setPreviewing] = useState<OtherSiteTemplate | null>(null)
+  const [copyError, setCopyError] = useState<string | null>(null)
+  const myDomain = useAuthStore((s) => s.user?.domain)
+  const amAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [addingNew, setAddingNew] = useState(false)
   // Asked once a template has just been saved with a new file.
   const [askImport, setAskImport] = useState<{ formatId: number; formatName: string; sampleId: number } | null>(null)
@@ -881,6 +894,20 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
     if (loaded) return
     setFormats(ordered(await getVendorFormats(vendor.id, siteFilter)))
     setLoaded(true)
+    getOtherSiteTemplates(vendor.id).then(setOthers).catch(() => setOthers([]))
+  }
+
+  async function copyToMine(o: OtherSiteTemplate) {
+    setCopying(o.id)
+    setCopyError(null)
+    try {
+      await copyTemplateToMine(vendor.id, o.id)
+      await reloadFormats()
+    } catch (e) {
+      setCopyError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCopying(null)
+    }
   }
 
   /** Refetch regardless of `loaded` — a copy adds a row this component did not
@@ -998,7 +1025,14 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
           </button>
         </span>
       ) : (
-        <span className="flex shrink-0 items-center">
+        <span className="flex shrink-0 items-center gap-1">
+          <VendorSitesButton
+            vendorId={vendor.id}
+            onChanged={(linked) => {
+              // Left by my own site: it is no longer mine to list.
+              if (!amAdmin && myDomain && !linked.includes(myDomain)) onDeleted()
+            }}
+          />
           {editingName === null && (
             <button onClick={() => { setEditingName(vendor.name); setNameError('') }}
                     title={t('vendors.renameVendor')}
@@ -1070,6 +1104,55 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
               />
               </div>
             ))}
+
+            {/* Other 廠區' templates of this vendor: seen, not edited. Copying
+                makes this site its own, under this vendor; theirs stays put. */}
+            {loaded && others.length > 0 && (
+              <div className="mt-3 flex flex-col gap-1.5" data-testid="other-site-templates">
+                <div className="text-[11px] font-bold uppercase tracking-[1px] text-text-muted">
+                  {t('vendors.otherTitle')}
+                </div>
+                {others.map((o) => (
+                  <div key={o.id}
+                       className="flex items-center gap-3 border border-dashed border-border-light px-4 py-2.5 text-sm">
+                    <span className="min-w-0 truncate text-text-secondary">{o.format_name}</span>
+                    <span className={`shrink-0 px-1.5 py-0.5 text-[10px] font-semibold ${siteTone(o.domain)}`}>
+                      {siteLabel(o.domain)}
+                    </span>
+                    {o.sample && (
+                      <span className="hidden min-w-0 truncate text-[11px] text-text-muted md:inline">
+                        {t('vendors.otherSample', { file: o.sample })}
+                      </span>
+                    )}
+                    <button
+                      onClick={() => setPreviewing(o)}
+                      className="ml-auto flex shrink-0 items-center gap-1 border border-border-light px-2.5 py-1
+                                 text-[12px] text-text-secondary hover:text-accent hover:border-accent/50 cursor-pointer"
+                    >
+                      {t('vendors.preview')}
+                    </button>
+                    <button
+                      onClick={() => void copyToMine(o)}
+                      disabled={copying !== null}
+                      className="flex shrink-0 items-center gap-1 border border-accent/50 px-2.5 py-1
+                                 text-[12px] text-accent hover:bg-accent/5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {t('vendors.copyToMine')}
+                    </button>
+                  </div>
+                ))}
+                <p className="text-[11.5px] text-text-muted">{t('vendors.otherHint')}</p>
+                {copyError && <p className="text-[12px] text-error">{copyError}</p>}
+                {previewing && (
+                  <OtherTemplatePreviewModal
+                    vendorId={vendor.id}
+                    fmtId={previewing.id}
+                    onClose={() => setPreviewing(null)}
+                    onCopy={() => { const o = previewing; setPreviewing(null); void copyToMine(o) }}
+                  />
+                )}
+              </div>
+            )}
 
             {addingNew && (
               <FormatRow
@@ -1166,7 +1249,7 @@ export default function VendorsPage() {
   }, [query])
 
   const PER_PAGE = 10
-  const listed = pick ? vendors.filter((v) => String(v.id) === pick) : vendors
+  const listed = pick ? vendors.filter((v) => v.code === pick) : vendors
   const pageCount = Math.max(1, Math.ceil(listed.length / PER_PAGE))
   // A deletion can empty the last page; clamp on read rather than in an effect.
   const current = Math.min(page, pageCount)
@@ -1226,14 +1309,14 @@ export default function VendorsPage() {
               </button>
             )}
           </label>
-          <Select
-            className="w-44"
+          <SearchSelect
+            className="w-48"
             value={pick}
             onChange={(v) => { setPick(v); setPage(1) }}
-            options={[
-              { value: '', label: t('vendors.filterAll') },
-              ...allVendors.map((v) => ({ value: String(v.id), label: `${v.code}  ${v.name}` })),
-            ]}
+            items={['', ...allVendors.map((v) => v.code)]}
+            labels={{ '': t('vendors.filterAll'), ...Object.fromEntries(allVendors.map((v) => [v.code, v.name])) }}
+            placeholder={t('vendors.filterAll')}
+            searchPlaceholder={t('vendors.filterSearch')}
           />
           {isAdmin && (
             <Select
@@ -1330,7 +1413,7 @@ export default function VendorsPage() {
             vendor={v}
             siteFilter={filterSite}
             matched={v.matchedTemplates?.length ? new Set(v.matchedTemplates.map((m) => m.id)) : undefined}
-            defaultOpen={v.code === justCreated || !!v.matchedTemplates?.length || String(v.id) === pick}
+            defaultOpen={v.code === justCreated || !!v.matchedTemplates?.length || v.code === pick}
             onDeleted={() => setVendors((prev) => prev.filter((x) => x.id !== v.id))}
             onRenamed={(saved) => setVendors((prev) =>
               prev.map((x) => (x.id === saved.id ? { ...x, name: saved.name } : x)))}

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -954,3 +955,203 @@ def _calculate_and_save_scores(period: str, db: Session, domain: str | None = No
 
     db.commit()
     return saved
+
+
+# ---------------------------------------------------------------------------
+# Which 廠區 use a vendor - the vendor is shared, its templates are each site's
+# ---------------------------------------------------------------------------
+
+def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if vendor is None:
+        raise HTTPException(404, "找不到廠商")
+    return vendor
+
+
+def _site_usage(db: Session, vendor_id: int) -> dict[str, dict]:
+    """Per site: linked or not, and how many templates and lots it keeps for
+    the vendor - a site holding either cannot be taken off it."""
+    linked = {d.domain for d in db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor_id)}
+    tpl = dict(db.query(VendorFormat.domain, func.count(VendorFormat.id))
+               .filter(VendorFormat.vendor_id == vendor_id).group_by(VendorFormat.domain).all())
+    lots = dict(db.query(Lot.domain, func.count(Lot.id)).join(Product, Product.id == Lot.product_id)
+                .filter(Product.vendor_id == vendor_id).group_by(Lot.domain).all())
+    return {d["code"]: {"site": d["code"], "name": d["name"], "linked": d["code"] in linked,
+                        "templates": tpl.get(d["code"], 0), "lots": lots.get(d["code"], 0)}
+            for d in AD_DOMAINS}
+
+
+def _may_manage_vendor(db: Session, user: User, vendor_id: int) -> None:
+    """An administrator, or a site the vendor is linked to."""
+    if can_see_all_domains(user):
+        return
+    linked = [d.domain for d in db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor_id)]
+    if user.domain not in linked:
+        raise HTTPException(403, "這家廠商沒有掛在你的廠區")
+
+
+@router.get("/{vendor_id}/sites")
+def vendor_sites(vendor_id: int, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    """The 廠區 a vendor is shared with, and what each may change.
+
+    Any site using the vendor may share it with another - that only lets the
+    other site see the company and build or copy its own template - and may
+    take a site off again, so a wrong tick is undone by the site managers
+    themselves rather than an administrator. A site that keeps templates or
+    lots for the vendor cannot be taken off by anyone.
+    """
+    vendor = _vendor_or_404(db, vendor_id)
+    _may_manage_vendor(db, user, vendor_id)
+    return _sites_response(db, vendor, user)
+
+
+def _sites_response(db: Session, vendor: Vendor, user: User) -> dict:
+    admin = can_see_all_domains(user)
+    out = []
+    for u in _site_usage(db, vendor.id).values():
+        in_use = bool(u["templates"] or u["lots"])
+        u["removable"] = u["linked"] and not in_use
+        u["mine"] = u["site"] == user.domain
+        out.append(u)
+    return {"vendor": {"id": vendor.id, "code": vendor.code, "name": vendor.name}, "sites": out}
+
+
+class VendorSitesUpdate(BaseModel):
+    sites: list[str]
+
+
+@router.put("/{vendor_id}/sites")
+def set_vendor_sites(vendor_id: int, req: VendorSitesUpdate, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    vendor = _vendor_or_404(db, vendor_id)
+    _may_manage_vendor(db, user, vendor_id)
+    admin = can_see_all_domains(user)
+    usage = _site_usage(db, vendor_id)
+    wanted = {s for s in req.sites if s in usage}
+    unknown = set(req.sites) - set(usage)
+    if unknown:
+        raise HTTPException(400, "不認得的廠區：%s" % "、".join(sorted(unknown)))
+    now = {s for s, u in usage.items() if u["linked"]}
+    added, removed = wanted - now, now - wanted
+    for s in sorted(removed):
+        u = usage[s]
+        if u["templates"] or u["lots"]:
+            raise HTTPException(400, "%s 還有這家廠商的 %d 份模板、%d 個批次，不能移出"
+                                % (u["name"], u["templates"], u["lots"]))
+    if not wanted and (added or removed):
+        # No links at all would mean "every site sees it" - the opposite.
+        raise HTTPException(400, "至少要留一個廠區")
+    for s in sorted(added):
+        db.add(VendorDomain(vendor_id=vendor.id, domain=s))
+    if removed:
+        db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor.id,
+                                      VendorDomain.domain.in_(removed)).delete(synchronize_session=False)
+    if added or removed:
+        audit.record(db, user, "vendor_sites", audit.VENDOR, vendor.id,
+                     domain=None if admin else user.domain,
+                     summary="廠商 %s（%s）共用廠區：%s" % (
+                         vendor.code, vendor.name,
+                         "、".join(usage[s]["name"] for s in sorted(wanted)) or "無"),
+                     detail={"added": sorted(added), "removed": sorted(removed)})
+        db.commit()
+    # Not vendor_sites(): a site that just took itself off may no longer ask.
+    return _sites_response(db, vendor, user)
+
+
+@router.get("/{vendor_id}/other-templates")
+def other_site_templates(vendor_id: int, db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """This vendor's templates kept by other 廠區 and not shared with mine:
+    seen, not edited - copied when wanted. An administrator already sees all."""
+    _vendor_or_404(db, vendor_id)
+    if can_see_all_domains(user) or not user.domain:
+        return []
+    _may_manage_vendor(db, user, vendor_id)
+    usable = {f.id for f in formats_for_site(db.query(VendorFormat), user.domain)}
+    out = []
+    for f in (db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_id)
+              .order_by(VendorFormat.domain, VendorFormat.format_name)):
+        if f.id in usable or not f.domain:
+            continue
+        newest = (db.query(VendorFormatSample).filter(VendorFormatSample.vendor_format_id == f.id)
+                  .order_by(VendorFormatSample.id.desc()).first())
+        out.append({"id": f.id, "format_name": f.format_name, "domain": f.domain,
+                    "site_name": _site_name(f.domain),
+                    "sample": newest.file_name if newest else None})
+    return out
+
+
+@router.post("/{vendor_id}/formats/{fmt_id}/copy-to-mine", response_model=VendorFormatResponse)
+def copy_to_my_site(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    """Copy another site's template of this vendor into my own 廠區.
+
+    Unlike the administrators' copy, the target is never chosen: always the
+    caller's own site, so a wrong pick cannot hand a layout to someone else.
+    The original is untouched and stays its owner's to edit.
+    """
+    if not user.domain:
+        raise HTTPException(400, "你的帳號沒有廠區")
+    _may_manage_vendor(db, user, vendor_id)
+    fmt = (db.query(VendorFormat)
+           .filter(VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id).first())
+    if fmt is None:
+        raise HTTPException(404, "Format not found")
+    try:
+        result = copy_format_to_site(db, fmt_id, user.domain, actor_id=user.id)
+    except CopyError as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    copy = db.query(VendorFormat).filter(VendorFormat.id == result.new_id).first()
+    from app.routers.format_wizard import _snapshot
+    db.add(VendorFormatRevision(vendor_format_id=copy.id, snapshot=_snapshot(copy), action="create",
+                                changed_by=user.id,
+                                note="複製自 %s 的「%s」" % (_site_name(fmt.domain), fmt.format_name)))
+    audit.record(db, user, "copy_template", audit.VENDOR, vendor_id, domain=user.domain,
+                 summary="複製 %s 的模板「%s」到 %s" % (_site_name(fmt.domain), fmt.format_name,
+                                                   _site_name(user.domain)),
+                 detail={"source": fmt.id, "copy": copy.id})
+    db.commit()
+    db.refresh(copy)
+    return copy
+
+
+@router.get("/{vendor_id}/other-templates/{fmt_id}/preview")
+def preview_other_site_template(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user)):
+    """Look inside another 廠區' template before copying it: every setting, the
+    top of its newest sample, and what the template reads from that sample.
+
+    View only. No file token is handed out - the sample cannot be downloaded
+    from here - and nothing can be saved, edited or deleted.
+    """
+    import os
+    from app.config import settings
+    from app.routers.format_wizard import _preview
+    from app.services.parser.dynamic_parser import DynamicParser
+    from app.services.parser.grid import open_grid
+    vendor = _vendor_or_404(db, vendor_id)
+    _may_manage_vendor(db, user, vendor_id)
+    fmt = (db.query(VendorFormat)
+           .filter(VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id).first())
+    if fmt is None:
+        raise HTTPException(404, "找不到模板")
+    out = {"format": VendorFormatResponse.model_validate(fmt).model_dump(),
+           "site_name": _site_name(fmt.domain), "sample": None, "grid": None, "reads": None}
+    newest = (db.query(VendorFormatSample).filter(VendorFormatSample.vendor_format_id == fmt.id)
+              .order_by(VendorFormatSample.id.desc()).first())
+    path = os.path.join(settings.UPLOAD_DIR, newest.stored_name) if newest else None
+    if newest and os.path.exists(path):
+        out["sample"] = newest.file_name
+        try:
+            out["grid"] = _preview(open_grid(path, sheet_selector=fmt.sheet_selector or None)).model_dump()
+            pv = DynamicParser.from_vendor_format(vendor.code, fmt).preview(path)
+            out["reads"] = {
+                "wafers": pv.get("wafersDetected"), "waferIds": (pv.get("waferIds") or [])[:30],
+                "rows": pv.get("dataRows"), "lot": pv.get("lotId"), "product": pv.get("productId"),
+                "params": [n for n in pv.get("paramNames") or [] if n not in (None, "", "None")],
+            }
+        except Exception as e:  # noqa: BLE001 - show the settings even if the sample fails
+            out["error"] = str(e)[:200]
+    return out

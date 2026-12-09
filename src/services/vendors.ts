@@ -296,3 +296,57 @@ export async function getVendorScores(period?: string, site?: string): Promise<V
 export async function calculateVendorScores(period?: string, site?: string): Promise<VendorScore[]> {
   return apiFetch(`/vendors/scores/calculate${scoreQuery(period, site)}`, { method: 'POST' })
 }
+
+export interface VendorSiteUse {
+  site: string
+  name: string
+  linked: boolean
+  templates: number
+  lots: number
+  /** Linked, keeps nothing, and the caller may take it off (own site, or admin). */
+  removable: boolean
+  mine: boolean
+}
+
+/** The 廠區 a vendor is shared with. The vendor is shared; templates are each site's. */
+export async function getVendorSites(vendorId: number): Promise<{ sites: VendorSiteUse[] }> {
+  return apiFetch(`/vendors/${vendorId}/sites`)
+}
+
+export async function setVendorSites(vendorId: number, sites: string[]): Promise<{ sites: VendorSiteUse[] }> {
+  return apiFetch(`/vendors/${vendorId}/sites`, { method: 'PUT', body: JSON.stringify({ sites }) })
+}
+
+export interface OtherSiteTemplate {
+  id: number
+  format_name: string
+  domain: string
+  site_name: string
+  sample: string | null
+}
+
+/** This vendor's templates other 廠區 keep and have not shared with mine. */
+export async function getOtherSiteTemplates(vendorId: number): Promise<OtherSiteTemplate[]> {
+  return apiFetch(`/vendors/${vendorId}/other-templates`)
+}
+
+/** Copy one of them into my own 廠區; the original stays as it is. */
+export async function copyTemplateToMine(vendorId: number, fmtId: number): Promise<VendorFormat> {
+  return apiFetch(`/vendors/${vendorId}/formats/${fmtId}/copy-to-mine`, { method: 'POST' })
+}
+
+export interface OtherTemplatePreview {
+  format: VendorFormat
+  site_name: string
+  /** Newest sample's file name; null when its file is not on this server. */
+  sample: string | null
+  grid: { rows: (string | null)[][]; nRows: number; nCols: number; sheetUsed: string } | null
+  reads: { wafers: number | null; waferIds: string[]; rows: number | null; lot: string | null
+           product: string | null; params: string[] } | null
+  error?: string
+}
+
+/** Look inside another 廠區' template before copying it. View only, no download. */
+export async function previewOtherSiteTemplate(vendorId: number, fmtId: number): Promise<OtherTemplatePreview> {
+  return apiFetch(`/vendors/${vendorId}/other-templates/${fmtId}/preview`)
+}
