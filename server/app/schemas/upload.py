@@ -43,6 +43,11 @@ class UploadConfirmRequest(BaseModel):
     # 型號 chosen at upload, for files that do not name their product (广闳).
     # The file's own product still wins; the two disagreeing is refused.
     product_code: str | None = None
+    # 批號 keyed in at upload. 璟茂 (2026-12-09): a lot shipped in parts is
+    # named SK268218-01 and SK268218-01-A, but the CP file of the second part
+    # may not carry the -A, so the person uploading types it. Single-lot files
+    # only; blank keeps what the file says.
+    lot_code: str | None = None
     # When the lot already holds some of these wafers: "overwrite" replaces
     # them (as before); "keep" files the upload as the lot's next version and
     # leaves the old one untouched.

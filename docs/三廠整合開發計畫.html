@@ -199,7 +199,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
       <tr><td>莫迅</td><td class="code">MX</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="note"></td></tr>
       <tr class="grp"><td colspan="6">兩廠共用</td></tr>
       <tr><td>大中</td><td class="code">DZ</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">無錫的大中是另一家 WMP；HAW635.1.xls 是 WAT 資料，未建模板（待確認）</td></tr>
-      <tr><td>晶新微</td><td class="code">JXW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 TESEC csv 模板；csv 的良品是 Bin 2（原誤讀為 8%，改設定後 97.14%，待更新模板 #93）</td></tr>
+      <tr><td>晶新微</td><td class="code">JXW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 TESEC csv 模板；csv 的良品是 Bin 2（原誤讀為 8%；12/9 模板 #93 已改，97.14%）</td></tr>
       <tr><td>新顺微</td><td class="code">XSW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 複製徐州的 .xls 模板到台灣</td></tr>
       <tr><td>东部高科</td><td class="code">DBH</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
       <tr><td>捷捷微</td><td class="code">JJW</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-part" title="已加入，但還沒有模板">✓<small>無模板</small></td><td class="note">無錫尚無自己的模板</td></tr>
@@ -242,7 +242,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
 <!-- 3 -->
 <section class="panel">
   <h2>④ 開發順序與進度</h2>
-  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：1043 個通過；第 2～7 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
+  <p class="sub">點卡片看細節、測試結果與手動測試方式。全部自動測試：1050 個通過；第 2～7 階段畫面已用 Edge 自動操作截圖檢查（2026-12-08）。</p>
   <div class="legend" style="margin-bottom:14px">
     <span><span class="badge b-done">完成</span> 已完成並測試</span>
     <span><span class="badge b-verify">待畫面驗證</span> 程式完成，需要人工看畫面</span>
@@ -343,6 +343,7 @@ const PHASES = [
              '修正（12/9）：強茂的流程第一步就是從 ERP 用料表選 Wafer Type，型號不必從檔案讀；有 ERP 用料表的廠區不再把「缺型號」算成模板缺項，強茂紅標由 14 份降為 1 份（SK268218 缺批號）', '晶新微 TESEC csv：Bin 2 才是良品（與 JUNO xls 相反），系統現在看「測完全部測項的是哪個 Bin」自動判斷；套用後樣本良率 8.00% → 97.14%（840 顆有效、816 顆良品）'],
       manual: ['廠商管理 → 新增模板 → 智慧辨識上傳樣本 → 看右側「AI 已自動補齊」與下方是否有紅字缺漏', '展開「問 AI」按「批號要從哪裡取？」，看回答與「套用」'] },
     { t: '強茂回覆的 7 家（6 家完成）', who: ['pj'], s: 'done',
+      shots: [['計畫截圖/26_upload_lot_input.png', '上傳預覽可改批號：璟茂分次出貨的 -A 批號由人員輸入']],
       what: '問題集：docs/岡山供應商CP格式確認問題集.docx（8 題）。2026-12-08 已收到回覆（data/CP Data/CP格式問題回覆）。',
       test: ['已符合、不用改：杰利（照列出的 Die 算）、創圓（良品 Bin 81）、強茂 Fab3（整串是批號、片號在檔名）',
              '已修正：晶新微片號改取檔名中批號後的數字（Z2V4DB-25A1578-23 → 23），兩個檔良品數與表頭一致（813/884、810/887）',
@@ -352,6 +353,8 @@ const PHASES = [
              '晶新微完成（Abbie 12/8 回覆）：無效管芯不算進總 Die（良率 = 良品 ÷（良品 + 有效不良））；無效 = VF「F Over」、|VF| < 0.01、VF 標 F 且大於上限 2 倍（如 F 4.070 V）、VF 標 F 且其他測項 Over；只用在晶新微、只在強茂廠區（徐州良率不變）',
              '晶新微實測：Z2V4DB-25A1578 為 810/824 = 98.30%（與 Abbie 確認一致）；新檔 Z6V2DB-2681998 為 815/822 = 99.15%（94 顆不良中 87 顆無效）；舊檔 Z2V4DB-2652178 為 813/825 = 98.55%',
              '晶新微另修：型號改讀 TestFileName 括號內（BZX84C6V2），自動對到 ERP 的 BZX84C6V2(Sn)；片號改讀 WaferNum；VZ 分檔第一欄（邊界 5.84~6.076）不再被當成規格；建立強茂自己的晶新微模板',
+             '璟茂完成（12/9 回覆）：批號 = 檔名去掉最後片號（SK268218-01-01 → 批號 SK268218-01、片號 01），模板已更新；同批分次出貨（SK268218-01-A）檔名若沒有 -A，上傳時由人員在預覽的「批次」欄改成正確批號（截圖 26）',
+             '大中完成（12/9 回覆）：HAW635.1.xls 為誤放的 WAT 檔，不納入；該批 CP 為強茂 Fab3 格式，已有模板',
              'Phenitec 完成：Bin 結尾 P 為良品（自動偵測，不良保留 Bin 代碼）；型號取 Device 第一段（與 ERP 晶片型號一致）；一個檔依型號＋批號拆成多批，檔案每段用自己的表頭與上下限；建立 PHENITEC 廠商與模板',
              'Phenitec 實測：9 個樣本檔用同一模板全部讀出共 56 批；實際上傳 20261204 Tr O00002 拆成 6ADW-9761（24 片）、6ADW-9762（23 片），審核都 PASS；預覽列出各批',
              '安芯另列一張卡片，等 12/9 新模板'],

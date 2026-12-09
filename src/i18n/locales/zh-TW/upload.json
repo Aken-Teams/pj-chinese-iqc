@@ -49,7 +49,10 @@
     "successLots": "已匯入 {{n}} 批：{{lots}}",
     "lotCount": "批數",
     "lotsHint": "這個檔有好幾批，會各自建立批次：",
-    "lotDies": "{{n}} 顆"
+    "lotDies": "{{n}} 顆",
+    "lotPlaceholder": "檔案沒有批號時請輸入",
+    "lotHint": "從檔案讀到，可修改",
+    "lotTyped": "將以此批號存檔（檔案為 {{file}}）"
   },
   "batch": {
     "title": "批次上傳",

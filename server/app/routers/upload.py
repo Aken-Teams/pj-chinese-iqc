@@ -177,6 +177,18 @@ def _preview_quality(pv: dict, affinity: float = 0.0) -> tuple:
     )
 
 
+def _reads_as_well(chosen: dict, other: dict) -> bool:
+    """The chosen template reads this file as completely as another one: a real
+    match, the same tests, the same wafers and the same lot."""
+    def names(pv):
+        return [str(n).strip() for n in pv.get("paramNames") or []
+                if n is not None and str(n).strip() not in ("", "None")]
+    return (_preview_quality(chosen)[0] == 1
+            and len(names(chosen)) >= len(names(other))
+            and (chosen.get("wafersDetected") or 0) == (other.get("wafersDetected") or 0)
+            and str(chosen.get("lotId") or "") == str(other.get("lotId") or ""))
+
+
 def _looks_like_id(value) -> bool:
     """True for something that reads as a lot/product code rather than a label
     that leaked out of a neighbouring cell (e.g. "PROBE CARD ID:")."""
@@ -922,9 +934,21 @@ async def upload_cp_data(
             raise HTTPException(400, err["xls_not_supported"])
         raise HTTPException(400, err["parse_failed"].format(detail=err_str))
 
+    # Two vendors on the same tester write the same layout (禾纳 and 新洁能's
+    # TXT, 元隆 and 绿星's CSV): either template reads the other's file. When
+    # the chosen vendor's reading is as complete as the detected one, the file
+    # gives no reason to doubt the choice, so no "switch vendor" warning.
+    if vendor and det_vendor and det_vendor != vendor and det_parser is not None:
+        try:
+            det_pv = det_parser.preview(actual_path)
+        except Exception:  # noqa: BLE001
+            det_pv = None
+        if det_pv is not None and _reads_as_well(preview, det_pv):
+            det_vendor = vendor
+
     # The 型號 decides the vendor when the site already knows it (see
     # _persist_result); say so before confirming, not after.
-    owner = _product_vendor(db, _clean_id(preview.get("productId")), getattr(user, "domain", None))
+    owner =_product_vendor(db, _clean_id(preview.get("productId")), getattr(user, "domain", None))
     if owner is not None:
         det_vendor = owner.code
     site_domain = getattr(user, "domain", None)
@@ -1018,6 +1042,9 @@ def confirm_upload(
     parser = _best_format_parser(vendor_code, fmts, file_path)
     parser.site = domain       # site-specific reading rules (晶新微 at 岡山)
     results = _parse_lots(parser, file_path)
+    typed_lot = _clean_id(getattr(req, "lot_code", None))
+    if typed_lot and len(results) == 1:
+        results[0].lot_id = typed_lot
     _require_product(parser, req.product_code, err, db, domain, results, os.path.basename(file_path))
     summaries = [_persist_result(r, db, err, domain=domain, user=user,
                                  file_name=os.path.basename(file_path),

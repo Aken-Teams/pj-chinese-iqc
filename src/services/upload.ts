@@ -86,12 +86,13 @@ export async function uploadCpData(
  *  written without one is invisible to every site user. Ignored otherwise. */
 export async function confirmUpload(
   filePath: string, vendorCode: string, site = '', product = '',
-  onDuplicate: OnDuplicate = 'overwrite',
+  onDuplicate: OnDuplicate = 'overwrite', lotCode = '',
 ): Promise<UploadConfirmResult> {
   return apiFetch<UploadConfirmResult>('/upload/confirm', {
     method: 'POST',
     body: JSON.stringify({ file_path: filePath, vendor_code: vendorCode, site,
-                           product_code: product || null, on_duplicate: onDuplicate }),
+                           product_code: product || null, on_duplicate: onDuplicate,
+                           lot_code: lotCode.trim() || null }),
   })
 }
 

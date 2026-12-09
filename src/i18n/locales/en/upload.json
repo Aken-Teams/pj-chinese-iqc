@@ -49,7 +49,10 @@
     "successLots": "Imported {{n}} lots: {{lots}}",
     "lotCount": "Lots",
     "lotsHint": "This file holds several lots; each is filed on its own:",
-    "lotDies": "{{n}} dies"
+    "lotDies": "{{n}} dies",
+    "lotPlaceholder": "Enter when the file has no lot",
+    "lotHint": "Read from the file; editable",
+    "lotTyped": "Will be filed under this lot (file says {{file}})"
   },
   "batch": {
     "title": "Batch Upload",

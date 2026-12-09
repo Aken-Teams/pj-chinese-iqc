@@ -49,7 +49,10 @@
     "successLots": "已导入 {{n}} 批：{{lots}}",
     "lotCount": "批数",
     "lotsHint": "这个档有好几批，会各自建立批次：",
-    "lotDies": "{{n}} 颗"
+    "lotDies": "{{n}} 颗",
+    "lotPlaceholder": "文件没有批号时请输入",
+    "lotHint": "从文件读取，可修改",
+    "lotTyped": "将以此批号存档（文件为 {{file}}）"
   },
   "batch": {
     "title": "批量上传",

@@ -169,12 +169,18 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
     e.target.value = ''
   }
 
+  // 批號 as the person uploading wants it filed. 璟茂: a lot shipped in parts
+  // (SK268218-01-A) may come with a file that only says SK268218-01.
+  const [lotEdit, setLotEdit] = useState('')
+  useEffect(() => { setLotEdit(preview?.lotId ?? '') }, [preview])
+
   const handleConfirm = async () => {
     if (!preview) return
     setConfirming(true); setError('')
     try {
       const keep = !!existing && existing.overlap.length > 0 ? onDuplicate : 'overwrite'
-      const result = await confirmUpload(preview.fileName, preview.format, site, product, keep)
+      const typedLot = lotEdit.trim() && lotEdit.trim() !== (preview.lotId ?? '') ? lotEdit.trim() : ''
+      const result = await confirmUpload(preview.fileName, preview.format, site, product, keep, typedLot)
       setSuccess(result.lots && result.lots.length > 1
         ? t('preview.successLots', {
             n: result.lots.length,
@@ -322,8 +328,7 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                 }] : []),
                 ...(preview.waferPartNo ? [{ label: t('waferPart.label'), value: preview.waferPartNo }] : []),
                 ...((preview.lotCount ?? 1) > 1
-                  ? [{ label: t('preview.lotCount'), value: preview.lotCount }]
-                  : preview.lotId ? [{ label: t('preview.lot'), value: preview.lotId }] : []),
+                  ? [{ label: t('preview.lotCount'), value: preview.lotCount }] : []),
               ].map(({ label, value }) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="text-[13px] text-text-secondary">{label}</span>
@@ -331,6 +336,21 @@ function SingleUpload({ selectedVendor, setSelectedVendor, chooseVendor,
                 </div>
               ))}
             </div>
+            {(preview.lotCount ?? 1) <= 1 && (
+              <div className="mt-2.5 flex items-center justify-between gap-3">
+                <label htmlFor="upload-lot" className="text-[13px] text-text-secondary">{t('preview.lot')}</label>
+                <div className="flex flex-col items-end">
+                  <input id="upload-lot" data-testid="upload-lot" value={lotEdit}
+                         onChange={(e) => setLotEdit(e.target.value)}
+                         placeholder={t('preview.lotPlaceholder')}
+                         className="w-[200px] border border-border-light bg-bg-page px-2 py-1 text-right text-[13px] font-semibold text-text-primary focus:border-primary focus:outline-none" />
+                  <span className="mt-0.5 text-[11px] text-text-muted">
+                    {lotEdit.trim() && lotEdit.trim() !== (preview.lotId ?? '')
+                      ? t('preview.lotTyped', { file: preview.lotId || '—' }) : t('preview.lotHint')}
+                  </span>
+                </div>
+              </div>
+            )}
             {(preview.lotCount ?? 1) > 1 && (
               <div className="mt-3 max-h-[160px] overflow-auto border border-border-light bg-bg-page px-3 py-2 text-[12px]">
                 <div className="mb-1 font-semibold text-text-secondary">{t('preview.lotsHint')}</div>

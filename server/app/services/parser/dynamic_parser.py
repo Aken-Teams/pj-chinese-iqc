@@ -447,6 +447,11 @@ class DynamicParser(BaseParser):
         # choice; one that only lifts the value out of "Lot_ID:..." is not.
         if not lot_id or (self.LOT_ID_PATTERN and r"\d" in self.LOT_ID_PATTERN):
             return lot_id
+        # A file-name pattern already says exactly which part is the lot.
+        # 璟茂 (2026-12-09): SK268218-01-01 is lot SK268218-01, wafer 01 -
+        # trimming again would merge SK268218-01/-02/-03, three lots.
+        if self.LOT_ID_FILENAME_PATTERN:
+            return lot_id
         ids = {str(w).strip() for w in wafer_ids if w is not None}
         if len(ids) != 1:
             return lot_id

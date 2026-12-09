@@ -264,3 +264,24 @@ def test_bin1_with_complete_readings_stays_good(tmp_path):
     p.write_text("\n".join(",".join(r) for r in rows) + "\n", encoding="utf-8")
     det = detect_layout(open_grid(str(p)))
     assert det.value("pass_rule") in (None, "bin1")
+
+
+# ---------------------------------------------------------------------------
+# 璟茂 (2026-12-09): SK268218-01-01 is lot SK268218-01, wafer 01
+# ---------------------------------------------------------------------------
+
+def test_a_filename_lot_keeps_its_own_trailing_number(tmp_path):
+    from app.services.parser.dynamic_parser import DynamicParser
+    rows = [["NO", "BIN", "VF", "IR"]] + [[str(i), "1", "0.7", "0.01"] for i in range(1, 40)]
+    p = tmp_path / "SK268218-01-01.csv"
+    p.write_text("\n".join(",".join(r) for r in rows) + "\n", encoding="utf-8")
+    parser = DynamicParser("JM", header_row=1, data_start_row=2, electrical_start_col=3, bin_col=2,
+                           wafer_id_source="filename", wafer_id_pattern=r"-(\d{1,3})$",
+                           lot_id_filename_pattern=r"^(.+?)-\d{1,3}$", text_delimiter="comma")
+    pv = parser.preview(str(p))
+    assert pv["lotId"] == "SK268218-01" and pv["waferIds"] == ["01"]
+
+
+def test_a_typed_lot_is_what_the_upload_files(monkeypatch):
+    from app.schemas.upload import UploadConfirmRequest
+    assert UploadConfirmRequest(file_path="x", vendor_code="JM", lot_code="SK268218-01-A").lot_code == "SK268218-01-A"
