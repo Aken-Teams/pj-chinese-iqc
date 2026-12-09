@@ -27,7 +27,8 @@ from app.models.product import Product, ProductGroup
 from app.models.review import ReviewRule
 from app.models.vendor import Vendor, VendorFormat, VendorFormatSample
 from app.services.erp_bom import chip_model
-from app.services.vba_rules import VbaSpec
+from app.services.wafer_part import same_chip
+from app.services.vba_rules import pj_types_from_name, VbaSpec
 
 
 def _core(s: str) -> str:
@@ -170,9 +171,9 @@ def resolve(db: Session, domain: str, spec: VbaSpec) -> Resolution:
         return res
 
     product = (db.query(Product)
-               .filter(Product.domain == domain, Product.wafer_part_no == waf).first())
+               .filter(Product.domain == domain, same_chip(Product.wafer_part_no, waf)).first())
     erp = (db.query(ErpBomItem)
-           .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
+           .filter(ErpBomItem.domain == domain, same_chip(ErpBomItem.wafer_part_no, waf)).first())
     model = chip_model(erp.wafer_type) if erp else None
     if product is None and model:
         product = (db.query(Product)
@@ -244,6 +245,7 @@ def plan_rules(db: Session, res: Resolution) -> list[RulePlan]:
         return []
     groups = res.spec.groups
     single = len(groups) == 1
+    own_group, _pjs = group_of(res.spec)
     existing: dict[tuple, ReviewRule] = {}
     if res.product is not None:
         gname = {g.id: g.name for g in res.product.groups}
@@ -251,7 +253,10 @@ def plan_rules(db: Session, res: Resolution) -> list[RulePlan]:
             existing[(gname.get(r.group_id) if r.group_id else None, r.param_name)] = r
     plans = []
     for g in groups:
-        gkey = None if single else g.name
+        # 岡山: one workbook per finished product, several finished products
+        # on one chip - each its own group, or the second would overwrite the
+        # first. 莫迅's one-workbook-many-products keeps its own group names.
+        gkey = own_group if own_group else (None if single else g.name)
         for j, m in enumerate(res.matches):
             if not m.param:
                 continue
@@ -297,10 +302,14 @@ def apply_rules(db: Session, domain: str, res: Resolution, plans: list[RulePlan]
             g = groups.get(pl.group)
             if g is None:
                 import json
-                spec_group = next(x for x in res.spec.groups if x.name == pl.group)
-                g = ProductGroup(product_id=product.id, name=pl.group,
-                                 pj_types=json.dumps(spec_group.pj_types, ensure_ascii=False),
+                spec_group = next((x for x in res.spec.groups if x.name == pl.group), None)
+                pjs = spec_group.pj_types if spec_group is not None else group_of(res.spec)[1]
+                g = ProductGroup(product_id=product.id, name=pl.group[:200],
+                                 pj_types=json.dumps(pjs, ensure_ascii=False),
                                  sort_order=len(groups))
+                # Through the relationship, so the next workbook for this chip
+                # in the same import sees it.
+                product.groups.append(g)
                 db.add(g)
                 db.flush()
                 groups[pl.group] = g
@@ -319,17 +328,66 @@ def apply_rules(db: Session, domain: str, res: Resolution, plans: list[RulePlan]
         rule.q2_lower, rule.q2_upper = pl.q2
         rule.q3_lower, rule.q3_upper = pl.q3
         rule.scale = pl.scale
+    own_group, _pjs = group_of(res.spec)
+    accept = _accept(res.spec)
+    if own_group and accept is not None and own_group in groups:
+        groups[own_group].accept_yield = accept
     db.flush()
     return {"product_code": product.product_code, "created": created, "updated": updated}
 
 
+def _accept(spec):
+    a = spec.acceptance_yield
+    return a if a and 0 < a <= 1 else None
+
+
+def group_of(spec) -> tuple:
+    """(group name, PJ Types) a single-product workbook's rules are filed
+    under: its finished product, from the file name. (None, []) for a
+    workbook that names its own groups (莫迅) or no product at all."""
+    groups = getattr(spec, "groups", None) or []
+    if getattr(spec, "multi_group", False) and len(groups) != 1:
+        return None, []
+    # 莫迅's many-products layout holding one product (岡山 use it for single
+    # products too: PZ1AL9V1B, SV5100) is a single-product workbook.
+    label = spec.product_label or (groups[0].name if groups else None)
+    pjs = pj_types_from_name(spec.file_name, label)
+    return ("/".join(pjs)[:200] or None), pjs
+
+
+def group_settings(product, spec) -> dict:
+    """{field: (now, from VBA)} for the finished product's own settings: its
+    允收良率 (85% / 90% / 95% differ by finished product)."""
+    name, _ = group_of(spec)
+    accept = _accept(spec)
+    if not name or accept is None:
+        return {}
+    group = next((g for g in (product.groups if product is not None else []) if g.name == name), None)
+    now = group.accept_yield if group is not None else None
+    if now is not None and abs(float(now) - accept) < 1e-9:
+        return {}
+    return {"group_accept_yield": (now, accept)}
+
+
 def settings_changes(product, spec) -> dict:
-    """{field: (now, from VBA)} for the die settings the workbook would change:
-    CP 總Die數, edge bins, 晶片允收良率. A blank in the workbook changes nothing."""
+    """{field: (now, from VBA)} for the chip's die settings the workbook would
+    change: CP 總Die數, edge bins, and - for a workbook of several products -
+    晶片允收良率. A blank in the workbook changes nothing.
+
+    One workbook per finished product (岡山): the chip's settings are shared by
+    all of them, so a second workbook does not overwrite the first - edge bins
+    are added to (33 in one, 47 in another: both are edge), the total die is
+    kept once set, and the 允收良率 goes to the finished product's group.
+    """
+    per_product = group_of(spec)[0] is not None
+    bins = [str(b) for b in spec.edge_bins]
+    if per_product and product is not None and product.edge_bins:
+        have = [b.strip() for b in str(product.edge_bins).split(",") if b.strip()]
+        bins = have + [b for b in bins if b not in have]
     want = {
-        "total_die": spec.total_die,
-        "edge_bins": ",".join(str(b) for b in spec.edge_bins) or None,
-        "accept_yield": spec.acceptance_yield if spec.acceptance_yield and 0 < spec.acceptance_yield <= 1 else None,
+        "total_die": None if (per_product and product is not None and product.total_die) else spec.total_die,
+        "edge_bins": ",".join(bins) or None,
+        "accept_yield": None if per_product else _accept(spec),
     }
     out = {}
     for key, value in want.items():

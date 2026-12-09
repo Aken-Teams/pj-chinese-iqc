@@ -198,3 +198,32 @@ def read_totallist(path: str, file_name: str | None = None) -> VbaSpec:
     if not spec.groups:
         spec.problems.append("沒有填內規或 QC 規格")
     return spec
+
+
+_PJ_IN_NAME = re.compile(r"([A-Za-z0-9][A-Za-z0-9.\-]*?)_R\d", re.I)
+
+
+def pj_types_from_name(file_name: str, product_label: str | None = None) -> list[str]:
+    """The finished products (PJ Types) a single-product workbook is for, read
+    from its FILE NAME: "BAS40CW_R1_00001_NEW程式.xlsm" -> BAS40CW.
+
+    The file name, not the 成品型號 cell: 岡山 copy a workbook for the next
+    finished product and the cell is not always updated - SB34AFC's file says
+    SS3040HE inside. A name can carry two ("SS1060XFL_R1_00001_ SS2060FL_R1_
+    000A1_NEW程式") and a note in front ("內規-", "委外_"), which is dropped.
+    """
+    import os
+    stem = os.path.splitext(os.path.basename(file_name or ""))[0]
+    stem = re.sub(r"^\s*(內規|内规|委外)\s*[-_]?\s*", "", stem)
+    found: list[str] = []
+    for m in _PJ_IN_NAME.finditer(stem):
+        pj = re.sub(r"^(內規|内规|委外)[-_]?", "", m.group(1)).strip("-_ ")
+        if pj and pj.upper() not in {f.upper() for f in found}:
+            found.append(pj)
+    if found:
+        return found
+    label = re.split(r"_R\d", product_label or "")[0].strip()
+    if label:
+        return [label]
+    head = re.split(r"[_\s]", stem)[0].strip()
+    return [head] if head else []

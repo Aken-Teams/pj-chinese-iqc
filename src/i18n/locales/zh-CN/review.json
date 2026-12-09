@@ -168,7 +168,8 @@
     "product": "成品",
     "verdict": "判定",
     "param": "测项",
-    "wafer": "片号"
+    "wafer": "片号",
+    "ownAccept": "允收 {{accept}}%"
   },
   "pat": {
     "title": "PAT / SYL / SBL",

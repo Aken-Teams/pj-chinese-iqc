@@ -328,9 +328,12 @@ def test_vba_die_settings_read_and_planned(tmp_path):
 
     spec = read_totallist(str(path))
     assert spec.total_die == 1078 and spec.edge_bins == [47] and spec.acceptance_yield == 0.9
-    assert settings_changes(None, spec) == {"total_die": (None, 1078), "edge_bins": (None, "47"),
-                                           "accept_yield": (None, 0.9)}
-    same = Product(product_code="TS2100S", total_die=1078, edge_bins="47", accept_yield=0.9)
+    # One workbook per finished product: the chip keeps the die settings, the
+    # 允收良率 belongs to the finished product (TS2100S) - see group_settings.
+    assert settings_changes(None, spec) == {"total_die": (None, 1078), "edge_bins": (None, "47")}
+    from app.services.vba_import import group_settings
+    assert group_settings(None, spec) == {"group_accept_yield": (None, 0.9)}
+    same = Product(product_code="TS2100S", total_die=1078, edge_bins="47")
     assert settings_changes(same, spec) == {}
 
 

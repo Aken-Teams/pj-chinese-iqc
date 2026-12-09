@@ -64,6 +64,9 @@ export default function GroupResults({ lotId, refreshKey }: { lotId: number; ref
                       {g.verdict}
                     </span>
                   )}
+                  {g.acceptYield != null && g.acceptYield !== data.acceptYield && (
+                    <span className="ml-2 text-[11px] text-text-muted">{t('groups.ownAccept', { accept: g.acceptYield.toFixed(0) })}</span>
+                  )}
                 </td>
               </tr>
               {open === g.groupId && (

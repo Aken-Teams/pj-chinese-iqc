@@ -711,12 +711,15 @@ def get_group_results(lot_id: int, db: Session = Depends(get_db),
                           key=lambda r: names.get(r.wafer_id, ""))
         q2, q3 = avg(r.q2_yield for r in combined), avg(r.q3_yield for r in combined)
         basis = q3 if q3 is not None else q2
+        # Each finished product its own 允收良率 (VBA, migration 039).
+        g_accept = float(g.accept_yield) if getattr(g, "accept_yield", None) is not None else accept
         out.append({
             "groupId": g.id,
             "name": g.name,
             "q2Yield": q2,
             "q3Yield": q3,
-            "verdict": None if basis is None else ("PASS" if basis >= accept * 100 else "FAIL"),
+            "acceptYield": round(g_accept * 100, 2),
+            "verdict": None if basis is None else ("PASS" if basis >= g_accept * 100 else "FAIL"),
             "params": [{"param": p, "q2Yield": avg(r.q2_yield for r in rs),
                         "q3Yield": avg(r.q3_yield for r in rs)}
                        for p, rs in sorted(params.items())],

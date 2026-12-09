@@ -120,7 +120,10 @@ def test_resolve_plan_apply(db, tmp_path):
     prod = db.query(Product).one()
     assert (prod.product_code, prod.wafer_part_no, prod.vendor_id) == ("5SM011030ATA", "WAF002552", 1)
     r = db.query(ReviewRule).filter_by(param_name="RXDATA7").one()
-    assert (r.q2_lower, r.q2_upper, r.scale, r.group_id) == (33, 150, -1, None)
+    # One workbook per finished product: filed under that product (SB36).
+    group = db.query(ProductGroup).one()
+    assert (group.name, group.pj_types) == ("SB36", '["SB36"]')
+    assert (r.q2_lower, r.q2_upper, r.scale, r.group_id) == (33, 150, -1, group.id)
 
     # Again: nothing changes.
     res2 = resolve(db, "PANJIT", read_totallist(str(p)))
@@ -257,3 +260,59 @@ def test_items_named_as_cp_titles_need_no_template(tmp_path, monkeypatch):
     res = resolve(s, "PANJIT", read_totallist(str(p)))
     assert res.problems == [] and res.vendor.code == "MX"
     assert [m.param for m in res.matches] == ["3 Igss_12"]
+
+
+def _single_for(path, pj, vf_hi, total, edge, accept):
+    _single(path)
+    wb = openpyxl.load_workbook(path)
+    ws = wb["TotalList"]
+    ws["B5"] = pj + "_R1_00001"
+    ws["B19"] = vf_hi
+    ws["D1"], ws["E1"] = "允收良率", accept
+    ws["A10"], ws["B10"] = "CP 總Die數 : ", total
+    ws["G1"], ws["H1"] = "Edge Die Bin_1 : ", edge
+    wb.save(path)
+
+
+def test_two_finished_products_on_one_chip_keep_their_own_limits(db, tmp_path):
+    """岡山 writes one VBA per finished product; BAS40CW and RB751V-40 are made
+    from the same chip. Importing the second must not overwrite the first."""
+    a, b = tmp_path / "BAS40CW_R1_00001_NEW程式.xlsm", tmp_path / "RB751V-40_R1_00001_NEW程式.xlsm"
+    _single_for(a, "BAS40CW", 310, 1520, 47, 0.95)
+    _single_for(b, "RB751V-40", 290, 1513, 36, 0.85)
+    for p in (a, b):
+        res = resolve(db, "PANJIT", read_totallist(str(p), p.name))
+        apply_rules(db, "PANJIT", res, plan_rules(db, res), user_id=1)
+    db.commit()
+    groups = {g.name: g for g in db.query(ProductGroup)}
+    assert set(groups) == {"BAS40CW", "RB751V-40"}
+    assert (float(groups["BAS40CW"].accept_yield), float(groups["RB751V-40"].accept_yield)) == (0.95, 0.85)
+    vf = {groups[n].id: n for n in groups}
+    got = {vf[r.group_id]: r.q2_upper for r in db.query(ReviewRule).filter_by(param_name="RXDATA1")}
+    assert got == {"BAS40CW": 310, "RB751V-40": 290}
+    prod = db.query(Product).one()
+    assert prod.total_die == 1520                     # kept once set
+    assert prod.edge_bins == "47,36"                  # both edge bins count
+    assert prod.accept_yield is None                  # per finished product instead
+
+
+def test_the_file_name_names_the_finished_product():
+    from app.services.vba_rules import pj_types_from_name as f
+    assert f("內規-SB24AFC_R1_00001_NEW程式.xlsm") == ["SB24AFC"]
+    assert f("SS1060XFL_R1_00001_ SS2060FL_R1_000A1_NEW程式.xlsm") == ["SS1060XFL", "SS2060FL"]
+    # The 成品型號 cell copied from another product does not win over the name.
+    assert f("SB34AFC_R1_00001_ 良率統計NEW_.xlsm", "SS3040HE_R1_00001") == ["SB34AFC"]
+
+
+def test_an_erp_chip_with_a_cp_suffix_is_the_same_chip(db, tmp_path):
+    """The ERP 用料表 writes half its chips "WAF002568_CP"; the VBA "WAF002568"."""
+    from app.services.wafer_part import chip_base
+    assert chip_base("WAF902568_CP") == "WAF002568" and chip_base("WAF002568") == "WAF002568"
+    db.query(ErpBomItem).delete()
+    db.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF002552_CP", wafer_type="5SM011030ATA-K",
+                      wafer_vendor="璟茂", product_part_no="WAF002552_CP", pj_type="N/A"))
+    db.commit()
+    p = tmp_path / "SB36_R1_00001_NEW程式.xlsm"
+    _single(p)
+    res = resolve(db, "PANJIT", read_totallist(str(p), p.name))
+    assert res.problems == [] and res.product_code == "5SM011030ATA"

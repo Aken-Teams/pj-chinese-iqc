@@ -269,6 +269,8 @@ export interface GroupResult {
   name: string
   q2Yield: number | null
   q3Yield: number | null
+  /** This finished product's own 允收良率 (VBA); else the chip's. */
+  acceptYield?: number | null
   verdict: 'PASS' | 'FAIL' | null
   params: GroupYield[]
   wafers: { waferId: string; q2Yield: number | null; q3Yield: number | null }[]

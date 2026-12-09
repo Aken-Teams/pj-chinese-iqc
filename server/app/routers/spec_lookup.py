@@ -22,7 +22,7 @@ from app.models.review import ReviewRule
 from app.models.user import User
 from app.models.vendor import Vendor
 from app.services.erp_bom import chip_model
-from app.services.wafer_part import canonical
+from app.services.wafer_part import canonical, chip_base, same_chip
 
 router = APIRouter(prefix="/api/spec-lookup", tags=["spec-lookup"])
 
@@ -50,19 +50,19 @@ def lookup(q: str = "", site: str = "", db: Session = Depends(get_db),
         pq = pq.filter(Product.domain == domain)
     conds = [Product.product_code.like(f"%{text_q}%")]
     if waf:
-        conds.append(Product.wafer_part_no == waf)
+        conds.append(same_chip(Product.wafer_part_no, waf))
     # A WAF or chip model the ERP 用料表 knows names its 型號 too.
     eq = db.query(ErpBomItem.wafer_part_no, ErpBomItem.wafer_type)
     if domain:
         eq = eq.filter(ErpBomItem.domain == domain)
-    erp_hits = eq.filter(or_(ErpBomItem.wafer_part_no == (waf or text_q),
+    erp_hits = eq.filter(or_(same_chip(ErpBomItem.wafer_part_no, waf) if waf else ErpBomItem.wafer_part_no == text_q,
                              ErpBomItem.wafer_type.like(f"%{text_q}%"))).distinct().limit(50).all()
     models = {chip_model(t) for _w, t in erp_hits if chip_model(t)}
     if models:
         conds.append(Product.product_code.in_(models))
-    wafs = {w for w, _t in erp_hits}
+    wafs = {chip_base(w) for w, _t in erp_hits if w}
     if wafs:
-        conds.append(Product.wafer_part_no.in_(wafs))
+        conds.append(or_(*[same_chip(Product.wafer_part_no, w) for w in wafs]))
     products = pq.filter(or_(*conds)).order_by(Product.product_code).limit(10).all()
 
     results = []
@@ -76,7 +76,7 @@ def lookup(q: str = "", site: str = "", db: Session = Depends(get_db),
             erp = [{"productPartNo": r.product_part_no, "pjType": r.pj_type, "package": r.pj_package,
                     "docNo": r.doc_no}
                    for r in db.query(ErpBomItem).filter(ErpBomItem.domain == p.domain,
-                                                        ErpBomItem.wafer_part_no == p.wafer_part_no)
+                                                        same_chip(ErpBomItem.wafer_part_no, p.wafer_part_no))
                    .order_by(ErpBomItem.pj_type).limit(200)]
         versions = (db.query(PatVersion).filter(PatVersion.product_id == p.id)
                     .order_by(PatVersion.version.desc()).all())

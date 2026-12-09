@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.models.erp_bom import ErpBomItem
+from app.services.wafer_part import same_chip
 from app.models.pat import PjTypeSpec
 from app.models.product import Product
 from app.models.review import ReviewRule
@@ -216,7 +217,7 @@ def propose(db: Session, product: Product, impedance: dict | None = None,
     if not product.wafer_part_no:
         return out
     erp = (db.query(ErpBomItem)
-           .filter(ErpBomItem.domain == product.domain, ErpBomItem.wafer_part_no == product.wafer_part_no)
+           .filter(ErpBomItem.domain == product.domain, same_chip(ErpBomItem.wafer_part_no, product.wafer_part_no))
            .all())
     erp = [e for e in erp if e.pj_type and e.pj_type.upper() != "N/A"]
     by_type: dict[str, dict] = {}

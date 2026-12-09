@@ -168,7 +168,8 @@
     "product": "Product",
     "verdict": "Result",
     "param": "Item",
-    "wafer": "Wafer"
+    "wafer": "Wafer",
+    "ownAccept": "accept {{accept}}%"
   },
   "pat": {
     "title": "PAT / SYL / SBL",

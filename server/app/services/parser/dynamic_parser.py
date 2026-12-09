@@ -429,6 +429,23 @@ class DynamicParser(BaseParser):
                 cache[sheet] = None
         return cache[sheet]
 
+    def _stated_total(self, grid: Grid, filepath: str | None, sheet: str | None) -> int | None:
+        """The die count a sheet's header states under a "TOTAL" label, if any.
+        Only the block above the table is looked at."""
+        source = grid
+        if sheet and sheet != getattr(grid, "sheet_used", None):
+            source = self._other_sheet(filepath, sheet)
+            if source is None:
+                return None
+        for r in range(max(1, self.HEADER_ROW - 60), max(1, self.HEADER_ROW)):
+            for c in range(1, min(source.n_cols or 0, 40) + 1):
+                v = source.cell(r, c)
+                if isinstance(v, str) and v.strip().upper() == "TOTAL":
+                    n = to_float(source.cell(r + 1, c))
+                    if n and n > 0 and n == int(n):
+                        return int(n)
+        return None
+
     _LOT_WAFER_SUFFIX = re.compile(r"^(.+?)-(\d{1,3})$")
 
     def _lot_without_own_wafer(self, lot_id: str | None, wafer_ids) -> str | None:
@@ -854,6 +871,7 @@ class DynamicParser(BaseParser):
                      if c.lower_limit is not None or c.upper_limit is not None}
 
         wafers_dict: dict[str, list[ParsedDie]] = {}
+        wafer_sheet: dict = {}   # wafer -> the sheet it was read from
         mark_lot_id = None
         test_program = None
         total_rows = 0
@@ -882,6 +900,8 @@ class DynamicParser(BaseParser):
                 wid = self._row_wafer(grid, r, file_wafer)
             if not wid:
                 continue
+            if grid.row_sheet and wid not in wafer_sheet:
+                wafer_sheet[wid] = grid.row_sheet.get(r)
 
             total_rows += 1
             if mark_lot_id is None:
@@ -968,6 +988,13 @@ class DynamicParser(BaseParser):
                             bin1_count=sum(1 for d in dies if d.bin == 1), dies=dies)
                 for wid, dies in by_wafer.items()
             ]
+            for w in (wafers if wafer_sheet else []):   # one sheet per wafer (杰利)
+                stated = self._stated_total(grid, filepath, wafer_sheet.get(w.wafer_id))
+                # 杰利 (岡山, 2026-12-09): the file lists only its good dies; the
+                # fails (13-32 a wafer) are counted in the header's TOTAL but
+                # never written out. Yield is GO / TOTAL, as the file states.
+                if stated and w.bin1_count == len(w.dies) and len(w.dies) < stated <= len(w.dies) * 1.1:
+                    w.gross_die = stated
             specs = copy.deepcopy(cp_specs)
             _magnitude_limits(specs, wafers)
             return ParseResult(

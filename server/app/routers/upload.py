@@ -8,6 +8,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.wafer_part import same_chip
 from app.dependencies import (
     get_db, get_current_user, get_optional_user, can_see_all_domains,
     scope_formats_by_domain,
@@ -483,11 +484,11 @@ def _chip_product(db: Session, domain: str | None, file_product, wafer_parts) ->
         return models.pop() if len(models) == 1 else None
     for waf in wafer_parts:
         p = (db.query(Product.product_code)
-             .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
+             .filter(same_chip(Product.wafer_part_no, waf), Product.domain == domain).first())
         if p:
             return p[0]
         row = (db.query(ErpBomItem.wafer_type)
-               .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
+               .filter(ErpBomItem.domain == domain, same_chip(ErpBomItem.wafer_part_no, waf)).first())
         if row and chip_model(row[0]):
             return chip_model(row[0])
     return None
@@ -519,11 +520,11 @@ def _wafer_part_for(db: Session, domain: str | None, product_code: str | None,
         return _erp_model_from_name(db, domain, file_name)
     waf = canonical(found[0])
     p = (db.query(Product)
-         .filter(Product.wafer_part_no == waf, Product.domain == domain).first())
+         .filter(same_chip(Product.wafer_part_no, waf), Product.domain == domain).first())
     if p is not None:
         return waf, p.product_code
     row = (db.query(ErpBomItem.wafer_type)
-           .filter(ErpBomItem.domain == domain, ErpBomItem.wafer_part_no == waf).first())
+           .filter(ErpBomItem.domain == domain, same_chip(ErpBomItem.wafer_part_no, waf)).first())
     return waf, chip_model(row[0]) if row else None
 
 

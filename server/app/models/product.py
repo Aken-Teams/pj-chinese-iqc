@@ -81,6 +81,8 @@ class ProductGroup(Base):
     name = Column(String(200), nullable=False)
     # The PJ Types / finished part numbers in the group, as a JSON list.
     pj_types = Column(Text)
+    # This finished product's 允收良率 (migration 039); empty: the chip's.
+    accept_yield = Column(DOUBLE)
     sort_order = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, server_default=func.now())
 

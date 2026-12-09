@@ -20,7 +20,7 @@ from app.models.product import Product
 from app.models.review import ReviewRule
 from app.models.user import User
 from app.services import audit
-from app.services.vba_import import apply_rules, plan_rules, resolve, settings_changes
+from app.services.vba_import import apply_rules, group_of, group_settings, plan_rules, resolve, settings_changes
 from app.services.vba_rules import read_totallist
 
 router = APIRouter(prefix="/api/vba-import", tags=["vba-import"])
@@ -59,7 +59,7 @@ def _describe(db: Session, domain: str, path: str, file_name: str, token: str,
         res.product, res.product_code = existing, product_code
         res.problems = [p for p in res.problems if "型號" not in p]
     plans = plan_rules(db, res)
-    settings = settings_changes(res.product, spec)
+    settings = {**settings_changes(res.product, spec), **group_settings(res.product, spec)}
     changed = any(pl.status != "same" for pl in plans) or bool(settings)
     out = {
         "token": token,
@@ -72,6 +72,8 @@ def _describe(db: Session, domain: str, path: str, file_name: str, token: str,
         "vendor_guessed": res.vendor_guessed,
         "template": res.fmt.format_name if res.fmt else None,
         "groups": [g.name for g in spec.groups] if len(spec.groups) > 1 else [],
+        # 岡山's one-workbook-per-finished-product: the group it is filed under.
+        "finished_product": group_of(spec)[0],
         "items": [{"item": m.item, "column": m.column, "param": m.param, "sure": m.sure,
                    "scale": m.scale} for m in res.matches],
         "rules": [{"group": pl.group, "param": pl.param, "q2": list(pl.q2), "q3": list(pl.q3),

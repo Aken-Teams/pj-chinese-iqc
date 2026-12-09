@@ -880,7 +880,8 @@
     "vbaSetting_accept_yield": "允收良率",
     "vbaWas": "原",
     "pjSpecMenu": "匯入測規 PDF",
-    "fromSpec": "由測規產生規格"
+    "fromSpec": "由測規產生規格",
+    "vbaSetting_group_accept_yield": "成品允收良率"
   },
   "pat": {
     "title": "PAT 管制值 — {{name}}",

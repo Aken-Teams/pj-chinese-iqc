@@ -19,7 +19,7 @@ from app.models.product import Product
 from app.models.user import User
 from app.services import audit
 from app.services.erp_bom import chip_model, read_bom
-from app.services.wafer_part import canonical
+from app.services.wafer_part import canonical, chip_base, same_chip
 
 router = APIRouter(prefix="/api/erp-bom", tags=["erp-bom"])
 
@@ -115,7 +115,7 @@ def chip_lines(wafer_part_no: str, site: str = "", db: Session = Depends(get_db)
     domain = _site(user, site)
     rows = (db.query(ErpBomItem)
             .filter(ErpBomItem.domain == domain,
-                    ErpBomItem.wafer_part_no == canonical(wafer_part_no))
+                    same_chip(ErpBomItem.wafer_part_no, wafer_part_no))
             .order_by(ErpBomItem.pj_type).all())
     return [{"product_part_no": r.product_part_no, "pj_type": r.pj_type,
              "pj_package": r.pj_package, "pj_function": r.pj_function, "doc_no": r.doc_no,

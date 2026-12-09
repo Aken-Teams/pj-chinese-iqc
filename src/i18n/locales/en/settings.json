@@ -880,7 +880,8 @@
     "vbaSetting_accept_yield": "Accept yield",
     "vbaWas": "was",
     "pjSpecMenu": "Import test spec PDFs",
-    "fromSpec": "Specs from test specs"
+    "fromSpec": "Specs from test specs",
+    "vbaSetting_group_accept_yield": "Product accept yield"
   },
   "pat": {
     "title": "PAT control values — {{name}}",

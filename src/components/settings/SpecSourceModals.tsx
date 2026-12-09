@@ -184,10 +184,10 @@ function VbaFileCard({ f, checked, onCheck, code, onCode }: {
           {Object.entries(f.settings ?? {}).map(([k, v]) => (
             <span key={k} className="ml-2 bg-bg-page px-1.5 py-0.5 text-[11px]">
               {t(`specSrc.vbaSetting_${k}`)}{' '}
-              {k === 'accept_yield' ? `${(Number(v.after) * 100).toFixed(0)}%` : v.after}
+              {k.endsWith('accept_yield') ? `${(Number(v.after) * 100).toFixed(0)}%` : v.after}
               {v.before !== null && v.before !== undefined && (
                 <span className="text-text-muted">
-                  {' '}({t('specSrc.vbaWas')} {k === 'accept_yield' ? `${(Number(v.before) * 100).toFixed(0)}%` : v.before})
+                  {' '}({t('specSrc.vbaWas')} {k.endsWith('accept_yield') ? `${(Number(v.before) * 100).toFixed(0)}%` : v.before})
                 </span>
               )}
             </span>
