@@ -41,7 +41,48 @@ def _looks_like_id(value) -> bool:
     return bool(text) and ":" not in text and len(text) <= 40
 
 
+# A result is kept until the template or its sample changes. Re-reading the
+# sample on every list made opening a vendor slow - 漢磊's workbook takes 38 s
+# to parse, 莫迅's -Data.xls over a second - for an answer that only changes
+# when someone edits the template or a new sample arrives.
+_CACHE: dict[int, tuple[tuple, dict]] = {}
+
+
+def _cache_key(db: Session, fmt: VendorFormat, vendor_code: str) -> tuple:
+    from sqlalchemy import inspect as sa_inspect
+    sample = (db.query(VendorFormatSample)
+              .filter(VendorFormatSample.vendor_format_id == fmt.id)
+              .order_by(VendorFormatSample.uploaded_at.desc())
+              .first())
+    stamp = None
+    if sample is not None:
+        path = os.path.join(settings.UPLOAD_DIR, sample.stored_name)
+        stamp = (sample.stored_name, os.path.getmtime(path), os.path.getsize(path))             if os.path.exists(path) else (sample.stored_name, None, None)
+    # Every layout field, not updated_at: a revision restore may not move it.
+    layout = tuple((c.key, repr(getattr(fmt, c.key)))
+                   for c in sa_inspect(VendorFormat).mapper.column_attrs if c.key != "updated_at")
+    return (vendor_code, layout, stamp)
+
+
+def cached_check(db: Session, fmt: VendorFormat, vendor_code: str) -> Optional[dict]:
+    """The last result if the template and its sample are unchanged, else None."""
+    hit = _CACHE.get(fmt.id)
+    if hit and hit[0] == _cache_key(db, fmt, vendor_code):
+        return hit[1]
+    return None
+
+
 def check_format(db: Session, fmt: VendorFormat, vendor_code: str) -> dict:
+    key = _cache_key(db, fmt, vendor_code)
+    hit = _CACHE.get(fmt.id)
+    if hit and hit[0] == key:
+        return hit[1]
+    result = _check_format(db, fmt, vendor_code)
+    _CACHE[fmt.id] = (key, result)
+    return result
+
+
+def _check_format(db: Session, fmt: VendorFormat, vendor_code: str) -> dict:
     """Re-read this template's newest sample and report on it.
 
     Returns {status, reason, detail} where status is one of ok / suspect /

@@ -174,7 +174,10 @@
     "pvPass": "Pass rule",
     "pvBin1": "Bin = 1 in column {{col}}",
     "pvSheet": "Sheet",
-    "filterSearch": "Search code or name…"
+    "filterSearch": "Search code or name…",
+    "deleteFormatTitle": "Delete template?",
+    "deleteFormatBody": "{{site}}'s template (vendor {{vendor}}). Only this template is deleted; the vendor and other sites' templates stay.",
+    "confirmDeleteVendor": "Delete vendor “{{vendor}}”? It goes for every site, with its templates and specs."
   },
   "rules": {
     "title": "Review Rules",

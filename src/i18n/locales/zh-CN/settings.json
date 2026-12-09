@@ -174,7 +174,10 @@
     "pvPass": "良品判定",
     "pvBin1": "{{col}} 列 Bin = 1",
     "pvSheet": "工作表",
-    "filterSearch": "搜索厂商代号或名称…"
+    "filterSearch": "搜索厂商代号或名称…",
+    "deleteFormatTitle": "删除模板？",
+    "deleteFormatBody": "{{site}}的模板（厂商 {{vendor}}）。只删除这一份模板，厂商和其他厂区的模板不受影响。",
+    "confirmDeleteVendor": "删除厂商「{{vendor}}」？所有厂区的这家厂商、模板与规格都会删除。"
   },
   "rules": {
     "title": "审核规则",

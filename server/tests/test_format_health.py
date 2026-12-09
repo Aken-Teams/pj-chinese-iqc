@@ -154,3 +154,57 @@ def test_a_parse_failure_is_reported_rather_than_raised(db, monkeypatch):
     assert result["status"] == BROKEN
     assert result["reason"] == "parse_failed"
     assert "bad header" in result["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Remembered, so opening a vendor does not re-read every sample
+# ---------------------------------------------------------------------------
+
+def test_a_result_is_remembered_until_the_template_changes(db, monkeypatch):
+    from app.services.format_health import cached_check
+    fmt = _with_sample(db, _fmt(db), monkeypatch)
+    assert cached_check(db, fmt, "VIS") is None                 # never checked
+    first = check_format(db, fmt, "VIS")
+
+    calls = []
+    monkeypatch.setattr(format_health, "_check_format", lambda *a: calls.append(1) or first)
+    assert cached_check(db, fmt, "VIS") == first
+    check_format(db, fmt, "VIS")
+    assert calls == []                                          # not re-read
+
+    fmt.data_start_row = 31
+    db.flush()
+    assert cached_check(db, fmt, "VIS") is None                 # edited: ask again
+    check_format(db, fmt, "VIS")
+    assert calls == [1]
+
+
+def test_a_new_sample_is_checked_again(db, monkeypatch, tmp_path):
+    import shutil
+    from app.services.format_health import cached_check
+    fmt = _with_sample(db, _fmt(db), monkeypatch)
+    check_format(db, fmt, "VIS")
+    other = tmp_path / "other.csv"
+    shutil.copy(SAMPLE, other)
+    _with_sample(db, fmt, monkeypatch, path=str(other))
+    assert cached_check(db, fmt, "VIS") is None
+
+
+def test_the_template_list_does_not_wait_for_the_check(db, monkeypatch):
+    """漢磊's sample takes 38 s to read: the list says "pending" instead."""
+    from app.models.user import User
+    from app.routers.vendors import format_health as health_endpoint, list_formats
+    fmt = _with_sample(db, _fmt(db), monkeypatch)
+    admin = User(employee_id="a", name="a", password_hash="x", role="admin")
+    db.add(admin)
+    db.flush()
+    monkeypatch.setattr(format_health, "_check_format",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("list re-read the sample")))
+    [item] = list_formats(fmt.vendor_id, db=db, user=admin)
+    assert item.health == "pending"
+
+    monkeypatch.undo()
+    _with_sample(db, fmt, monkeypatch)
+    assert health_endpoint(fmt.vendor_id, fmt.id, db=db, user=admin)["health"] == OK
+    [item] = list_formats(fmt.vendor_id, db=db, user=admin)
+    assert item.health == OK                                    # remembered now

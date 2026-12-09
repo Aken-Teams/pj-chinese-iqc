@@ -350,3 +350,10 @@ export interface OtherTemplatePreview {
 export async function previewOtherSiteTemplate(vendorId: number, fmtId: number): Promise<OtherTemplatePreview> {
   return apiFetch(`/vendors/${vendorId}/other-templates/${fmtId}/preview`)
 }
+
+/** Whether one template still reads its sample. Asked after the template list
+ *  arrives - re-reading a large sample took the list 38 s for 漢磊. */
+export async function getFormatHealth(vendorId: number, fmtId: number): Promise<
+  Pick<VendorFormat, 'health' | 'healthReason' | 'healthDetail'>> {
+  return apiFetch(`/vendors/${vendorId}/formats/${fmtId}/health`)
+}

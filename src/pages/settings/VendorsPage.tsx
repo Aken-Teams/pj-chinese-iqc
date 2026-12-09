@@ -7,6 +7,7 @@ import {
   getOtherSiteTemplates,
   copyTemplateToMine,
   type OtherSiteTemplate,
+  getFormatHealth,
   getVendors,
   createVendor,
   getVendorFormats,
@@ -206,7 +207,8 @@ function FormatHelpDiagram({ t: tv }: { t: (k: string) => string }) {
 function HealthBadge({ fmt }: { fmt: VendorFormat }) {
   const { t } = useTranslation('settings')
   const status = fmt.health ?? 'unchecked'
-  if (status === 'ok') return null
+  // 'pending': still being checked; say nothing until there is something to say.
+  if (status === 'ok' || status === 'pending') return null
 
   const REASONS: Record<string, string> = {
     no_params: 'healthNoParams', no_wafers: 'healthNoWafers', no_rows: 'healthNoRows',
@@ -380,7 +382,14 @@ function FormatRow({
 
   function remove() {
     if (!fmt) return
-    ask({ title: t('vendors.confirmDelete'), subject: fmt.format_name || vendorCode,
+    // Says it is a template, whose, and which 廠區's: the dialog used the
+    // vendor's wording, and a template named "JXW" under 晶新微 read as
+    // deleting the vendor.
+    ask({ title: t('vendors.deleteFormatTitle'), subject: fmt.format_name || vendorCode,
+          body: t('vendors.deleteFormatBody', {
+            site: fmt.domain ? siteLabel(fmt.domain) : t('vendors.sharedTemplate'),
+            vendor: `${vendorCode} ${vendorName ?? ''}`.trim(),
+          }),
           confirmLabel: tc('actions.delete'), danger: true },
         async () => { await deleteVendorFormat(vendorId, fmt.id); onDeleted?.() })
   }
@@ -890,10 +899,23 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
       || a.id - b.id)
   }
 
+  /** Health of the templates the list could not answer for yet, one at a time
+   *  so a slow sample does not hold up the others' requests. */
+  async function fillHealth(list: VendorFormat[]) {
+    for (const f of list.filter((x) => x.health === 'pending')) {
+      try {
+        const h = await getFormatHealth(vendor.id, f.id)
+        setFormats((prev) => prev.map((x) => (x.id === f.id ? { ...x, ...h } : x)))
+      } catch { /* left without a badge */ }
+    }
+  }
+
   async function loadFormats() {
     if (loaded) return
-    setFormats(ordered(await getVendorFormats(vendor.id, siteFilter)))
+    const list = ordered(await getVendorFormats(vendor.id, siteFilter))
+    setFormats(list)
     setLoaded(true)
+    void fillHealth(list)
     getOtherSiteTemplates(vendor.id).then(setOthers).catch(() => setOthers([]))
   }
 
@@ -913,7 +935,9 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
   /** Refetch regardless of `loaded` — a copy adds a row this component did not
    *  create, so patching state in place cannot show it. */
   async function reloadFormats() {
-    setFormats(ordered(await getVendorFormats(vendor.id, siteFilter)))
+    const list = ordered(await getVendorFormats(vendor.id, siteFilter))
+    setFormats(list)
+    void fillHealth(list)
   }
 
   function toggle() {
@@ -1014,7 +1038,9 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
 
       {confirmDelete ? (
         <span className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-error">{t('vendors.confirmDelete')}</span>
+          <span className="text-xs text-error">
+            {t('vendors.confirmDeleteVendor', { vendor: `${vendor.code} ${vendor.name}` })}
+          </span>
           <button onClick={() => void remove()} disabled={deleting}
                   className="px-2 py-1 text-xs bg-error text-white cursor-pointer disabled:opacity-50">
             {t('vendors.confirmYes')}
@@ -1239,7 +1265,11 @@ export default function VendorsPage() {
     // `filterSite` — a second effect writing state after this one lands is the
     // cascading-render pattern the linter flags elsewhere in this file.
     setPage(1)
-    getVendors(filterSite, searched).then(setVendors)
+    // Only the answer to the latest search is used: "J" can come back after
+    // "JXW" and would put its long list back on screen.
+    let current = true
+    getVendors(filterSite, searched).then((v) => { if (current) setVendors(v) })
+    return () => { current = false }
   }, [filterSite, searched])
 
   // Typed text is sent a moment after the last key, not on every keystroke.
@@ -1409,7 +1439,7 @@ export default function VendorsPage() {
         )}
         {shown.map((v) => (
           <VendorCard
-            key={`${v.id}:${searched}:${pick}`}
+            key={v.id}
             vendor={v}
             siteFilter={filterSite}
             matched={v.matchedTemplates?.length ? new Set(v.matchedTemplates.map((m) => m.id)) : undefined}

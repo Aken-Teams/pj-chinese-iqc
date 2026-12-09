@@ -19,7 +19,7 @@ from app.models.wafer import Wafer
 from app.models.analytics import CpkResult as CpkResultModel
 from app.models.ai import AiAnomaly
 from app.models.vendor_score import VendorScore
-from app.services.format_health import check_format
+from app.services.format_health import cached_check, check_format
 from app.services.site_copy import CopyError, copy_format_to_site
 from app.schemas.vendor import (
     ProductCreate,
@@ -595,12 +595,32 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
         if newest:
             item.sampleToken = newest.stored_name
             item.sampleName = newest.file_name
-        health = check_format(db, fmt, vendor.code)
-        item.health = health["status"]
-        item.healthReason = health["reason"]
-        item.healthDetail = health["detail"]
+        # Only a remembered result: re-reading every sample made this list
+        # take as long as the slowest file (38 s for 漢磊). A template not yet
+        # checked comes back "pending"; the page asks /health for it.
+        health = cached_check(db, fmt, vendor.code)
+        if health is None:
+            item.health = "pending"
+        else:
+            item.health = health["status"]
+            item.healthReason = health["reason"]
+            item.healthDetail = health["detail"]
         out.append(item)
     return out
+
+
+@router.get("/{vendor_id}/formats/{fmt_id}/health")
+def format_health(vendor_id: int, fmt_id: int, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """Whether one template still reads its sample - the slow part of the
+    template list, asked for separately so the list itself comes back at once."""
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    q = db.query(VendorFormat).filter(VendorFormat.id == fmt_id, VendorFormat.vendor_id == vendor_id)
+    fmt = scope_formats_by_domain(q, user).first()
+    if vendor is None or fmt is None:
+        raise HTTPException(404, "Format not found")
+    h = check_format(db, fmt, vendor.code)
+    return {"health": h["status"], "healthReason": h["reason"], "healthDetail": h["detail"]}
 
 
 @router.post("/{vendor_id}/formats", response_model=VendorFormatResponse)
