@@ -271,12 +271,12 @@ export default function FormatWizard({
     setGaps(null)
     let current = true
     const h = setTimeout(() => {
-      checkTemplate({ vendor_id: vendorId, template: draft, file_token: detected.fileToken || null })
+      checkTemplate({ vendor_id: vendorId, template: draft, file_token: detected.fileToken || null, site: site ?? '' })
         .then((r) => { if (current) setGaps(r.gaps) })
         .catch(() => { if (current) setGaps([]) })
     }, 400)
     return () => { current = false; clearTimeout(h) }
-  }, [draft, detected, vendorId])
+  }, [draft, detected, vendorId, site])
 
   const runDetect = useCallback(async (f: File) => {
     setBusy('detect'); setError(null); setExisting(null)

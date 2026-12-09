@@ -684,6 +684,37 @@ def _stop_on_fail_column(grid: Grid, data_start: int, sample_to: int,
     return last
 
 
+def _bin1_is_reject(grid: Grid, data_start: int, sample_to: int, bin_col: int,
+                    max_col: int, skip: set, top, n: int, total: int) -> Optional[dict]:
+    """Bin 1 used as the reject bin, which the dies themselves show.
+
+    晶新微's TESEC csv (Z2V4DB-2540840-15): bin 2 is 816 of 887 dies, bin 1
+    the other 71. Reading bin 1 as good gave an 8% yield. The tester stops at
+    a die's first failing test, so a good die has a reading in the last test
+    column and a reject does not: every bin 2 die has one, no bin 1 die does.
+    Asked only of a file with a clearly dominant other bin.
+    """
+    if top == 1 or top != int(top) or n < total * 0.6:
+        return None
+    last = _stop_on_fail_column(grid, data_start, sample_to, max_col, set(skip) | {bin_col})
+    if not last:
+        return None
+
+    def complete(want) -> tuple[int, int]:
+        rows = [r for r in range(data_start, sample_to)
+                if parse_measure(grid.cell(r, bin_col)).value == want]
+        done = sum(1 for r in rows if str(grid.cell(r, last) or "").strip())
+        return done, len(rows)
+
+    top_done, top_n = complete(top)
+    one_done, one_n = complete(1)
+    if one_n < 5 or top_done < top_n * 0.9 or one_done > one_n * 0.2:
+        return None
+    return {"pass_rule": "equals", "pass_col": bin_col, "pass_value": str(int(top)),
+            "why": f"Bin {int(top)} 的晶粒都測完全部測項，Bin 1 的都在中途停測，"
+                   f"判定 Bin {int(top)} 為良品、Bin 1 為不良"}
+
+
 def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
                      bin_col: Optional[int], max_col: int,
                      skip_cols: set = frozenset(), has_limits: bool = False) -> Optional[dict]:
@@ -710,6 +741,10 @@ def detect_pass_rule(grid: Grid, header_rows: list[int], data_start: int,
             from collections import Counter
             top, n = Counter(bins).most_common(1)[0]
             ones = sum(1 for b in bins if b == 1)
+            flipped = _bin1_is_reject(grid, data_start, sample_to, bin_col, max_col,
+                                      skip_cols, top, n, len(bins))
+            if flipped:
+                return flipped
             if ones >= len(bins) * 0.05:
                 return None   # bin 1 is in real use; nothing to explain
             # 創圓 bins its good dies 81 (94%), with a stray handful of bin 1.

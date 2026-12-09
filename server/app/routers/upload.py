@@ -941,8 +941,9 @@ async def upload_cp_data(
     lot_count = max(1, len(preview.get("rowLots") or []))
     # The template's own gaps, less what this upload settles anyway: a 型號
     # the file, ERP or the WAF number supplies, a lot that was read.
-    from app.services.template_check import layout_gaps
-    gaps = layout_gaps(parser.LAYOUT) if getattr(parser, "LAYOUT", None) else []
+    from app.services.template_check import layout_gaps, site_has_erp
+    gaps = layout_gaps(parser.LAYOUT, site_has_erp(db, site_domain)) \
+        if getattr(parser, "LAYOUT", None) else []
     if _clean_id(preview.get("productId")) or suggested or chosen_product or waf:
         gaps = [g for g in gaps if g["key"] != "product_id"]
     if _clean_id(preview.get("lotId")):

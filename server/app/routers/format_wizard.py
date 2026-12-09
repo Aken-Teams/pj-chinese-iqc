@@ -742,10 +742,11 @@ def save_template(req: SaveTemplateRequest,
     # A template must answer lot, 型號 and wafer, and read its own sample. Users
     # do not look at the fields; a template saved with a gap showed it only
     # later, as an upload with no lot - taken for a fault in the CP file.
-    from app.services.template_check import template_gaps
+    from app.services.template_check import site_has_erp, template_gaps
     vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first()
     sample = os.path.join(settings.UPLOAD_DIR, _safe_token(req.file_token)) if req.file_token else None
-    gaps = template_gaps(layout, vendor.code if vendor else "X", sample)
+    gaps = template_gaps(layout, vendor.code if vendor else "X", sample,
+                         product_from_erp=site_has_erp(db, _site_of(user, req.site)))
     if gaps:
         raise HTTPException(400, "模板還不完整：%s" % "；".join(
             "%s（%s）" % (g["label"], g["hint"]) for g in gaps))
@@ -822,17 +823,19 @@ class CheckRequest(BaseModel):
     vendor_id: int | None = None
     template: TemplateDraft
     file_token: str | None = None
+    site: str = ""
 
 
 @router.post("/check")
 def check_template(req: CheckRequest, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     """What the draft still lacks - the list the save button waits on."""
-    from app.services.template_check import template_gaps
+    from app.services.template_check import site_has_erp, template_gaps
     layout = {k: v for k, v in req.template.model_dump().items() if k != "format_name"}
     vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first() if req.vendor_id else None
     sample = os.path.join(settings.UPLOAD_DIR, _safe_token(req.file_token)) if req.file_token else None
-    return {"gaps": template_gaps(layout, vendor.code if vendor else "X", sample)}
+    return {"gaps": template_gaps(layout, vendor.code if vendor else "X", sample,
+                                  product_from_erp=site_has_erp(db, _site_of(user, req.site)))}
 
 
 class SameFormatRequest(BaseModel):

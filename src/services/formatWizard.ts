@@ -375,6 +375,7 @@ export async function checkTemplate(payload: {
   vendor_id?: number
   template: Partial<VendorFormat>
   file_token?: string | null
+  site?: string
 }): Promise<{ gaps: TemplateGap[] }> {
   return apiFetch('/format-wizard/check', { method: 'POST', body: JSON.stringify(payload) })
 }

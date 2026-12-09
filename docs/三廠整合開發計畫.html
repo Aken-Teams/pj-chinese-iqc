@@ -199,7 +199,7 @@ h2 { margin: 0 0 6px; font-size: 19px; }
       <tr><td>莫迅</td><td class="code">MX</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="note"></td></tr>
       <tr class="grp"><td colspan="6">兩廠共用</td></tr>
       <tr><td>大中</td><td class="code">DZ</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">無錫的大中是另一家 WMP；HAW635.1.xls 是 WAT 資料，未建模板（待確認）</td></tr>
-      <tr><td>晶新微</td><td class="code">JXW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 TESEC csv 模板（樣本良率僅 8%，待確認）</td></tr>
+      <tr><td>晶新微</td><td class="code">JXW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 補 TESEC csv 模板；csv 的良品是 Bin 2（原誤讀為 8%，改設定後 97.14%，待更新模板 #93）</td></tr>
       <tr><td>新顺微</td><td class="code">XSW</td><td class="c-yes">✓</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="note">12/9 複製徐州的 .xls 模板到台灣</td></tr>
       <tr><td>东部高科</td><td class="code">DBH</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-yes">✓</td><td class="note"></td></tr>
       <tr><td>捷捷微</td><td class="code">JJW</td><td class="c-yes">✓</td><td class="c-no">—</td><td class="c-part" title="已加入，但還沒有模板">✓<small>無模板</small></td><td class="note">無錫尚無自己的模板</td></tr>
@@ -335,12 +335,12 @@ const PHASES = [
              '順便修正：展開廠商時，模板還在載入就先顯示「尚無格式模板」，改成「載入模板中…」'],
       manual: ['廠商管理 → 查詢框輸入手上 CP 檔的檔名或廠商名稱', '用廠商篩選選一家，確認只剩那一家並展開'] },
     { t: '模板必填檢查、AI 自動補齊、問 AI', who: ['all'], s: 'done',
-      shots: [['計畫截圖/23_ai_filled.png', '辨識後右側顯示 AI 已自動補齊的項目'], ['計畫截圖/24_ask_ai.png', '問 AI：批號要從哪裡取？'], ['計畫截圖/25_incomplete_badge.png', '現有模板缺型號來源時顯示紅標']],
+      shots: [['計畫截圖/23_ai_filled.png', '辨識後右側最上方：是否完整＋系統自動判斷了什麼'], ['計畫截圖/24_ask_ai.png', '問 AI：批號要從哪裡取？'], ['計畫截圖/25_incomplete_badge.png', '現有模板缺型號來源時顯示紅標']],
       what: '使用者只會「丟檔案 → AI 解析 → 建好」，所以：(1) 片號、批號、型號、標題列、資料起始列、電性起始欄、BIN 任一沒設定，或樣本讀不到晶粒／測項／片號，「儲存模板」就按不下去，旁邊紅字列出缺什麼；(2) 辨識完還缺的批號、型號由 AI 自動補：型號先找檔案或檔名中 ERP 認得的晶片型號，再問本地模型，都找不到就設「上傳時選擇」；批號問本地模型或從檔名取，每個都先拿樣本試讀確認；(3) 廠商管理的模板列出現「模板不完整：缺…」紅標，上傳 CP 時也紅字提醒用到的模板缺什麼；(4) 精靈右側「問 AI」：用自己的話問（例如批號要從哪裡取），本地模型針對這份檔案回答並給可「套用」的設定，套用前先顯示會讀到什麼。',
       test: ['14 個自動測試：缺批號／型號／片號擋存、「上傳時選擇」算完成、樣本讀不到擋存、ERP 型號自動補、找不到改上傳時選擇、批號從檔名補、問 AI 只接受模板欄位且壞掉的正規式不給、上傳時 ERP 認得型號就不強制選',
              '強茂 32 個樣本實測自動補齊後全部沒有缺漏；山東強茂／芯旭的型號自動對到 ERP 的 4TRN050060CAGGK-AU、創圓對到 CPB8U045HG',
              '修正：「上傳時選擇」的模板，若 ERP 能從 WAF 或檔名認出型號，上傳不再強制選',
-             '現有模板檢查：強茂 15 份缺型號來源（多數檔案本來就沒有型號，上傳時由 ERP 帶出），會顯示紅標；可重開模板讓 AI 補齊'],
+             '修正（12/9）：強茂的流程第一步就是從 ERP 用料表選 Wafer Type，型號不必從檔案讀；有 ERP 用料表的廠區不再把「缺型號」算成模板缺項，強茂紅標由 14 份降為 1 份（SK268218 缺批號）', '晶新微 TESEC csv：Bin 2 才是良品（與 JUNO xls 相反），系統現在看「測完全部測項的是哪個 Bin」自動判斷；套用後樣本良率 8.00% → 97.14%（840 顆有效、816 顆良品）'],
       manual: ['廠商管理 → 新增模板 → 智慧辨識上傳樣本 → 看右側「AI 已自動補齊」與下方是否有紅字缺漏', '展開「問 AI」按「批號要從哪裡取？」，看回答與「套用」'] },
     { t: '強茂回覆的 7 家（6 家完成）', who: ['pj'], s: 'done',
       what: '問題集：docs/岡山供應商CP格式確認問題集.docx（8 題）。2026-12-08 已收到回覆（data/CP Data/CP格式問題回覆）。',

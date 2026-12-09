@@ -586,8 +586,12 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
     if site and can_see_all_domains(user):  # admin narrowing to one site
         q = formats_for_site(q, site)
 
+    from app.services.template_check import site_has_erp
+    erp_sites: dict = {}
     out = []
     for fmt in q.all():
+        if fmt.domain not in erp_sites:
+            erp_sites[fmt.domain] = site_has_erp(db, fmt.domain)
         version = db.query(VendorFormatRevision).filter(
             VendorFormatRevision.vendor_format_id == fmt.id).count()
         newest = (db.query(VendorFormatSample)
@@ -600,7 +604,8 @@ def list_formats(vendor_id: int, site: str = "", db: Session = Depends(get_db),
             item.sampleName = newest.file_name
         from app.services.template_check import layout_gaps
         from sqlalchemy import inspect as _insp
-        item.gaps = layout_gaps({c.key: getattr(fmt, c.key) for c in _insp(VendorFormat).mapper.column_attrs})
+        item.gaps = layout_gaps({c.key: getattr(fmt, c.key) for c in _insp(VendorFormat).mapper.column_attrs},
+                                erp_sites[fmt.domain])
         # Only a remembered result: re-reading every sample made this list
         # take as long as the slowest file (38 s for 漢磊). A template not yet
         # checked comes back "pending"; the page asks /health for it.

@@ -211,3 +211,56 @@ def test_choose_at_upload_passes_when_erp_names_the_product(db):
     _require_product(P(), "", _ERR["zh-TW"], db, "PANJIT", [R()], "PM002A-NDVS-C7-CGNGL0-01.csv")
     with pytest.raises(HTTPException):
         _require_product(P(), "", _ERR["zh-TW"], db, "PANJIT", [R()], "NOTHING-01.csv")
+
+
+# ---------------------------------------------------------------------------
+# 強茂: the 型號 is picked from ERP before the file is uploaded
+# ---------------------------------------------------------------------------
+
+def test_a_site_with_erp_does_not_need_a_product_source(db):
+    from app.services.template_check import site_has_erp
+    layout = {k: v for k, v in FULL.items() if k != "product_id_cell"}
+    assert not site_has_erp(db, "PANJIT")
+    assert "product_id" in _keys(layout_gaps(layout))
+    db.add(ErpBomItem(domain="PANJIT", wafer_part_no="WAF1", wafer_type="S1XK101E-K",
+                      product_part_no="P1")); db.flush()
+    assert site_has_erp(db, "PANJIT") and not site_has_erp(db, "WXPJ")
+    assert layout_gaps(layout, product_from_erp=True) == []
+    # The lot is still the file's to tell.
+    no_lot = {k: v for k, v in layout.items() if k != "lot_id_cell"}
+    assert _keys(layout_gaps(no_lot, product_from_erp=True)) == {"lot_id"}
+
+
+# ---------------------------------------------------------------------------
+# 晶新微 TESEC csv: bin 1 is the reject bin
+# ---------------------------------------------------------------------------
+
+def test_bin1_as_the_reject_bin_is_recognised(tmp_path):
+    from app.services.parser.grid import open_grid
+    from app.services.parser.layout_detect import detect_layout
+    rows = [["Item Name", "", "Bin", "VF", "VZ", "IR"],
+            ["Min Limit", "", "", "", "2.28", ""], ["Max Limit", "", "", "0.9", "2.56", "5E-05"],
+            ["Index#", "Serial#", "Bin", "", "", ""]]
+    for i in range(1, 91):
+        rows.append([str(i), str(i), "2", "0.75", "2.43", "7E-06"])
+    for i in range(91, 101):            # stopped at VZ: no reading after it
+        rows.append([str(i), str(i), "1", "0.003", "0.002", ""])
+    p = tmp_path / "Z2V4DB-1-01.csv"
+    p.write_text("\n".join(",".join(r) for r in rows) + "\n", encoding="utf-8")
+    det = detect_layout(open_grid(str(p)))
+    assert (det.value("pass_rule"), det.value("pass_value")) == ("equals", "2")
+
+
+def test_bin1_with_complete_readings_stays_good(tmp_path):
+    from app.services.parser.grid import open_grid
+    from app.services.parser.layout_detect import detect_layout
+    rows = [["Item Name", "", "Bin", "VF", "VZ", "IR"],
+            ["Index#", "Serial#", "Bin", "", "", ""]]
+    for i in range(1, 91):
+        rows.append([str(i), str(i), "1", "0.75", "2.43", "7E-06"])
+    for i in range(91, 101):
+        rows.append([str(i), str(i), "2", "0.75", "3.1", ""])
+    p = tmp_path / "X-01.csv"
+    p.write_text("\n".join(",".join(r) for r in rows) + "\n", encoding="utf-8")
+    det = detect_layout(open_grid(str(p)))
+    assert det.value("pass_rule") in (None, "bin1")
