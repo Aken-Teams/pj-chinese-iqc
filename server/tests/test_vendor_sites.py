@@ -203,3 +203,10 @@ def test_preview_is_for_sites_using_the_vendor(db, mx):
     with pytest.raises(HTTPException) as e:
         preview_other_site_template(mx.id, wx.id, db=db, user=_user(db, XZ))
     assert e.value.status_code == 403
+
+
+def test_the_list_says_which_sites_share_the_vendor(db, mx):
+    """晶新微 shared with 徐州 must not look like 台灣's alone in 台灣's list."""
+    from app.routers.vendors import list_vendors
+    [v] = list_vendors(site="", db=db, user=_user(db, TW))
+    assert v.linkedSites == sorted([TW, WX])

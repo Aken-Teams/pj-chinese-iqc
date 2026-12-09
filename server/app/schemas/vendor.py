@@ -37,6 +37,8 @@ class VendorResponse(BaseModel):
     formatDomains: list[str] = []
     # With a search: the caller's templates whose name or sample file matched.
     matchedTemplates: list[dict] = []
+    # Every 廠區 the vendor is shared with (vendor_domains).
+    linkedSites: list[str] = []
     # Sites with a template THIS caller can actually use — formatDomains
     # filtered the same way the upload path filters templates. This is what the
     # list badges show: the old badges came from `domains`, which records who

@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Building2, Loader2, X } from 'lucide-react'
-import { siteTone } from '@/config/sites'
+import { siteLabel, siteTone } from '@/config/sites'
 import { getVendorSites, setVendorSites, type VendorSiteUse } from '@/services/vendors'
 
 /**
@@ -33,7 +33,8 @@ export default function VendorSitesButton({ vendorId, onChanged }: {
   const linkedNow = sites?.filter((s) => s.linked).map((s) => s.site) ?? []
   const added = picked.filter((s) => !linkedNow.includes(s))
   const removed = linkedNow.filter((s) => !picked.includes(s))
-  const nameOf = (code: string) => sites?.find((s) => s.site === code)?.name ?? code
+  // The short names the template share dialog and the badges use (台灣, 無錫).
+  const nameOf = (code: string) => siteLabel(code)
 
   async function show() {
     setOpen(true)
@@ -138,7 +139,7 @@ export default function VendorSitesButton({ vendorId, onChanged }: {
                     <input type="checkbox" disabled={!!why} checked={picked.includes(s.site)}
                            onChange={() => setPicked((p) => (p.includes(s.site)
                              ? p.filter((x) => x !== s.site) : [...p, s.site]))} />
-                    <span className={`px-1.5 py-0.5 text-[12px] font-semibold ${siteTone(s.site)}`}>{s.name}</span>
+                    <span className={`px-1.5 py-0.5 text-[12px] font-semibold ${siteTone(s.site)}`}>{siteLabel(s.site)}</span>
                     {s.mine && <span className="text-[11px] text-text-muted">{t('vendors.sitesMine')}</span>}
                     {why && <span className="ml-auto text-[11px] text-text-muted">{why}</span>}
                   </label>

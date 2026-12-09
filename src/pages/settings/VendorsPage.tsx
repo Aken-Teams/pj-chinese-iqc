@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, Search, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
+import { Plus, Search, Building2, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
@@ -816,8 +816,10 @@ function FormatRow({
   )
 }
 
-function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, matched }: {
+function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, defaultOpen, matched }: {
   vendor: Vendor
+  /** After the 共用廠區 dialog saves, so the row's 共用 tag follows. */
+  onSitesChanged?: (linked: string[]) => void
   /** Template ids a search matched: the card opens and marks them. */
   matched?: Set<number>
   siteFilter: string
@@ -1016,6 +1018,23 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
             ))}
           </span>
         )}
+        {/* The other 廠區 this vendor is shared with. The badges before it only
+            say where templates are, so 晶新微 shared with 徐州 looked like
+            台灣's alone. */}
+        {(() => {
+          const others = (vendor.linkedSites ?? [])
+            .filter((d) => d !== myDomain && !templateSites.includes(d))
+          return others.length > 0 && (
+            <span className="flex items-center gap-1 border border-dashed border-border-light px-1.5 py-0.5
+                             text-[10px] text-text-muted" title={t('vendors.sharedWithHint')}>
+              <Building2 size={10} />
+              {t('vendors.sharedWith')}
+              {others.map((d) => (
+                <span key={d} className={`rounded px-1 font-semibold ${siteTone(d)}`}>{siteLabel(d)}</span>
+              ))}
+            </span>
+          )
+        })()}
         {/* How many templates, without expanding. One per vendor is usually
             all that is needed — the uploader tries every template a vendor has
             and keeps whichever reads the file best — so a count above one is
@@ -1057,6 +1076,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, defaultOpen, mat
             onChanged={(linked) => {
               // Left by my own site: it is no longer mine to list.
               if (!amAdmin && myDomain && !linked.includes(myDomain)) onDeleted()
+              else onSitesChanged?.(linked)
             }}
           />
           {editingName === null && (
@@ -1447,6 +1467,8 @@ export default function VendorsPage() {
             onDeleted={() => setVendors((prev) => prev.filter((x) => x.id !== v.id))}
             onRenamed={(saved) => setVendors((prev) =>
               prev.map((x) => (x.id === saved.id ? { ...x, name: saved.name } : x)))}
+            onSitesChanged={(linked) => setVendors((prev) =>
+              prev.map((x) => (x.id === v.id ? { ...x, linkedSites: linked } : x)))}
           />
         ))}
 

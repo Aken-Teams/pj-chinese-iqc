@@ -156,7 +156,7 @@
     "pvRole_limit": "上下限列",
     "pvRole_unit": "單位列",
     "pvRole_data": "資料列",
-    "pvRole_param": "橘色欄名 = 測項欄",
+    "pvRole_param": "橘色 = 測項欄",
     "pvFromCol": "從 {{col}} 欄往右",
     "pvCell": "儲存格 {{cell}}",
     "pvCol": "{{col}} 欄",
@@ -177,7 +177,13 @@
     "filterSearch": "搜尋廠商代號或名稱…",
     "deleteFormatTitle": "刪除模板？",
     "deleteFormatBody": "{{site}}的模板（廠商 {{vendor}}）。只刪除這一份模板，廠商和其他廠區的模板不受影響。",
-    "confirmDeleteVendor": "刪除廠商「{{vendor}}」？所有廠區的這家廠商、模板與規格都會刪除。"
+    "confirmDeleteVendor": "刪除廠商「{{vendor}}」？所有廠區的這家廠商、模板與規格都會刪除。",
+    "pvRole_lot": "批號",
+    "pvRole_product": "型號",
+    "pvRole_wafer": "片號",
+    "pvRole_bin": "Bin／良品判定欄",
+    "sharedWith": "共用",
+    "sharedWithHint": "這家廠商也給這些廠區使用（在「共用廠區」設定）"
   },
   "rules": {
     "title": "審核規則",

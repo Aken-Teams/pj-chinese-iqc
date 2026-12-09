@@ -116,6 +116,9 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
             formatDomains=shown_sites,
             templateSites=usable,
             matchedTemplates=hits.get(v.id, []),
+            # Every site the vendor is shared with, so the list can show that
+            # 晶新微 is 徐州's too - the badges above only describe templates.
+            linkedSites=vdomains,
         ))
     return out
 
@@ -988,6 +991,12 @@ def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
     return vendor
 
 
+# The short names the page shows everywhere (src/config/sites.ts SITE_LABELS),
+# so a message in the sharing dialog names a site the way its checkbox does.
+_SHORT_SITE = {"PANJIT": "台灣", "PYNMAX": "璟茂", "WXPJ": "無錫", "PJWS": "深圳",
+               "GDPJ": "蘇州", "PJXZ": "徐州", "PJSD": "山東"}
+
+
 def _site_usage(db: Session, vendor_id: int) -> dict[str, dict]:
     """Per site: linked or not, and how many templates and lots it keeps for
     the vendor - a site holding either cannot be taken off it."""
@@ -996,7 +1005,7 @@ def _site_usage(db: Session, vendor_id: int) -> dict[str, dict]:
                .filter(VendorFormat.vendor_id == vendor_id).group_by(VendorFormat.domain).all())
     lots = dict(db.query(Lot.domain, func.count(Lot.id)).join(Product, Product.id == Lot.product_id)
                 .filter(Product.vendor_id == vendor_id).group_by(Lot.domain).all())
-    return {d["code"]: {"site": d["code"], "name": d["name"], "linked": d["code"] in linked,
+    return {d["code"]: {"site": d["code"], "name": _SHORT_SITE.get(d["code"], d["name"]), "linked": d["code"] in linked,
                         "templates": tpl.get(d["code"], 0), "lots": lots.get(d["code"], 0)}
             for d in AD_DOMAINS}
 

@@ -156,7 +156,7 @@
     "pvRole_limit": "Limits",
     "pvRole_unit": "Units",
     "pvRole_data": "Data",
-    "pvRole_param": "Orange column letters = tests",
+    "pvRole_param": "Orange = tests",
     "pvFromCol": "From column {{col}} rightwards",
     "pvCell": "cell {{cell}}",
     "pvCol": "column {{col}}",
@@ -177,7 +177,13 @@
     "filterSearch": "Search code or name…",
     "deleteFormatTitle": "Delete template?",
     "deleteFormatBody": "{{site}}'s template (vendor {{vendor}}). Only this template is deleted; the vendor and other sites' templates stay.",
-    "confirmDeleteVendor": "Delete vendor “{{vendor}}”? It goes for every site, with its templates and specs."
+    "confirmDeleteVendor": "Delete vendor “{{vendor}}”? It goes for every site, with its templates and specs.",
+    "pvRole_lot": "Lot",
+    "pvRole_product": "Product",
+    "pvRole_wafer": "Wafer",
+    "pvRole_bin": "Bin / pass column",
+    "sharedWith": "Shared",
+    "sharedWithHint": "Also used by these sites (set in Sites)"
   },
   "rules": {
     "title": "Review Rules",

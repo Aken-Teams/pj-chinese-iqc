@@ -22,6 +22,8 @@ export interface Vendor {
   /** With a search: the caller's templates whose name or sample file matched;
    *  `via` is the sample file name when that is what matched. */
   matchedTemplates?: { id: number; name: string; domain: string | null; via: string | null }[]
+  /** Every 廠區 the vendor is shared with. */
+  linkedSites?: string[]
 }
 
 /**
