@@ -278,8 +278,10 @@ export default function FormatWizard({
   // no lot or 型號 used to save fine and show its gap only at upload, where it
   // looked like a fault in the CP file. null while being checked.
   const [gaps, setGaps] = useState<TemplateGap[] | null>(null)
-  // The site picks the 型號 from its ERP 用料表 at upload (強茂).
-  const [productFromErp, setProductFromErp] = useState(false)
+  // The site picks the 型號 from its ERP 用料表 at upload (強茂). null until
+  // the first check answers: guessing "no" flashed the 型號 red at 強茂 for
+  // the seconds the check takes. Kept once known - it depends on the site only.
+  const [productFromErp, setProductFromErp] = useState<boolean | null>(null)
   useEffect(() => {
     if (!detected) return
     setGaps(null)
@@ -1613,8 +1615,9 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
 function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameOptions,
                      onPickFilename, productFromErp, t }: {
   draft: Draft
-  /** The 型號 comes from the ERP 用料表 at upload: unset is not missing. */
-  productFromErp?: boolean
+  /** The 型號 comes from the ERP 用料表 at upload: unset is not missing.
+   *  null: not known yet - an unset 型號 is shown as being checked. */
+  productFromErp?: boolean | null
   grid: GridPreview | null
   /** Needed to read a cell that lives on another sheet of the same workbook. */
   fileToken: string | null
@@ -1656,6 +1659,8 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
     const fromName = draft[`${prefix}_filename_pattern` as keyof VendorFormat] as string | null
     // At an ERP site 「上傳時選擇」 is the ERP pick, so both read as that.
     if (prefix === 'product_id' && productFromErp && !cell && !col && !label && !fromName) return t('wizard.fromErp')
+    if (prefix === 'product_id' && productFromErp === null && !draft.product_at_upload
+        && !cell && !col && !label && !fromName) return t('wizard.sumChecking')
     if (prefix === 'product_id' && draft.product_at_upload) return t('wizard.atUpload')
     if (fromName) return t('wizard.fromFileName')
     if (cell) return cell
@@ -1756,7 +1761,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                   {t('wizard.fromErp')}
                 </button>
               )}
-              {role === 'product' && !productFromErp && !draft.product_at_upload && (
+              {role === 'product' && productFromErp === false && !draft.product_at_upload && (
                 <button onClick={() => onChange({
                   product_id_cell: null, product_id_col: null, product_id_label: null,
                   product_id_filename_pattern: null, product_id_pattern: null,
@@ -1767,7 +1772,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                   {t('wizard.useAtUpload')}
                 </button>
               )}
-              {desc && !(role === 'product' && desc === t('wizard.fromErp')) && (
+              {desc && !(role === 'product' && (desc === t('wizard.fromErp') || desc === t('wizard.sumChecking'))) && (
                 <button onClick={() => onChange({
                   [`${prefix}_cell`]: null, [`${prefix}_col`]: null,
                   [`${prefix}_label`]: null, [`${prefix}_filename_pattern`]: null,
