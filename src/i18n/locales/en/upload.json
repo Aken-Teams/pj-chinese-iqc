@@ -101,5 +101,6 @@
     "label": "Chip part no.",
     "placeholder": "Search WAF or model",
     "none": "Not in the ERP BOM"
-  }
+  },
+  "vendorDisabledHere": "Switched off at this site (data kept); switch it on in Vendor Management"
 }

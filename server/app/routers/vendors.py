@@ -83,6 +83,8 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
             if via is not None:
                 hits[f.vendor_id].append({"id": f.id, "name": f.format_name, "domain": f.domain,
                                           "via": None if via == f.format_name else via})
+    from app.services.vendor_status import disabled_sites
+    off = disabled_sites(db)
     out = []
     for v in db.query(Vendor).order_by(Vendor.code).all():
         if key and v.id not in hits and key not in _name_key(v.code) and key not in _name_key(v.name):
@@ -119,6 +121,9 @@ def list_vendors(site: str = "", db: Session = Depends(get_db),
             # Every site the vendor is shared with, so the list can show that
             # 晶新微 is 徐州's too - the badges above only describe templates.
             linkedSites=vdomains,
+            # Sites that switched it off; a site account sees only its own.
+            disabledSites=off.get(v.id, []) if (admin or user is None)
+            else [d for d in off.get(v.id, []) if d == user.domain],
         ))
     return out
 
@@ -251,13 +256,21 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db),
 
     products = db.query(Product).filter(Product.vendor_id == vendor_id).all()
     product_ids = [p.id for p in products]
-    lot_count = (db.query(Lot).filter(Lot.product_id.in_(product_ids)).count()
-                 if product_ids else 0)
-    if lot_count:
+    # Uploaded lots are never deleted, and neither are specs: a vendor with
+    # either is switched off instead (2026-12-10). Deleting took the specs
+    # with it - 璟茂's 2,787 VBA rules hung on one click.
+    from app.services.vendor_status import what_blocks_delete
+    held = what_blocks_delete(db, vendor_id)
+    if held["lots"] or held["rules"] or held["specs"]:
+        parts = []
+        if held["lots"]:
+            parts.append("%d 筆批次資料" % held["lots"])
+        if held["rules"] or held["specs"]:
+            parts.append("%d 條規格" % (held["rules"] + held["specs"]))
         raise HTTPException(
             400,
-            "無法刪除：此廠商仍有 %d 筆批次資料（%d 個產品）。"
-            "請先在「歷史查詢」刪除相關批次。" % (lot_count, len(products)))
+            "無法刪除：此廠商有%s（%d 個型號）。請改用「停用」：資料與規格都會保留，"
+            "只是不能再上傳新的 CP，之後可以再啟用。" % ("、".join(parts), held["products"]))
 
     format_ids = [f.id for f in
                   db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_id).all()]
@@ -305,6 +318,63 @@ def delete_vendor(vendor_id: int, db: Session = Depends(get_db),
     db.commit()
     return {"success": True, "deletedFormats": len(format_ids),
             "deletedProducts": removed_products}
+
+
+class VendorSiteRequest(BaseModel):
+    # The 廠區 to switch it at. A site user's own, always; an administrator
+    # names one (or the vendor's only site is taken).
+    site: str = ""
+
+
+def _switch_site(db: Session, user: User, vendor: Vendor, site: str) -> str:
+    domains = [d.domain for d in db.query(VendorDomain).filter(VendorDomain.vendor_id == vendor.id)]
+    if not can_see_all_domains(user):
+        if not user.domain or (domains and user.domain not in domains):
+            raise HTTPException(404, "找不到廠商")
+        return user.domain
+    if site:
+        return site
+    if len(domains) == 1:
+        return domains[0]
+    raise HTTPException(400, "請選擇要停用或啟用的廠區")
+
+
+@router.post("/{vendor_id}/disable")
+def disable_vendor(vendor_id: int, req: VendorSiteRequest, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """Switch a vendor off at one 廠區: nothing is deleted - templates, specs and
+    uploaded lots stay - but that site cannot upload its CP until it is
+    switched back on."""
+    from app.models.vendor import VendorSiteDisabled
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if not vendor:
+        raise HTTPException(404, "找不到廠商")
+    site = _switch_site(db, user, vendor, req.site)
+    if not db.query(VendorSiteDisabled).filter_by(vendor_id=vendor_id, domain=site).first():
+        db.add(VendorSiteDisabled(vendor_id=vendor_id, domain=site,
+                                  disabled_by=getattr(user, "employee_id", None)))
+        audit.record(db, user, "disable_vendor", "vendor", vendor_id, domain=site,
+                     summary="停用廠商 %s %s（%s）" % (vendor.code, vendor.name, site),
+                     detail={"code": vendor.code, "site": site})
+    db.commit()
+    return {"success": True, "site": site}
+
+
+@router.post("/{vendor_id}/enable")
+def enable_vendor(vendor_id: int, req: VendorSiteRequest, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    from app.models.vendor import VendorSiteDisabled
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    if not vendor:
+        raise HTTPException(404, "找不到廠商")
+    site = _switch_site(db, user, vendor, req.site)
+    n = db.query(VendorSiteDisabled).filter_by(vendor_id=vendor_id, domain=site).delete()
+    if n:
+        audit.record(db, user, "enable_vendor", "vendor", vendor_id, domain=site,
+                     summary="啟用廠商 %s %s（%s）" % (vendor.code, vendor.name, site),
+                     detail={"code": vendor.code, "site": site})
+    db.commit()
+    return {"success": True, "site": site}
 
 
 @router.post("/products", response_model=ProductResponse)

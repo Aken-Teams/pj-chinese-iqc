@@ -41,6 +41,7 @@ _ERR = {
         "product_choice_mismatch": "檔案裡的型號是 {file}，與選擇的型號 {chosen} 不一致。請確認型號，或清空型號欄位改用檔案裡的型號。",
         "product_choice_invalid": "型號「{chosen}」格式不正確，請重新選擇。",
         "product_required": "這份模板的型號要在上傳時選擇（檔案裡沒有型號），請先選擇型號再上傳。",
+        "vendor_disabled": "廠商「{vendor}」在本廠區已停用，無法上傳新的 CP。請到「廠商管理」重新啟用。",
         "no_lot_id": "檔案 {file} 以格式模板「{template}」讀不到批號，無法匯入。請至「廠商管理」確認該模板的批號設定（批號儲存格／標籤／檔名規則）是否對得上這個檔案。",
     },
     "zh-CN": {
@@ -56,6 +57,7 @@ _ERR = {
         "product_choice_mismatch": "文件里的型号是 {file}，与选择的型号 {chosen} 不一致。请确认型号，或清空型号栏位改用文件里的型号。",
         "product_choice_invalid": "型号「{chosen}」格式不正确，请重新选择。",
         "product_required": "这份模板的型号要在上传时选择（文件里没有型号），请先选择型号再上传。",
+        "vendor_disabled": "厂商「{vendor}」在本厂区已停用，无法上传新的 CP。请到「厂商管理」重新启用。",
         "no_lot_id": "文件 {file} 以格式模板「{template}」读不到批号，无法导入。请至「厂商管理」确认该模板的批号设定（批号储存格／标签／文件名规则）是否对得上这个文件。",
     },
     "en": {
@@ -71,6 +73,7 @@ _ERR = {
         "product_choice_mismatch": "The file says product {file}, but {chosen} was chosen. Check the product, or clear the field to use the file's.",
         "product_choice_invalid": "Product \"{chosen}\" is not a valid product code; please choose again.",
         "product_required": "This template takes the product at upload (the file names none). Choose a product, then upload.",
+        "vendor_disabled": "Vendor \"{vendor}\" is switched off at this site; new CP files cannot be uploaded. Switch it back on in Vendor Management.",
         "no_lot_id": "No lot number could be read from {file} using format template \"{template}\". Check that template's lot-number settings (cell / label / file-name pattern) in Vendor Management.",
     },
 }
@@ -108,13 +111,22 @@ def _check_supported(original_name: str, err: dict) -> None:
         raise HTTPException(400, err.get("unsupported_format", "Unsupported format"))
 
 
-def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, user=None) -> DynamicParser:
+def _refuse_disabled(db: Session, vendor_obj, site: str | None, err: dict) -> None:
+    """A vendor switched off at this site takes no new uploads (2026-12-10)."""
+    from app.services.vendor_status import is_disabled
+    if vendor_obj is not None and is_disabled(db, vendor_obj.id, site):
+        raise HTTPException(400, err["vendor_disabled"].format(vendor=vendor_obj.name or vendor_obj.code))
+
+
+def _build_vendor_parser(vendor: str, actual_path: str, err: dict, db: Session, user=None,
+                         site: str | None = None) -> DynamicParser:
     """Build a parser for an explicitly chosen vendor, picking the best of that
     vendor's templates. Only the uploader's own site templates are considered
     (no cross-site mix)."""
     vendor_obj = db.query(Vendor).filter(Vendor.code == vendor).first()
     if not vendor_obj:
         raise HTTPException(400, err["no_format_config"].format(vendor=vendor))
+    _refuse_disabled(db, vendor_obj, site, err)
 
     fmts = scope_formats_by_domain(
         db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor_obj.id), user
@@ -351,15 +363,20 @@ def _cross_site_detect(file_path: str, db: Session, user) -> tuple[str, str] | N
     return best[0], _site_names([best[1]])
 
 
-def _detect_best_across_vendors(actual_path: str, db: Session, user=None) -> tuple[str | None, DynamicParser | None, int]:
+def _detect_best_across_vendors(actual_path: str, db: Session, user=None,
+                                site: str | None = None) -> tuple[str | None, DynamicParser | None, int]:
     """Probe every vendor's every format template against the file and return
     the (vendor_code, parser, data_rows) of the best reading. Only the
     uploader's own site templates are tried, so one site's template never
     detects another site's file. Ranking is by _preview_quality, not row count.
     """
+    from app.services.vendor_status import disabled_vendor_ids
+    off = disabled_vendor_ids(db, site)
     best_vendor, best_parser, best_rows = None, None, 0
     best_score: tuple | None = None
     for v in db.query(Vendor).all():
+        if v.id in off:          # switched off here: never the detected vendor
+            continue
         fmts = scope_formats_by_domain(
             db.query(VendorFormat).filter(VendorFormat.vendor_id == v.id), user
         ).all()
@@ -389,7 +406,8 @@ def _cannot_detect_message(err: dict, file_path: str, db: Session, user) -> str:
     return err["cannot_detect"]
 
 
-def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, db: Session = None, user=None):
+def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, db: Session = None, user=None,
+                    site: str | None = None):
     """Return (parser_instance, path_to_use).
 
     When a vendor is given it is used (probing its own templates); when it is
@@ -401,9 +419,9 @@ def _resolve_parser(file_path: str, original_name: str, vendor: str, err: dict, 
         raise HTTPException(500, "Database session not available")
 
     if vendor:
-        return _build_vendor_parser(vendor, actual_path, err, db, user), actual_path
+        return _build_vendor_parser(vendor, actual_path, err, db, user, site), actual_path
 
-    _, parser, _ = _detect_best_across_vendors(actual_path, db, user)
+    _, parser, _ = _detect_best_across_vendors(actual_path, db, user, site)
     if not parser:
         raise HTTPException(400, _cannot_detect_message(err, actual_path, db, user))
     return parser, actual_path
@@ -935,11 +953,13 @@ async def upload_cp_data(
     actual_path = file_path
 
     # Always detect the best-matching vendor from the uploader's site templates.
-    det_vendor, det_parser, det_rows = _detect_best_across_vendors(actual_path, db, user)
+    # An administrator previews for no site in particular; confirming names one.
+    own_site = getattr(user, "domain", None) if user is not None and not can_see_all_domains(user) else None
+    det_vendor, det_parser, det_rows = _detect_best_across_vendors(actual_path, db, user, own_site)
 
     # Selection wins for the actual parse; fall back to detection when blank.
     if vendor:
-        parser = _build_vendor_parser(vendor, actual_path, err, db, user)
+        parser = _build_vendor_parser(vendor, actual_path, err, db, user, own_site)
     elif det_parser:
         parser = det_parser
     else:
@@ -1046,6 +1066,7 @@ def confirm_upload(
     vendor_obj = db.query(Vendor).filter(Vendor.code == vendor_code).first()
     if not vendor_obj:
         raise HTTPException(400, f"Vendor {vendor_code} not found in database")
+    _refuse_disabled(db, vendor_obj, domain, err)
 
     # Only the uploader's own site templates (matches the preview step).
     fmts = scope_formats_by_domain(
@@ -1099,7 +1120,7 @@ async def batch_upload(
                        "vendor": vendor or None, "vendorName": None}
         try:
             file_path = _save_upload(file)
-            parser, actual_path = _resolve_parser(file_path, file.filename, vendor, err, db, user)
+            parser, actual_path = _resolve_parser(file_path, file.filename, vendor, err, db, user, domain)
             parser.site = domain
             # Set before parsing: a file that fails halfway is still worth
             # labelling, since "which vendor did it think this was" is usually

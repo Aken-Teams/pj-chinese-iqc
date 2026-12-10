@@ -47,6 +47,8 @@ class VendorResponse(BaseModel):
     # templates for two sites. A site user sees only their own sites here, so
     # the badges reveal no more than the templates already do.
     templateSites: list[str] = []
+    # 廠區 where the vendor is switched off (no new uploads; all data kept).
+    disabledSites: list[str] = []
 
     class Config:
         from_attributes = True

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, Search, Building2, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft } from 'lucide-react'
+import { Plus, Search, Building2, ChevronDown, ChevronRight, Trash2, Pencil, Check, X, HelpCircle, Wand2, AlertTriangle, Download, ChevronLeft, SlidersHorizontal, ListPlus, ArrowRightLeft, Power } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import HelpButton, { type HelpStep } from '@/components/ui/HelpButton'
 import {
@@ -16,6 +16,7 @@ import {
   copyVendorFormat,
   deleteVendorFormat,
   deleteVendor,
+  setVendorEnabled,
   renameVendor,
   cannotUpload,
   type Vendor,
@@ -255,6 +256,7 @@ function FormatRow({
   onCopied,
   onReload,
   onAskImport,
+  lastAtSite,
 }: {
   fmt: VendorFormat | null
   vendorId: number
@@ -269,6 +271,9 @@ function FormatRow({
   onReload?: () => void | Promise<void>
   /** After the wizard saves a new file: offer to import its specs. */
   onAskImport?: (formatId: number, formatName: string, sampleId: number) => void
+  /** The only template this vendor has at the template's 廠區: deleting it
+   *  leaves that site unable to read the vendor's CP files. */
+  lastAtSite?: boolean
 }) {
   const { t } = useTranslation('settings')
   const { t: tc } = useTranslation('common')
@@ -386,10 +391,15 @@ function FormatRow({
     // vendor's wording, and a template named "JXW" under 晶新微 read as
     // deleting the vendor.
     ask({ title: t('vendors.deleteFormatTitle'), subject: fmt.format_name || vendorCode,
-          body: t('vendors.deleteFormatBody', {
-            site: fmt.domain ? siteLabel(fmt.domain) : t('vendors.sharedTemplate'),
-            vendor: `${vendorCode} ${vendorName ?? ''}`.trim(),
-          }),
+          body: (
+            <>
+              <p>{t('vendors.deleteFormatBody', {
+                site: fmt.domain ? siteLabel(fmt.domain) : t('vendors.sharedTemplate'),
+                vendor: `${vendorCode} ${vendorName ?? ''}`.trim(),
+              })}</p>
+              {lastAtSite && <p className="mt-2 font-semibold text-error">{t('vendors.deleteFormatLast')}</p>}
+            </>
+          ),
           confirmLabel: tc('actions.delete'), danger: true },
         async () => { await deleteVendorFormat(vendorId, fmt.id); onDeleted?.() })
   }
@@ -877,6 +887,25 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  // Switched off per 廠區 (2026-12-10): the normal way to retire a vendor.
+  // Nothing is deleted; that site just cannot upload its CP until it is back.
+  const [offSites, setOffSites] = useState<string[]>(vendor.disabledSites ?? [])
+  const { ask: askCard, dialog: cardDialog } = useConfirm()
+  const { t: tc } = useTranslation('common')
+  const switchSite = amAdmin
+    ? (siteFilter || ((vendor.linkedSites ?? []).length === 1 ? vendor.linkedSites![0] : ''))
+    : (myDomain ?? '')
+  const offHere = !!switchSite && offSites.includes(switchSite)
+
+  async function toggleEnabled() {
+    setDeleteError(null)
+    try {
+      const r = await setVendorEnabled(vendor.id, offHere, switchSite)
+      setOffSites((prev) => offHere ? prev.filter((d) => d !== r.site) : [...prev, r.site])
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   async function remove() {
     setDeleting(true)
@@ -1054,6 +1083,14 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
             {t('vendors.formatCount', { count: formatCount })}
           </span>
         )}
+        {offSites.map((d) => (
+          <span key={`off-${d}`} data-testid="vendor-disabled"
+                className="flex items-center gap-1 rounded bg-text-muted/15 px-2 py-0.5 text-[10px] font-semibold text-text-secondary"
+                title={t('vendors.disabledHint')}>
+            <Power size={10} />
+            {amAdmin ? t('vendors.disabledAt', { site: siteLabel(d) }) : t('vendors.disabled')}
+          </span>
+        ))}
         {blocked && (
           <span className="flex items-center gap-1 rounded bg-error/10 px-2 py-0.5
                            text-[10px] font-semibold text-error"
@@ -1064,21 +1101,8 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
         )}
       </button>
 
-      {confirmDelete ? (
-        <span className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-error">
-            {t('vendors.confirmDeleteVendor', { vendor: `${vendor.code} ${vendor.name}` })}
-          </span>
-          <button onClick={() => void remove()} disabled={deleting}
-                  className="px-2 py-1 text-xs bg-error text-white cursor-pointer disabled:opacity-50">
-            {t('vendors.confirmYes')}
-          </button>
-          <button onClick={() => setConfirmDelete(false)}
-                  className="px-2 py-1 text-xs border border-border-light cursor-pointer">
-            {t('vendors.confirmNo')}
-          </button>
-        </span>
-      ) : (
+      {cardDialog}
+      {(
         <span className="flex shrink-0 items-center gap-1">
           <VendorSitesButton
             vendorId={vendor.id}
@@ -1095,7 +1119,26 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
               <Pencil size={14} />
             </button>
           )}
-          <button onClick={() => { setConfirmDelete(true); setDeleteError(null) }}
+          <button onClick={() => {
+                    setDeleteError(null)
+                    askCard({ title: t(offHere ? 'vendors.enableTitle' : 'vendors.disableTitle'),
+                              subject: `${vendor.code} ${vendor.name}`,
+                              body: t(offHere ? 'vendors.confirmEnable' : 'vendors.confirmDisable', { vendor: `${vendor.code} ${vendor.name}` }),
+                              confirmLabel: t(offHere ? 'vendors.enable' : 'vendors.disable') },
+                            toggleEnabled)
+                  }}
+                  data-testid="vendor-switch"
+                  title={t(offHere ? 'vendors.enable' : 'vendors.disable')}
+                  className={`p-1.5 cursor-pointer ${offHere ? 'text-accent hover:opacity-80' : 'text-text-muted hover:text-amber-700'}`}>
+            <Power size={14} />
+          </button>
+          <button onClick={() => {
+                    setDeleteError(null)
+                    askCard({ title: t('vendors.deleteVendorTitle'), subject: `${vendor.code} ${vendor.name}`,
+                              body: t('vendors.confirmDeleteVendor', { vendor: `${vendor.code} ${vendor.name}` }),
+                              confirmLabel: tc('actions.delete'), danger: true },
+                            remove)
+                  }}
                   title={t('vendors.deleteVendor')}
                   className="p-1.5 text-text-muted hover:text-error cursor-pointer">
             <Trash2 size={15} />
@@ -1165,6 +1208,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
                 onCopied={reloadFormats}
                 onReload={reloadFormats}
                 onAskImport={offerImport}
+                lastAtSite={formats.filter((f) => f.domain === fmt.domain).length === 1}
               />
               </div>
             ))}

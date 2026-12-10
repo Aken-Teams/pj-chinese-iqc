@@ -18,6 +18,28 @@ class Vendor(Base):
     site_links = relationship("VendorDomain", cascade="all, delete-orphan", back_populates="vendor")
 
 
+class VendorSiteDisabled(Base):
+    """A vendor switched off at one 廠區 (2026-12-10).
+
+    Deleting a vendor took its specs with it - 璟茂's 2,787 VBA rules hung on
+    one click - and was refused anyway once any lot existed. Switching off
+    keeps everything (templates, specs, the lots already uploaded) and only
+    stops new uploads from that site; switching back on restores it. Per site,
+    because a vendor is shared: 無錫 switching off JJW must not stop 徐州.
+    """
+    __tablename__ = "vendor_site_disabled"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
+    domain = Column(String(20), nullable=False)
+    disabled_by = Column(String(50))
+    disabled_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("vendor_id", "domain", name="uq_vendor_site_disabled"),
+    )
+
+
 class VendorDomain(Base):
     """Which AD sites (廠區) a vendor is visible to. A vendor is a shared
     supplier (unique code) that can serve multiple sites — e.g. JJW serves both

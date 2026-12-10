@@ -101,5 +101,6 @@
     "label": "晶片料号",
     "placeholder": "输入 WAF 或型号搜索",
     "none": "ERP 用料表找不到"
-  }
+  },
+  "vendorDisabledHere": "此厂商在本厂区已停用（数据保留），请到厂商管理重新启用"
 }

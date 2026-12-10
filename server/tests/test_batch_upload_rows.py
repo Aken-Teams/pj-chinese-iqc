@@ -16,7 +16,7 @@ def test_one_row_per_file(monkeypatch):
     monkeypatch.setattr(up, "_upload_domain", lambda user, site, err: "PJTW")
     monkeypatch.setattr(up, "_save_upload", lambda f: "/tmp/" + f.filename)
     monkeypatch.setattr(up, "_resolve_parser",
-                        lambda path, name, vendor, err, db, user: (SimpleNamespace(vendor_code="JM"), path))
+                        lambda path, name, vendor, err, db, user, site=None: (SimpleNamespace(vendor_code="JM"), path))
     monkeypatch.setattr(up, "_parse_lots", lambda parser, path: [object(), object()])
     monkeypatch.setattr(up, "_require_product", lambda *a, **k: None)
     monkeypatch.setattr(up, "_persist_result",

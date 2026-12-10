@@ -641,11 +641,15 @@ export default function UploadPage() {
         if (cannotUpload(v)) {
           blocked[v.code] = t('noTemplateForSite')
         }
+        // Switched off at this site: kept with all its data, but no new CP.
+        if (site && (v.disabledSites ?? []).includes(site)) {
+          blocked[v.code] = t('vendorDisabledHere')
+        }
       }
       setUnusableVendors(blocked)
       // Leave vendor blank so the server auto-detects it from the dropped file.
     }).catch(() => {})
-  }, [user, t])
+  }, [user, t, site])
 
   // This site's products, for the 型號 field. An administrator sees the site
   // picked above; nothing until one is.

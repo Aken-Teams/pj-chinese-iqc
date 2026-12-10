@@ -24,6 +24,9 @@ export interface Vendor {
   matchedTemplates?: { id: number; name: string; domain: string | null; via: string | null }[]
   /** Every 廠區 the vendor is shared with. */
   linkedSites?: string[]
+  /** 廠區 where it is switched off: no new uploads there, all data kept.
+   *  A site account sees only its own. */
+  disabledSites?: string[]
 }
 
 /**
@@ -212,6 +215,15 @@ export async function renameVendor(vendorId: number, name: string): Promise<Vend
  * Refused by the server while any lot exists for it — CP data is the record of
  * what shipped, so the vendor cannot be removed out from under it.
  */
+/** Switch a vendor off (or back on) at one 廠區. Nothing is deleted: its
+ *  templates, specs and uploaded lots stay; only new uploads stop. An
+ *  administrator names the site; a site account always switches its own. */
+export async function setVendorEnabled(vendorId: number, enabled: boolean, site = ''): Promise<{ success: boolean; site: string }> {
+  return apiFetch(`/vendors/${vendorId}/${enabled ? 'enable' : 'disable'}`, {
+    method: 'POST', body: JSON.stringify({ site }),
+  })
+}
+
 export async function deleteVendor(vendorId: number): Promise<{
   success: boolean; deletedFormats: number; deletedProducts: number
 }> {

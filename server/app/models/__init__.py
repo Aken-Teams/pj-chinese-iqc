@@ -1,6 +1,6 @@
 from app.models.user import User
 from app.models.vendor import (
-    Vendor, VendorFormat, VendorDomain,
+    Vendor, VendorFormat, VendorDomain, VendorSiteDisabled,
     VendorFormatSample, VendorFormatRevision,
 )
 from app.models.product import Product, ProductGroup
@@ -20,7 +20,7 @@ from app.models.param_alias import ParamAlias
 
 __all__ = [
     "User",
-    "Vendor", "VendorFormat", "VendorDomain",
+    "Vendor", "VendorFormat", "VendorDomain", "VendorSiteDisabled",
     "VendorFormatSample", "VendorFormatRevision",
     "Product", "ProductGroup", "ErpBomItem",
     "Lot",
