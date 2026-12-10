@@ -20,6 +20,7 @@ numpy==2.2.1
 scipy==1.15.0
 openpyxl==3.1.5
 xlrd==2.0.1
+pdfplumber==0.11.11    # PDF spec upload (app/services/pdf_spec.py)
 
 # HTTP client (AD/LDAP gateway)
 httpx==0.28.1
