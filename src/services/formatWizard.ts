@@ -390,6 +390,20 @@ export interface AskReading {
   params: number
 }
 
+/** What the ask-AI box gets back. `complete` is the server's word that the
+ *  value asked about (`topic`) reads right with `patch` applied - or already
+ *  does (`nowOk`, no patch). Not complete: no patch, and the screen shows the
+ *  manual steps for that value rather than a partial answer. */
+export interface AskReply {
+  answer: string
+  patch: Partial<VendorFormat> | null
+  reads: AskReading | null
+  now: AskReading | null
+  topic: 'lot' | 'product' | 'wafer' | 'other'
+  nowOk: boolean
+  complete: boolean
+}
+
 /** Ask the on-premise model about this template. A suggested change comes
  *  back already read against the sample (`reads`), never unverified. */
 export async function askTemplateAi(payload: {
@@ -398,6 +412,8 @@ export async function askTemplateAi(payload: {
   question: string
   focus?: string | null
   vendor_code?: string
-}): Promise<{ answer: string; patch: Partial<VendorFormat> | null; reads: AskReading | null; now: AskReading | null }> {
+  topic?: 'lot' | 'product' | 'wafer' | 'other'
+  lang?: string
+}): Promise<AskReply> {
   return apiFetch('/format-wizard/ask', { method: 'POST', body: JSON.stringify(payload) })
 }

@@ -66,3 +66,25 @@
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent); }
   100% { box-shadow: 0 0 0 10px transparent; }
 }
+
+/* Ask-AI walkthrough (driver.js): the system's square corners and accent. */
+.driver-popover.iqc-guide {
+  border-radius: 0;
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  max-width: 320px;
+}
+.driver-popover.iqc-guide .driver-popover-description { font-size: 13px; line-height: 1.6; }
+.driver-popover.iqc-guide .driver-popover-progress-text { font-size: 11px; }
+.driver-popover.iqc-guide .driver-popover-footer button {
+  border-radius: 0;
+  text-shadow: none;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.driver-popover.iqc-guide .driver-popover-next-btn {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}

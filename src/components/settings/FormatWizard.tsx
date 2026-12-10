@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { driver } from 'driver.js'
+import 'driver.js/dist/driver.css'
 import { useTranslation } from 'react-i18next'
 import {
   Upload, Wand2, Play, Check, X, AlertTriangle, Loader2,
@@ -9,7 +11,7 @@ import {
   inferFromCell, inferFromFilename, saveTemplate, getSamples, getRevisions,
   checkSameFormat, attachSample, type SameFormatMatch,
   tryExisting, adoptTemplate, type ExistingCandidate,
-  checkTemplate, type TemplateGap, askTemplateAi, type AskReading,
+  checkTemplate, type TemplateGap, askTemplateAi, type AskReading, type AskReply,
   type Candidate, type DetectResponse, type DryRunResponse, type GridPreview,
   type InferOption, type InferResult, type InferRole,
   type Revision, type SavedSample,
@@ -683,7 +685,7 @@ export default function FormatWizard({
             </div>
           </div>
 
-          <div ref={sheetRef} className="overflow-auto flex-1 max-h-[46vh]">
+          <div ref={sheetRef} data-guide="sheet" className="overflow-auto flex-1 max-h-[46vh]">
             <table className="border-collapse font-mono text-[11px] whitespace-nowrap">
               <thead className="sticky top-0 z-10">
                 <tr>
@@ -898,7 +900,7 @@ export default function FormatWizard({
             <p className="text-[12px] text-text-muted -mt-1">{t('wizard.mappingHint')}</p>
             <div className="flex flex-col gap-1 mt-1">
               {ROW_ROLES.map((r) => (
-                <FieldRow key={r.key} kind="row" tone={r.tone}
+                <FieldRow key={r.key} guide={r.key} kind="row" tone={r.tone}
                           label={t(r.labelKey)} required={'required' in r ? r.required : false}
                           value={draft[r.key as keyof VendorFormat] as number | null}
                           candidate={evidence[r.key] ?? null} weak={isWeak(r.key)}
@@ -908,7 +910,7 @@ export default function FormatWizard({
                           onChange={(v) => setField({ [r.key]: v } as Draft)} t={t} />
               ))}
               {COL_ROLES.map((c) => (
-                <FieldRow key={c.key} kind="col" tone={c.tone}
+                <FieldRow key={c.key} guide={c.key} kind="col" tone={c.tone}
                           label={t(c.labelKey)} required={'required' in c ? c.required : false}
                           value={draft[c.key as keyof VendorFormat] as number | null}
                           candidate={evidence[c.key] ?? null} weak={isWeak(c.key)}
@@ -944,7 +946,7 @@ export default function FormatWizard({
           </div>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <button onClick={() => void persist()} disabled={busy === 'save' || gaps === null || gaps.length > 0}
+          <button data-guide="save" onClick={() => void persist()} disabled={busy === 'save' || gaps === null || gaps.length > 0}
                   title={gaps && gaps.length ? t('wizard.gapsBlock') : undefined}
                   className="flex items-center gap-2 px-5 py-2 bg-accent text-white
                              font-heading text-[12px] uppercase tracking-[1px]
@@ -1138,11 +1140,11 @@ function StepRail({ active, t, compact }: {
 /** A section the template cannot work without. The status is stated rather
  *  than implied, because these three drive which product and lot the data is
  *  filed under — and they sat below the fold with no marking at all. */
-function SectionRequired({ title, met, explain, children }: {
-  title: string; met: boolean; explain: string; children: React.ReactNode
+function SectionRequired({ title, met, explain, children, guide }: {
+  title: string; met: boolean; explain: string; children: React.ReactNode; guide?: string
 }) {
   return (
-    <div className={`border px-3 py-2.5 flex flex-col gap-2 ${
+    <div data-guide={guide} className={`border px-3 py-2.5 flex flex-col gap-2 ${
       met ? 'border-border-light' : 'border-error/50 bg-error/5'}`}>
       <div className="flex items-center gap-2">
         <span className="font-heading text-[12px] font-bold uppercase tracking-[1.5px]
@@ -1237,14 +1239,16 @@ function RoleButton({ tone, label, active, onClick }: {
 
 /** One reading of the clicked cell. The preview value is the headline, because
  *  that is what people recognise — not the source type behind it. */
-function TextField({ label, value, onChange, placeholder, hint, invalid }: {
+function TextField({ label, value, onChange, placeholder, hint, invalid, guide }: {
   label: string; value: string; onChange: (v: string) => void
   placeholder?: string; hint?: string
+  /** Where the ask-AI walkthrough points (data-guide). */
+  guide?: string
   /** Required and not filled in: the field itself is marked, not just its section. */
   invalid?: boolean
 }) {
   return (
-    <label className="flex flex-col gap-1 mt-2">
+    <label className="flex flex-col gap-1 mt-2" data-guide={guide}>
       <span className={`text-[12px] ${invalid ? 'text-error' : 'text-text-tertiary'}`}>
         {label}{invalid && <span className="ml-1">*</span>}
       </span>
@@ -1305,7 +1309,8 @@ function StatsBar({ stats, t }: {
 
 /** One mapping field: editable directly, or armed for a click on the sheet. */
 function FieldRow({ kind, tone, label, required, value, candidate, weak,
-                    focused, onFocus, onHover, onChange, t }: {
+                    focused, onFocus, onHover, onChange, t, guide }: {
+  guide?: string
   kind: 'row' | 'col'
   tone: Tone
   label: string
@@ -1323,7 +1328,7 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
   const bad = (required && unset) || weak
   const shown = unset ? '' : kind === 'col' ? colName(Number(value)) : String(value)
   return (
-    <div onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)}
+    <div data-guide={guide} onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)}
          className={`border px-2.5 py-2 transition-colors ${
       focused ? 'border-accent bg-accent/5'
         : bad ? 'border-error/50 bg-error/5' : 'border-border-light'}`}>
@@ -1414,15 +1419,19 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
     return grid.rows[rc[0] - 1]?.[rc[1] - 1] ?? null
   })()
 
+  // As the parser does (_apply_pattern): the pattern, then the separator
+  // punctuation trimmed off both ends - 禾纳's label cell holds ",001", the
+  // wafer imported as 001, and the preview showing ",001" read as a fault.
   const applyPattern = (raw: string | null): string => {
     if (!raw) return ''
+    const trim = (s: string) => s.trim().replace(/^[\s,;:|]+|[\s,;:|]+$/g, '')
     const p = draft.wafer_id_pattern
-    if (!p) return raw
+    if (!p) return trim(raw)
     try {
       const m = new RegExp(p).exec(raw)
-      return m ? (m[1] ?? m[0]) : raw
+      return trim(m ? (m[1] ?? m[0]) : raw)
     } catch {
-      return raw
+      return trim(raw)
     }
   }
 
@@ -1485,7 +1494,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
     || (mode === 'filename' && preview !== recommended.preview)) ? recommended : null
 
   return (
-    <SectionRequired title={t('wizard.roleWafer')} met={met}
+    <SectionRequired title={t('wizard.roleWafer')} met={met} guide="wafer"
                      explain={t('wizard.waferExplain')}>
       {!mode && (
         <p className="text-[12.5px] text-error -mt-1">{t('wizard.waferNotFound')}</p>
@@ -1509,7 +1518,7 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       )}
       <div className="flex flex-wrap gap-1.5">
         {WAFER_MODES.map((m) => (
-          <button key={m}
+          <button key={m} data-guide={`wafer-mode-${m}`}
                   onClick={() => onChange({
                     ...clear, wafer_id_source: m,
                     ...(m === 'filename' && recommended ? recommended.fields as Draft : {}),
@@ -1529,20 +1538,20 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
       )}
 
       {mode === 'column' && (
-        <TextField label={t('wizard.waferColumn')} placeholder="—"
+        <TextField label={t('wizard.waferColumn')} placeholder="—" guide="wafer_id_col"
                    invalid={!draft.wafer_id_col}
                    value={draft.wafer_id_col ? colName(Number(draft.wafer_id_col)) : ''}
                    onChange={(v) => onChange({ wafer_id_col: colIndex(v) })} />
       )}
       {mode === 'cell' && (
-        <TextField label={t('wizard.cellAddress')} placeholder="B4"
+        <TextField label={t('wizard.cellAddress')} placeholder="B4" guide="wafer_id_cell"
                    hint={t('wizard.cellAddressHint')}
                    invalid={!draft.wafer_id_cell}
                    value={(draft.wafer_id_cell as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_cell: v || null })} />
       )}
       {mode === 'label' && (
-        <TextField label={t('wizard.labelText')} placeholder="Wafer number"
+        <TextField label={t('wizard.labelText')} placeholder="Wafer number" guide="wafer_id_label"
                    hint={t('wizard.labelTextHint')}
                    invalid={!draft.wafer_id_label}
                    value={(draft.wafer_id_label as string) ?? ''}
@@ -1558,20 +1567,20 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
         </div>
       )}
       {mode === 'filename' && (
-        <TextField label={t('wizard.pattern')} placeholder="号(\\d+)$"
+        <TextField guide="wafer_id_pattern" label={t('wizard.pattern')} placeholder="号(\\d+)$"
                    hint={t('wizard.filenamePatternHint', { name: fileName })}
                    value={(draft.wafer_id_pattern as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_pattern: v || null })} />
       )}
       {(mode === 'cell' || mode === 'label') && (
-        <TextField label={t('wizard.patternOptional')} placeholder="-(\\d+)$"
+        <TextField guide="wafer_id_pattern" label={t('wizard.patternOptional')} placeholder="-(\\d+)$"
                    hint={t('wizard.patternHint')}
                    value={(draft.wafer_id_pattern as string) ?? ''}
                    onChange={(v) => onChange({ wafer_id_pattern: v || null })} />
       )}
 
       {mode && (
-        <div className={`mt-1 px-2.5 py-1.5 border ${preview || unknown
+        <div data-guide="wafer-reads" className={`mt-1 px-2.5 py-1.5 border ${preview || unknown
           ? 'bg-bg-page border-border-light' : 'bg-error/5 border-error/60'}`}>
           <span className="text-[11.5px] text-text-muted">{t('wizard.willRead')}</span>
           <span className={`ml-2 font-mono text-[13.5px] ${
@@ -1669,13 +1678,13 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
 
   const bothSet = ok('product_id') && ok('lot_id')
   return (
-    <SectionRequired title={t('wizard.metaTitle')} met={bothSet}
+    <SectionRequired title={t('wizard.metaTitle')} met={bothSet} guide="meta"
                      explain={t('wizard.metaExplain')}>
       {(['product', 'lot'] as const).map((role) => {
         const prefix = role === 'product' ? 'product_id' : 'lot_id'
         const desc = describe(prefix)
         return (
-          <div key={role} className={`border px-2.5 py-2 flex flex-col gap-1 ${
+          <div key={role} data-guide={`meta-${role}`} className={`border px-2.5 py-2 flex flex-col gap-1 ${
             ok(prefix) ? 'border-border-light' : 'border-error/50 bg-error/5'}`}>
             <div className="flex items-center gap-2">
               <span className={`w-2.5 h-2.5 shrink-0 ${
@@ -2167,8 +2176,125 @@ function PassRuleEditor({ draft, onChange, t }: {
 
 /* ── ask the on-premise model ──
    Nobody writes a regex, and help text is not read: the user asks in their own
-   words and gets an answer about this file. A suggestion arrives already read
-   against the sample, so 「套用」 shows what it will do before it does it. */
+   words. The answer is complete or it is a plain "no" (2026-12-10): half an
+   answer left people more lost than none. A suggestion arrives already read
+   against the sample and is offered only when the value asked about comes out
+   right; the steps shown are written here from those settings - not by the
+   model - so they always match what 「套用」 does, and 「帶我操作」 walks the
+   same steps on the screen itself. */
+type AskTopic = 'lot' | 'product' | 'wafer' | 'other'
+type GuideStep = { target: string; text: string }
+
+function excelRef(v: unknown): string {
+  const [sheet] = splitSheetRef(v)
+  const rc = parseCellRef(v)
+  return rc ? `${sheet ? `${sheet}!` : ''}${colName(rc[1])}${rc[0]}` : String(v ?? '')
+}
+
+/** The sheet cell a reference points at, when it is on the sheet shown. */
+function sheetCell(v: unknown): string | null {
+  const rc = parseCellRef(v)
+  if (!rc || splitSheetRef(v)[0]) return null
+  // The first cell of every row is its row number.
+  return `[data-guide="sheet"] [data-row="${rc[0]}"] > td:nth-of-type(${rc[1] + 1})`
+}
+
+/** One step per setting, in the order a person would do them by hand. */
+function stepsFromPatch(patch: Draft, reads: AskReading | null, t: (k: string, o?: Record<string, unknown>) => string): GuideStep[] {
+  const steps: GuideStep[] = []
+  const p = patch as Record<string, unknown>
+  const role = (prefix: string) => t(prefix === 'lot_id' ? 'wizard.guideLot' : 'wizard.guideProduct')
+  const value = (prefix: string) => (prefix === 'lot_id' ? reads?.lot : reads?.product) ?? '-'
+  for (const r of [...ROW_ROLES, ...COL_ROLES]) {
+    if (p[r.key] == null) continue
+    const isCol = COL_ROLES.some((c) => c.key === r.key)
+    steps.push({ target: `[data-guide="${r.key}"]`,
+                 text: t(isCol ? 'wizard.guideCol' : 'wizard.guideRow', {
+                   label: t(r.labelKey), v: isCol ? colName(Number(p[r.key])) : p[r.key] }) })
+  }
+  if (p.wafer_id_source) {
+    steps.push({ target: `[data-guide="wafer-mode-${p.wafer_id_source}"]`,
+                 text: t('wizard.guideWaferMode', { mode: t(`wizard.src_${p.wafer_id_source}`) }) })
+  }
+  if (p.wafer_id_col) {
+    steps.push({ target: '[data-guide="wafer_id_col"]', text: t('wizard.guideWaferCol', { col: colName(Number(p.wafer_id_col)) }) })
+  }
+  if (p.wafer_id_cell) {
+    const cell = sheetCell(p.wafer_id_cell)
+    if (cell) steps.push({ target: cell, text: t('wizard.guideThisCell', { ref: excelRef(p.wafer_id_cell), role: t('wizard.guideWafer') }) })
+    steps.push({ target: '[data-guide="wafer_id_cell"]', text: t('wizard.guideWaferCell', { ref: excelRef(p.wafer_id_cell) }) })
+  }
+  if (p.wafer_id_label) {
+    steps.push({ target: '[data-guide="wafer_id_label"]', text: t('wizard.guideLabel', { v: p.wafer_id_label }) })
+  }
+  if (p.wafer_id_pattern) {
+    steps.push({ target: '[data-guide="wafer_id_pattern"]', text: t('wizard.guidePattern') })
+  }
+  if (p.wafer_id_source || p.wafer_id_col || p.wafer_id_cell || p.wafer_id_label || p.wafer_id_pattern) {
+    steps.push({ target: '[data-guide="wafer-reads"]',
+                 text: t('wizard.guideWaferReads', { v: (reads?.waferIds ?? []).slice(0, 3).join('、') || '-' }) })
+  }
+  for (const prefix of ['lot_id', 'product_id'] as const) {
+    const box = `[data-guide="meta-${prefix === 'lot_id' ? 'lot' : 'product'}"]`
+    if (prefix === 'product_id' && p.product_at_upload) {
+      steps.push({ target: box, text: t('wizard.guideAtUpload') })
+      continue
+    }
+    const cellV = p[`${prefix}_cell`]
+    if (cellV) {
+      const cell = sheetCell(cellV)
+      if (cell) steps.push({ target: cell, text: t('wizard.guideThisCell', { ref: excelRef(cellV), role: role(prefix) }) })
+      steps.push({ target: box, text: t('wizard.guideMetaCell', { role: role(prefix), ref: excelRef(cellV), v: value(prefix) }) })
+    } else if (p[`${prefix}_label`]) {
+      steps.push({ target: box, text: t('wizard.guideMetaLabel', { role: role(prefix), label: p[`${prefix}_label`], v: value(prefix) }) })
+    } else if (p[`${prefix}_filename_pattern`]) {
+      steps.push({ target: box, text: t('wizard.guideMetaName', { role: role(prefix), v: value(prefix) }) })
+    } else if (p[`${prefix}_col`]) {
+      steps.push({ target: box, text: t('wizard.guideMetaCol', { role: role(prefix), col: colName(Number(p[`${prefix}_col`])), v: value(prefix) }) })
+    } else if (p[`${prefix}_pattern`]) {
+      steps.push({ target: box, text: t('wizard.guideMetaPattern', { role: role(prefix), v: value(prefix) }) })
+    }
+  }
+  steps.push({ target: '[data-guide="save"]', text: t('wizard.guideSave') })
+  return steps
+}
+
+/** When nothing verified could be offered: the whole manual route for the
+ *  value asked about, never a fragment of one. */
+function manualSteps(topic: AskTopic, t: (k: string, o?: Record<string, unknown>) => string): GuideStep[] {
+  const n = topic === 'wafer' ? 2 : topic === 'other' ? 1 : 3
+  const targets: Record<AskTopic, string[]> = {
+    lot: ['[data-guide="sheet"]', '[data-guide="meta-lot"]', '[data-guide="meta-lot"]'],
+    product: ['[data-guide="sheet"]', '[data-guide="meta-product"]', '[data-guide="meta-product"]'],
+    wafer: ['[data-guide="wafer"]', '[data-guide="wafer-reads"]'],
+    other: ['[data-guide="sheet"]'],
+  }
+  return Array.from({ length: n }, (_, i) => ({ target: targets[topic][i], text: t(`wizard.manual_${topic}_${i + 1}`) }))
+}
+
+/** The model is told to use the screen's names; any field name it still
+ *  writes is replaced by the label the screen shows for it. */
+function scrubFieldNames(text: string, t: (k: string) => string): string {
+  return Object.entries(HISTORY_FIELD_LABEL)
+    .sort((a, b) => b[0].length - a[0].length)
+    .reduce((s, [key, label]) => s.split(key).join(`「${t(label)}」`), text)
+}
+
+function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>) => string) {
+  const shown = steps.filter((s) => document.querySelector(s.target))
+  if (!shown.length) return
+  const tour = driver({
+    showProgress: true,
+    progressText: t('wizard.guideProgress'),
+    nextBtnText: t('wizard.guideNext'),
+    prevBtnText: t('wizard.guidePrev'),
+    doneBtnText: t('wizard.guideDone'),
+    popoverClass: 'iqc-guide',
+    steps: shown.map((s) => ({ element: s.target, popover: { description: s.text } })),
+  })
+  tour.drive()
+}
+
 function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
   fileToken: string
   draft: Draft
@@ -2178,29 +2304,49 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
   onApply: (patch: Draft) => void
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
+  const { i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
-  const [reply, setReply] = useState<{ answer: string; patch: Draft | null; reads: AskReading | null } | null>(null)
+  const [reply, setReply] = useState<AskReply | null>(null)
   const [error, setError] = useState('')
 
-  const presets = [
-    ...gaps.slice(0, 2).map((g) => t('wizard.askAbout', { label: g.label })),
-    t('wizard.askLot'), t('wizard.askProduct'), t('wizard.askWafer'), t('wizard.askRegex'),
-  ].filter((q, i, a) => a.indexOf(q) === i).slice(0, 4)
+  const presets: { q: string; topic: AskTopic | undefined }[] = [
+    ...gaps.slice(0, 2).map((g) => ({ q: t('wizard.askAbout', { label: g.label }), topic: undefined })),
+    { q: t('wizard.askLot'), topic: 'lot' as const },
+    { q: t('wizard.askProduct'), topic: 'product' as const },
+    { q: t('wizard.askWafer'), topic: 'wafer' as const },
+    { q: t('wizard.askRegex'), topic: undefined },
+  ].filter((x, i, a) => a.findIndex((y) => y.q === x.q) === i).slice(0, 4)
 
-  async function ask(q: string) {
-    if (!q.trim()) return
+  // Enter that confirms a Chinese IME word is not a send (isComposing below);
+  // and while a question is out, another would wipe its answer as it arrives.
+  async function ask(q: string, topic?: AskTopic) {
+    if (!q.trim() || busy) return
     setQuestion(q)
     setBusy(true); setError(''); setReply(null)
     try {
-      const r = await askTemplateAi({ file_token: fileToken, template: draft, question: q, focus, vendor_code: vendorCode })
-      setReply({ answer: r.answer, patch: (r.patch as Draft) ?? null, reads: r.reads })
+      setReply(await askTemplateAi({ file_token: fileToken, template: draft, question: q, focus,
+                                     vendor_code: vendorCode, topic, lang: i18n.language }))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
     }
+  }
+
+  const topic = (reply?.topic ?? 'other') as AskTopic
+  const patch = reply?.patch as Draft | null
+  const steps = reply
+    ? (reply.complete && patch ? stepsFromPatch(patch, reply.reads, t)
+      : reply.complete ? [] : manualSteps(topic, t))
+    : []
+  const nowValue = topic === 'lot' ? reply?.now?.lot : topic === 'product' ? reply?.now?.product
+    : topic === 'wafer' ? (reply?.now?.waferIds ?? []).slice(0, 3).join('、') : null
+  const guide = () => {
+    if (patch && reply?.complete) onApply(patch)
+    // After the applied settings have rendered the inputs the tour points at.
+    window.setTimeout(() => runGuide(steps, t), 250)
   }
 
   return (
@@ -2215,15 +2361,15 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
         <div className="flex flex-col gap-2 border-t border-accent/20 px-3 py-2.5">
           <div className="flex flex-wrap gap-1">
             {presets.map((p) => (
-              <button key={p} onClick={() => void ask(p)} disabled={busy}
+              <button key={p.q} onClick={() => void ask(p.q, p.topic)} disabled={busy}
                       className="border border-border-light bg-bg-card px-2 py-0.5 text-[11px] text-text-secondary hover:border-accent/50 hover:text-accent disabled:opacity-50">
-                {p}
+                {p.q}
               </button>
             ))}
           </div>
           <div className="flex gap-1.5">
             <input value={question} onChange={(e) => setQuestion(e.target.value)}
-                   onKeyDown={(e) => { if (e.key === 'Enter') void ask(question) }}
+                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void ask(question) }}
                    placeholder={t('wizard.askPlaceholder')}
                    className="min-w-0 flex-1 border border-border-light bg-bg-card px-2 py-1 text-[12px] outline-none focus:border-accent" />
             <button onClick={() => void ask(question)} disabled={busy || !question.trim()}
@@ -2233,29 +2379,45 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
           </div>
           {error && <p className="text-[11.5px] text-error">{error}</p>}
           {reply && (
-            <div className="flex flex-col gap-1.5 bg-bg-card px-2.5 py-2 text-[12px] leading-relaxed">
-              <p className="text-text-primary">{reply.answer}</p>
-              {reply.patch && (
-                <>
-                  <div className="text-[11px] text-text-muted">{t('wizard.askPatch')}</div>
-                  <div className="flex flex-wrap gap-1">
-                    {Object.entries(reply.patch).map(([k, v]) => (
-                      <code key={k} className="bg-bg-page px-1.5 py-0.5 text-[11px]">{k} = {String(v)}</code>
-                    ))}
-                  </div>
-                  {reply.reads && (
-                    <div className="text-[11px] text-text-secondary">
-                      {t('wizard.askReads', {
-                        wafers: reply.reads.wafers ?? '-', rows: reply.reads.rows ?? '-', params: reply.reads.params,
-                        lot: reply.reads.lot ?? '-', product: reply.reads.product ?? '-',
-                      })}
-                    </div>
-                  )}
-                  <button onClick={() => { onApply(reply.patch as Draft); setReply(null) }}
-                          className="self-end bg-accent px-3 py-1 text-[12px] text-white hover:opacity-90">
-                    {t('wizard.askApply')}
+            <div className="flex flex-col gap-2 bg-bg-card px-2.5 py-2 text-[12px] leading-relaxed" data-testid="ask-reply">
+              {reply.complete && patch && (
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-700">
+                  <Check size={13} /> {t('wizard.askVerified')}
+                </div>
+              )}
+              {reply.complete && !patch && (
+                <div className="flex items-start gap-1.5 font-semibold text-emerald-700">
+                  <Check size={13} className="mt-0.5 shrink-0" />
+                  <span>{t('wizard.askAlreadyOk', { v: nowValue || '-' })}</span>
+                </div>
+              )}
+              {!reply.complete && (
+                <div className="flex items-start gap-1.5 font-semibold text-amber-700">
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                  <span>{reply.answer || t('wizard.askNotSure')}</span>
+                </div>
+              )}
+              {reply.complete && reply.answer && (
+                <p className="text-text-secondary">{scrubFieldNames(reply.answer, t)}</p>
+              )}
+              {steps.length > 0 && (
+                <ol className="flex list-decimal flex-col gap-1 pl-5 text-text-primary" data-testid="ask-steps">
+                  {steps.map((s, i) => <li key={i}>{s.text}</li>)}
+                </ol>
+              )}
+              {steps.length > 0 && (
+                <div className="flex justify-end gap-1.5">
+                  <button onClick={guide} data-testid="ask-guide"
+                          className="flex items-center gap-1 border border-accent px-3 py-1 text-[12px] text-accent hover:bg-accent/10">
+                    <Play size={12} /> {t(patch && reply.complete ? 'wizard.askGuideApply' : 'wizard.askGuide')}
                   </button>
-                </>
+                  {patch && reply.complete && (
+                    <button onClick={() => { onApply(patch); setReply(null) }}
+                            className="bg-accent px-3 py-1 text-[12px] text-white hover:opacity-90">
+                      {t('wizard.askApply')}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

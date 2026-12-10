@@ -1239,6 +1239,10 @@ class AskRequest(BaseModel):
     question: str
     focus: str | None = None          # the field the user is on, when any
     vendor_code: str = ""
+    # lot | product | wafer | other - set by the preset buttons; a typed
+    # question is classified from its words.
+    topic: str | None = None
+    lang: str = "zh-TW"
 
 
 # What a suggestion may change: the template's own fields, nothing else.
@@ -1252,77 +1256,161 @@ def _reading(preview: dict) -> dict:
             "params": len([n for n in preview.get("paramNames") or [] if n not in (None, "", "None")])}
 
 
+_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._#\-]*")
+_TOPIC_WORDS = (("wafer", ("片號", "片号", "wafer")),
+                ("lot", ("批號", "批号", "lot")),
+                ("product", ("型號", "型号", "product", "device")))
+
+
+def _ask_topic(question: str, focus: str | None, given: str | None) -> str:
+    """Which value the question is about: what the answer must get right."""
+    if given in ("lot", "product", "wafer", "other"):
+        return given
+    q = (question or "").lower()
+    for topic, words in _TOPIC_WORDS:
+        if any(w in q for w in words):
+            return topic
+    f = focus or ""
+    for topic in ("wafer", "lot", "product"):
+        if f.startswith(topic):
+            return topic
+    return "other"
+
+
+def _clean_id(value) -> bool:
+    return bool(value) and bool(_ID_RE.fullmatch(str(value).strip()))
+
+
+def _solved(topic: str, reads: dict | None, template: dict) -> bool:
+    """Whether this reading answers the question in full - a lot, a product,
+    clean wafer numbers. Half an answer is not offered: ",001" as the wafer
+    or a lot read from one file only leaves the user more lost than before."""
+    if not reads or not (reads.get("rows") or 0):
+        return False
+    if topic == "lot":
+        from app.services.template_check import _is_fixed_string
+        return _clean_id(reads.get("lot")) and not _is_fixed_string(template.get("lot_id_filename_pattern"))
+    if topic == "product":
+        return bool(template.get("product_at_upload")) or _clean_id(reads.get("product"))
+    if topic == "wafer":
+        ids = reads.get("waferIds") or []
+        return bool(reads.get("wafers")) and bool(ids) and all(_clean_id(w) for w in ids)
+    return True
+
+
+# Tried when wafer numbers come out with a stray mark (",001", "#03 "): the
+# number at the end, then the code at the end.
+_WAFER_TRIM = (r"(\d+)\s*$", r"([A-Za-z0-9]+)\s*$")
+
+
+def _repair_wafer(code: str, template: dict, path: str) -> tuple[dict, dict] | None:
+    """A wafer pattern that makes the numbers clean, read against the sample."""
+    if template.get("wafer_id_source") not in ("column", "cell", "label", "filename"):
+        return None
+    for pat in _WAFER_TRIM:
+        try:
+            reads = _reading(_draft_parser(code, {**template, "wafer_id_pattern": pat}).preview(path))
+        except Exception:  # noqa: BLE001
+            continue
+        if _solved("wafer", reads, template):
+            return {"wafer_id_pattern": pat}, reads
+    return None
+
+
+# The model is told the screen's names, so its reason reads as an instruction
+# a person can follow, not as the template's field names.
+_ASK_SYSTEM = (
+    "你是半導體 CP 測試資料模板的助手。使用者不懂程式，只看得懂畫面上的名稱。"
+    "回答用使用者的語言（%s），一到兩句，說明「為什麼」這樣設，用畫面名稱："
+    "片號來源（數據列／固定單元格／標籤旁的值／從文件名取／整份文件＝一片）、標籤文字、只取其中一段、"
+    "批號、型號、從檔名取、上傳時選擇、標題列、資料起始列、上下限列、電性起始欄、BIN 欄、"
+    "儲存格用 Excel 寫法（例如 B4）。answer 裡絕對不要出現英文欄位名、正規表達式或 JSON。"
+    "設定放在 patch，欄位（列、欄從 1 起算）：header_row、data_start_row、upper_limit_row、lower_limit_row、"
+    "electrical_start_col、bin_col、wafer_id_source（column|cell|label|filename|single|sheet）、"
+    "wafer_id_col、wafer_id_cell、wafer_id_label、wafer_id_pattern、lot_id_cell、lot_id_col、lot_id_label、"
+    "lot_id_pattern、lot_id_filename_pattern、product_id_cell、product_id_col、product_id_label、"
+    "product_id_pattern、product_id_filename_pattern、product_at_upload（檔案沒有型號時設 true）。"
+    "儲存格值寫成 \"列,欄\"；pattern 是 Python 正規表達式，第一個群組取出值；"
+    "*_filename_pattern 套用在不含副檔名的檔名。"
+    "批號每批不同：pattern 不可寫死這個檔的批號文字，要寫成規則（例如 ^(.+?)-\\d{1,3}$）。"
+    "只回 JSON：{\"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
+    "沒有把握就 patch 給 null。")
+
+
 @router.post("/ask")
 def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
     """A question about this template, answered by the on-premise model.
 
-    Nobody writes a regex, and a field's help text is not read. Here the user
-    asks in their own words - "批號要從哪裡取？" - and gets an answer about this
-    file, with the settings to apply when there are any. A suggestion is read
-    against the sample before it is returned, so what 「套用」 would do is
-    shown, and a pattern that reads nothing never reaches the button.
+    Nobody writes a regex, and a field's help text is not read. The user asks
+    in their own words - "批號要從哪裡取？" - and gets either a complete answer
+    or a plain "no": a suggestion is read against the sample and offered only
+    when the value asked about comes out right (`complete`). Anything less -
+    a partial hint, a lot read from this file only - left people more lost
+    than no answer (2026-12-10), so the screen then shows the manual steps
+    for that value instead. The steps themselves are written by the screen
+    from the verified settings, not by the model.
     """
     import json as _json
     from app.services.parser import ai_layout
+    from app.services.template_check import _is_fixed_string
     path = _resolve(req.file_token)
     draft = {k: v for k, v in req.template.model_dump().items() if v is not None}
     code = req.vendor_code or "X"
+    topic = _ask_topic(req.question, req.focus, req.topic)
     try:
         now = _reading(_draft_parser(code, draft).preview(path))
     except Exception:  # noqa: BLE001
         now = {}
+    out = {"topic": topic, "now": now, "nowOk": _solved(topic, now, draft),
+           "answer": "", "patch": None, "reads": None, "complete": False}
     if not ai_layout.is_configured():
-        return {"answer": "本地 AI 目前沒有啟用，請聯絡系統管理員。", "patch": None, "reads": None, "now": now}
+        out["answer"] = "本地 AI 目前沒有啟用，請聯絡系統管理員。"
+        return out
     grid = open_grid(path, sheet_selector=draft.get("sheet_selector") or None)
-    system = (
-        "你是半導體 CP 測試資料模板的助手，用繁體中文、簡短（三句內）回答使用者。"
-        "模板欄位（列、欄都從 1 起算）：header_row 標題列、data_start_row 資料起始列、"
-        "upper_limit_row/lower_limit_row 上下限列、electrical_start_col 電性起始欄、bin_col BIN 欄、"
-        "wafer_id_source 片號來源（column|cell|label|filename|single|sheet）及 wafer_id_col/wafer_id_cell/"
-        "wafer_id_label/wafer_id_pattern、lot_id_cell/lot_id_col/lot_id_label/lot_id_pattern/"
-        "lot_id_filename_pattern 批號、product_id_cell/product_id_col/product_id_label/product_id_pattern/"
-        "product_id_filename_pattern 型號、product_at_upload（檔案沒有型號時設 true）。"
-        "儲存格寫成 \"列,欄\"；pattern 是 Python 正規表達式，第一個群組取出值；"
-        "*_filename_pattern 套用在不含副檔名的檔名。"
-        "批號每批不同：pattern 不可寫死這個檔的批號文字，要寫成規則（例如「片號前面那段」^(.+?)-\\d{1,3}$）。"
-        "只回 JSON：{\"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
-        "沒有把握就 patch 給 null，並在 answer 說明需要使用者確認什麼。")
+    lang = {"zh-CN": "簡體中文", "en": "English"}.get(req.lang, "繁體中文")
     user_msg = (
         "檔名：%s\n目前模板：%s\n目前讀出：%s\n使用者正在看的欄位：%s\n\n檔案前幾列：\n%s\n\n使用者的問題：%s"
         % (os.path.basename(path), _json.dumps(draft, ensure_ascii=False, default=str),
            _json.dumps(now, ensure_ascii=False), req.focus or "-", ai_layout.grid_excerpt(grid),
            req.question.strip()[:500]))
-    reply = ai_layout._ask(settings.LLM_DETECT_MODEL, system, user_msg,
+    reply = ai_layout._ask(settings.LLM_DETECT_MODEL, _ASK_SYSTEM % lang, user_msg,
                            feature="layout_ask", user_id=user.id) or {}
     # The model now and then emits a broken character mid-word; drop it.
-    answer = str(reply.get("answer") or "AI 沒有給出回答，請換個方式再問一次。").replace("�", "")[:1000]
-    patch = reply.get("patch") if isinstance(reply.get("patch"), dict) else None
+    answer = str(reply.get("answer") or "").replace("�", "")[:600]
+    patch = reply.get("patch") if isinstance(reply.get("patch"), dict) else {}
+    patch = {k: v for k, v in patch.items() if k in _ASK_FIELDS}
+    for k in [k for k in patch if k.endswith("_pattern") and patch[k]]:
+        try:
+            re.compile(str(patch[k]))
+        except re.error:
+            patch.pop(k)
+    # The model copies this file's lot into the rule ("SPC0176N-FT02014"),
+    # which reads this file and no later lot. Swap in the rule-based
+    # "before the wafer number" when the name has one, else drop it.
+    if _is_fixed_string(patch.get("lot_id_filename_pattern")):
+        rule = next((o.fields["lot_id_filename_pattern"]
+                     for o in infer_from_filename(os.path.basename(path), "lot")), None)
+        if rule:
+            patch["lot_id_filename_pattern"] = rule
+        else:
+            patch.pop("lot_id_filename_pattern")
     reads = None
     if patch:
-        patch = {k: v for k, v in patch.items() if k in _ASK_FIELDS}
-        for k in [k for k in patch if k.endswith("_pattern") and patch[k]]:
-            try:
-                re.compile(str(patch[k]))
-            except re.error:
-                patch.pop(k)
-        # The model copies this file's lot into the rule ("SPC0176N-FT02014"),
-        # which reads this file and no later lot. Swap in the rule-based
-        # "before the wafer number" when the name has one, else drop it.
-        from app.services.template_check import _is_fixed_string
-        if _is_fixed_string(patch.get("lot_id_filename_pattern")):
-            rule = next((o.fields["lot_id_filename_pattern"]
-                         for o in infer_from_filename(os.path.basename(path), "lot")), None)
-            if rule:
-                patch["lot_id_filename_pattern"] = rule
-            else:
-                patch.pop("lot_id_filename_pattern")
-                answer += "（批號不能寫死成這個檔的批號，換一批就讀不到；請點批號所在的格子）"
-        if patch:
-            try:
-                reads =_reading(_draft_parser(code, {**draft, **patch}).preview(path))
-            except Exception as exc:  # noqa: BLE001 - a suggestion that cannot read is not offered
-                answer += "（AI 建議的設定讀不了這個檔案：%s）" % str(exc)[:80]
-                patch = None
-        else:
-            patch = None
-    return {"answer": answer, "patch": patch, "reads": reads, "now": now}
+        try:
+            reads = _reading(_draft_parser(code, {**draft, **patch}).preview(path))
+        except Exception:  # noqa: BLE001 - a suggestion that cannot read is not offered
+            patch, reads = {}, None
+    # The system fixes what it can check by itself: wafer numbers with a stray
+    # mark get the trimming pattern, whether or not the model thought of it.
+    if topic == "wafer" and not _solved("wafer", reads or now, {**draft, **patch}):
+        fixed = _repair_wafer(code, {**draft, **patch}, path)
+        if fixed:
+            patch = {**patch, **fixed[0]}
+            reads = fixed[1]
+    if patch and _solved(topic, reads, {**draft, **patch}):
+        out.update(patch=patch, reads=reads, complete=True, answer=answer)
+    elif not patch and out["nowOk"]:
+        out.update(complete=True, answer=answer)
+    # Otherwise: not complete - the screen shows the manual steps, and the
+    # model's partial reasoning is not shown at all.
+    return out

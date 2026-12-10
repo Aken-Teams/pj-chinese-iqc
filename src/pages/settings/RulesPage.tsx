@@ -3515,7 +3515,7 @@ function ProductNameEditor({ code, name, onRename }: {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void save()
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) void save()
             if (e.key === 'Escape') { setEditing(false); setError('') }
           }}
           placeholder={t('rules.renamePlaceholder')}

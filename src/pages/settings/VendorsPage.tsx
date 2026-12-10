@@ -480,7 +480,7 @@ function FormatRow({
               value={renaming}
               onChange={(e) => setRenaming(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveName()
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void saveName()
                 if (e.key === 'Escape') setRenaming(null)
               }}
               placeholder={t('vendors.formatNamePlaceholder')}
@@ -996,7 +996,7 @@ function VendorCard({ vendor, siteFilter, onDeleted, onRenamed, onSitesChanged, 
               value={editingName}
               onChange={(e) => setEditingName(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveVendorName()
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void saveVendorName()
                 if (e.key === 'Escape') setEditingName(null)
               }}
               className="w-[180px] border border-accent/60 bg-bg-card px-2 py-1 text-[13px]

@@ -159,7 +159,7 @@ def test_the_lot_falls_back_to_the_file_name(db, tmp_path):
 # Ask the AI
 # ---------------------------------------------------------------------------
 
-def _ask(monkeypatch, tmp_path, reply, configured=True):
+def _ask(monkeypatch, tmp_path, reply, configured=True, question="批號要從哪裡取？", drop="lot_id_cell"):
     import shutil
     from app.routers import format_wizard as fw
     from app.schemas.format_wizard import TemplateDraft
@@ -172,9 +172,9 @@ def _ask(monkeypatch, tmp_path, reply, configured=True):
     monkeypatch.setattr(ai_layout, "_ask", lambda *a, **k: reply)
 
     class U: id = None
-    layout = {k: v for k, v in FULL.items() if k != "lot_id_cell"}
+    layout = {k: v for k, v in FULL.items() if k != drop}
     return fw.ask_ai(fw.AskRequest(file_token="s.csv", template=TemplateDraft(**layout),
-                                   question="批號要從哪裡取？", vendor_code="VIS"), user=U())
+                                   question=question, vendor_code="VIS"), user=U())
 
 
 def test_a_suggestion_comes_back_read_against_the_sample(monkeypatch, tmp_path):
@@ -192,7 +192,42 @@ def test_the_model_copying_this_files_lot_is_not_offered(monkeypatch, tmp_path):
     """無錫 (2026-12-10): AI answered lot_id_filename_pattern = SPC0176N-FT02014,
     this file's own text - it would read no later lot."""
     out = _ask(monkeypatch, tmp_path, {"answer": "從檔名取", "patch": {"lot_id_filename_pattern": "SPC0176N-FT02014"}})
-    assert out["patch"] is None and "寫死" in out["answer"]
+    assert out["patch"] is None and out["complete"] is False
+
+
+# 2026-12-10: half an answer leaves people more lost than none. A suggestion
+# that does not make the value asked about read right is not offered, and the
+# model's partial reasoning is not shown - the screen gives the manual steps.
+
+def test_a_suggestion_that_reads_no_lot_is_not_offered(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "批號在 Z99。", "patch": {"lot_id_cell": "99,26"}})
+    assert out["complete"] is False and out["patch"] is None and out["answer"] == ""
+    assert out["topic"] == "lot"
+
+
+def test_a_complete_suggestion_says_so(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "批號在 B4。", "patch": {"lot_id_cell": "4,2"}})
+    assert out["complete"] is True and out["answer"] == "批號在 B4。"
+
+
+def test_nothing_to_change_is_a_complete_answer(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "已經讀到了。", "patch": None}, drop="nothing")
+    assert out["nowOk"] is True and out["complete"] is True and out["patch"] is None
+
+
+def test_the_topic_comes_from_the_words():
+    from app.routers.format_wizard import _ask_topic
+    assert _ask_topic("片号要怎么设?", None, None) == "wafer"
+    assert _ask_topic("批號要从哪里取?", None, None) == "lot"
+    assert _ask_topic("型號在哪", None, None) == "product"
+    assert _ask_topic("幫我寫正規表達式", "lot_id_pattern", None) == "lot"
+    assert _ask_topic("隨便", None, "wafer") == "wafer"
+
+
+def test_wafer_numbers_with_a_stray_mark_are_not_solved():
+    from app.routers.format_wizard import _solved
+    assert not _solved("wafer", {"rows": 9, "wafers": 1, "waferIds": [",001"]}, {})
+    assert _solved("wafer", {"rows": 9, "wafers": 1, "waferIds": ["001"]}, {})
 
 
 def test_without_the_model_the_helper_says_so(monkeypatch, tmp_path):
@@ -311,3 +346,27 @@ def test_a_fixed_lot_string_is_a_gap():
     assert "lot_id" in keys({**base, "lot_id_filename_pattern": "(HANW18)"})
     assert "lot_id" not in keys({**base, "lot_id_filename_pattern": r"^(.+?)-\d{1,3}$"})
     assert "lot_id" not in keys({**base, "lot_id_filename_pattern": "(HANW18)", "lot_id_cell": "4,2"})
+
+
+def test_the_system_trims_a_stray_mark_off_the_wafer(monkeypatch, tmp_path):
+    """The label's cell reads "Wafer 01"; the model answered in words only.
+    The system finds the pattern that reads 01 by itself. (",001" never gets
+    here: the parser trims separator marks itself.)"""
+    from app.routers import format_wizard as fw
+    from app.schemas.format_wizard import TemplateDraft
+    from app.services.parser import ai_layout
+    rows = [["Lot number", "L123"], ["Wafer number", "Wafer 01"], ["NO", "BIN", "VF"]]
+    rows += [[str(i), "1", "0.7"] for i in range(1, 20)]
+    (tmp_path / "w.csv").write_text("\n".join(",".join('"%s"' % c for c in r) for r in rows), encoding="utf-8")
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(ai_layout, "is_configured", lambda: True)
+    monkeypatch.setattr(ai_layout, "_ask", lambda *a, **k: {"answer": "片號在標籤旁。", "patch": None})
+
+    class U: id = None
+    tpl = TemplateDraft(header_row=3, data_start_row=4, electrical_start_col=3, bin_col=2,
+                        wafer_id_source="label", wafer_id_label="Wafer number", lot_id_label="Lot number",
+                        text_delimiter="comma", product_at_upload=True)
+    out = fw.ask_ai(fw.AskRequest(file_token="w.csv", template=tpl, question="片號要怎麼設？"), user=U())
+    assert out["now"]["waferIds"] == ["Wafer 01"] and out["nowOk"] is False
+    assert out["complete"] is True and out["reads"]["waferIds"] == ["01"]
+    assert "wafer_id_pattern" in out["patch"]
