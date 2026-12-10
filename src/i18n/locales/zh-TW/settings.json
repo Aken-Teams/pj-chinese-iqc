@@ -723,7 +723,8 @@
     "sumDecidedN": "系統自動判斷了 {{n}} 項",
     "src_sheet": "每個工作表一片",
     "srcHint_sheet": "檔案裡每個工作表就是一片晶圓，片號取工作表的名稱（如 杰利 的 64709223-01-11#）。",
-    "fromErp": "上傳時從 ERP 用料表選"
+    "fromErp": "上傳時從 ERP 用料表選",
+    "fromErpHint": "強茂上傳 CP 時會從 ERP 用料表選晶片料號，型號由 ERP 對應，不從檔案讀"
   },
   "thresholds": {
     "title": "判定門檻",

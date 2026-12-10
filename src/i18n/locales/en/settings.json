@@ -723,7 +723,8 @@
     "sumDecidedN": "{{n}} decided by the system",
     "src_sheet": "One sheet per wafer",
     "srcHint_sheet": "Each sheet of the workbook is one wafer, named after it (e.g. 64709223-01-11#).",
-    "fromErp": "Picked from the ERP BOM at upload"
+    "fromErp": "Picked from the ERP BOM at upload",
+    "fromErpHint": "At upload the chip is picked from the ERP BOM, which gives the product; it is not read from the file"
   },
   "thresholds": {
     "title": "Thresholds",

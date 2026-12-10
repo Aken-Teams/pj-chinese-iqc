@@ -1654,8 +1654,9 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
     const col = draft[`${prefix}_col` as keyof VendorFormat] as number | null
     const label = draft[`${prefix}_label` as keyof VendorFormat] as string | null
     const fromName = draft[`${prefix}_filename_pattern` as keyof VendorFormat] as string | null
-    if (prefix === 'product_id' && draft.product_at_upload) return t('wizard.atUpload')
+    // At an ERP site 「上傳時選擇」 is the ERP pick, so both read as that.
     if (prefix === 'product_id' && productFromErp && !cell && !col && !label && !fromName) return t('wizard.fromErp')
+    if (prefix === 'product_id' && draft.product_at_upload) return t('wizard.atUpload')
     if (fromName) return t('wizard.fromFileName')
     if (cell) return cell
     if (label) return `「${label}」`
@@ -1740,7 +1741,22 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
               </button>
               {/* 广闳: the product is in neither the file nor its name; 無錫 picks
                   it from the shipping list when uploading. */}
-              {role === 'product' && !draft.product_at_upload && (
+              {/* An ERP site (強茂) picks the 型號 from its 用料表 at upload: a
+                  choice of its own, so a slip onto 「改從檔名取」 has a way back
+                  (2026-12-10). It replaces 「上傳時選擇」, which there means the same. */}
+              {role === 'product' && productFromErp && (
+                <button onClick={() => onChange({
+                  product_id_cell: null, product_id_col: null, product_id_label: null,
+                  product_id_filename_pattern: null, product_id_pattern: null,
+                  product_at_upload: false,
+                })} title={t('wizard.fromErpHint')} data-testid="product-from-erp"
+                        className={`text-[11.5px] px-2 py-1 border ${desc === t('wizard.fromErp')
+                          ? 'border-accent bg-accent/10 text-accent'
+                          : 'border-border-light text-text-tertiary hover:border-accent hover:text-accent'}`}>
+                  {t('wizard.fromErp')}
+                </button>
+              )}
+              {role === 'product' && !productFromErp && !draft.product_at_upload && (
                 <button onClick={() => onChange({
                   product_id_cell: null, product_id_col: null, product_id_label: null,
                   product_id_filename_pattern: null, product_id_pattern: null,
@@ -1751,7 +1767,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
                   {t('wizard.useAtUpload')}
                 </button>
               )}
-              {desc && (
+              {desc && !(role === 'product' && desc === t('wizard.fromErp')) && (
                 <button onClick={() => onChange({
                   [`${prefix}_cell`]: null, [`${prefix}_col`]: null,
                   [`${prefix}_label`]: null, [`${prefix}_filename_pattern`]: null,

@@ -723,7 +723,8 @@
     "sumDecidedN": "系统自动判断了 {{n}} 项",
     "src_sheet": "每个工作表一片",
     "srcHint_sheet": "文件里每个工作表就是一片晶圆，片号取工作表的名称（如 杰利 的 64709223-01-11#）。",
-    "fromErp": "上传时从 ERP 用料表选"
+    "fromErp": "上传时从 ERP 用料表选",
+    "fromErpHint": "上传 CP 时从 ERP 用料表选晶片料号，型号由 ERP 对应，不从文件读"
   },
   "thresholds": {
     "title": "判定门槛",
