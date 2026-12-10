@@ -25,25 +25,32 @@ from app.routers.rules import _NEEDS_ANSWER  # noqa: E402
 class TestWhatCountsAsOutstanding:
 
     def test_only_what_a_person_can_settle(self):
-        """A row the system can file by itself is not a question."""
+        """A row the system can file by itself is not a question.
+
+        new_param_heading is imported, but under a datasheet heading that a
+        person still renames once CP data arrives; the preview shows it as
+        needing attention, so it stays outstanding (2026-12-10)."""
         assert set(_NEEDS_ANSWER) == {
-            'no_product_id', 'no_vendor', 'no_cp_param', 'no_param_match'}
+            'no_product_id', 'no_vendor', 'no_cp_param', 'no_param_match',
+            'new_param_heading'}
 
     def test_an_importable_row_is_not_outstanding(self):
-        for status in ('ready', 'update_existing', 'auto_create',
-                       'new_param', 'new_param_heading'):
+        for status in ('ready', 'update_existing', 'auto_create', 'new_param'):
             assert status not in _NEEDS_ANSWER
 
 
 class TestTheSheetIsKeptWhileAnythingIsUnanswered:
 
     def test_the_import_only_deletes_on_a_clean_run(self):
-        """Read off the source: the delete is guarded by `skipped == 0`, and
-        `skipped` counts exactly the rows the confirm step refused to write."""
+        """Read off the source: the sheet is re-read against the database after
+        the import and deleted only when nothing in it still needs an answer.
+        Not `skipped`: the client confirms only the importable rows, so it was
+        0 even with unanswered rows left in the sheet."""
         here = os.path.dirname(os.path.abspath(__file__))
         src = open(os.path.join(here, '..', 'app', 'routers', 'rules.py'),
                    encoding='utf-8').read()
-        assert 'if skipped == 0 and req.file_path and os.path.exists(req.file_path):' in src
+        assert 'if skipped == 0 and req.file_path' not in src
+        assert 'if not any(r["status"] in _NEEDS_ANSWER for r in still):' in src
 
     def test_the_pending_endpoint_exists(self):
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),

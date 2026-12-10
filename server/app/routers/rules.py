@@ -572,7 +572,14 @@ def import_preview(
 
 # The statuses nobody but a person can settle: the sheet names a 型號 or a
 # 電性項目 that nothing in the system matches.
-_NEEDS_ANSWER = ("no_product_id", "no_vendor", "no_cp_param", "no_param_match")
+# Must match the preview's `warning` set (see _preview_response): a status the
+# upload preview shows as needing attention but which is missing here would show
+# on upload and then vanish on refresh, because import_pending would delete the
+# sheet as "nothing left to answer". new_param_heading is exactly that case — a
+# limit stored under a spec-sheet heading name that a person still has to rename
+# once CP data arrives — so it belongs here too.
+_NEEDS_ANSWER = ("no_product_id", "no_vendor", "no_cp_param", "no_param_match",
+                 "new_param_heading")
 
 
 def _sheet_path(site: str | None, file_name: str) -> str:
@@ -940,10 +947,21 @@ def import_confirm(
     # the browser had kept — one machine's copy, frozen at the moment it was
     # taken. Those rows are the whole point of the preview, and they were the
     # one thing the import threw away.
-    if skipped == 0 and req.file_path and os.path.exists(req.file_path):
+    # Whether anything only a person can settle is still outstanding is read from
+    # the sheet against the database as it now stands — NOT from `skipped`. The
+    # client sends only the importable rows to confirm (see RulesPage), so
+    # `skipped` was 0 even when the sheet still held unanswered rows (an
+    # unidentified 型號, a column matching no test), and this deleted the sheet
+    # and made those rows unreachable — which is exactly why the 須確認 badge
+    # never came back on refresh. Re-read the file (the same reading
+    # import_pending does) and keep it while anything in it still needs an answer.
+    if req.file_path and os.path.exists(req.file_path):
         try:
-            os.remove(req.file_path)
-        except OSError:
+            leftover = parse_review_rules_excel(req.file_path)
+            still = build_import_preview(db, leftover["rules"], domain=target_domain)
+            if not any(r["status"] in _NEEDS_ANSWER for r in still):
+                os.remove(req.file_path)
+        except Exception:
             pass
 
     return RulesImportResult(

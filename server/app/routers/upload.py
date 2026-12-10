@@ -41,6 +41,7 @@ _ERR = {
         "product_choice_mismatch": "檔案裡的型號是 {file}，與選擇的型號 {chosen} 不一致。請確認型號，或清空型號欄位改用檔案裡的型號。",
         "product_choice_invalid": "型號「{chosen}」格式不正確，請重新選擇。",
         "product_required": "這份模板的型號要在上傳時選擇（檔案裡沒有型號），請先選擇型號再上傳。",
+        "no_lot_id": "檔案 {file} 以格式模板「{template}」讀不到批號，無法匯入。請至「廠商管理」確認該模板的批號設定（批號儲存格／標籤／檔名規則）是否對得上這個檔案。",
     },
     "zh-CN": {
         "cannot_detect": "无法识别文件格式，请先选择厂商再上传",
@@ -55,6 +56,7 @@ _ERR = {
         "product_choice_mismatch": "文件里的型号是 {file}，与选择的型号 {chosen} 不一致。请确认型号，或清空型号栏位改用文件里的型号。",
         "product_choice_invalid": "型号「{chosen}」格式不正确，请重新选择。",
         "product_required": "这份模板的型号要在上传时选择（文件里没有型号），请先选择型号再上传。",
+        "no_lot_id": "文件 {file} 以格式模板「{template}」读不到批号，无法导入。请至「厂商管理」确认该模板的批号设定（批号储存格／标签／文件名规则）是否对得上这个文件。",
     },
     "en": {
         "cannot_detect": "Cannot detect file format. Please select a vendor and try again.",
@@ -69,6 +71,7 @@ _ERR = {
         "product_choice_mismatch": "The file says product {file}, but {chosen} was chosen. Check the product, or clear the field to use the file's.",
         "product_choice_invalid": "Product \"{chosen}\" is not a valid product code; please choose again.",
         "product_required": "This template takes the product at upload (the file names none). Choose a product, then upload.",
+        "no_lot_id": "No lot number could be read from {file} using format template \"{template}\". Check that template's lot-number settings (cell / label / file-name pattern) in Vendor Management.",
     },
 }
 
@@ -631,7 +634,8 @@ def _require_product(parser, chosen: str | None, err: dict, db: Session | None =
 
 def _persist_result(result, db: Session, err: dict | None = None, domain: str | None = None,
                     user=None, file_name: str | None = None,
-                    product_code: str | None = None, on_duplicate: str = "overwrite") -> dict:
+                    product_code: str | None = None, on_duplicate: str = "overwrite",
+                    template: str | None = None) -> dict:
     """Persist parsed CP data to DB, return import summary.
 
     `on_duplicate` = "keep": when the lot already holds wafers this file
@@ -669,6 +673,20 @@ def _persist_result(result, db: Session, err: dict | None = None, domain: str | 
             product_code = named
     if not product_code:
         product_code = f"{result.vendor_code}_default"
+
+    # A lot with no number cannot be written at all -- lots.lot_id is NOT NULL
+    # -- and used to surface as a raw pymysql IntegrityError in the import
+    # result, SQL and all. 無錫 hit this when a save cleared the template's lot
+    # cell and left only a hard-coded file-name pattern, which matched nothing:
+    # the message named neither the template nor the field to go fix.
+    if not lot_code:
+        raise HTTPException(
+            400,
+            err["no_lot_id"].format(
+                file=file_name or "-",
+                template=template or result.vendor_code,
+            ),
+        )
 
     # product_code is unique PER SITE — look it up within the uploader's own
     # domain so 無錫's upload uses 無錫's product/specs, never 徐州's.
@@ -1050,7 +1068,8 @@ def confirm_upload(
     summaries = [_persist_result(r, db, err, domain=domain, user=user,
                                  file_name=os.path.basename(file_path),
                                  product_code=req.product_code if len(results) == 1 else None,
-                                 on_duplicate=req.on_duplicate)
+                                 on_duplicate=req.on_duplicate,
+                                 template=getattr(parser, "format_name", None))
                  for r in results]
     out = dict(summaries[0])
     if len(summaries) > 1:
@@ -1086,7 +1105,7 @@ async def batch_upload(
             # labelling, since "which vendor did it think this was" is usually
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
-            # Not `results`: that is the list of rows this endpoint returns.
+            # Not `results`: that is the per-file list this endpoint returns.
             lots = _parse_lots(parser, actual_path)
             _require_product(parser, product, err, db, domain, lots, file.filename)
             # One product for the whole batch: 無錫 uploads a shipping list's
@@ -1094,7 +1113,8 @@ async def batch_upload(
             summaries = [_persist_result(r, db, err, domain=domain, user=user,
                                          file_name=file.filename,
                                          product_code=(product or None) if len(lots) == 1 else None,
-                                         on_duplicate=on_duplicate)
+                                         on_duplicate=on_duplicate,
+                                         template=getattr(parser, "format_name", None))
                          for r in lots]
             entry.update(summaries[0])
             if len(summaries) > 1:

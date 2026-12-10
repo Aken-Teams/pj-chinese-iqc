@@ -112,6 +112,11 @@ class DynamicParser(BaseParser):
         self.MERGE_SHEETS = bool(merge_sheets)
         # Not read from the file: the uploader names the product (see upload).
         self.PRODUCT_AT_UPLOAD = bool(product_at_upload)
+        # Which template this parser came from, for messages that have to name
+        # it ("模板 X 讀不到批號"). Set by from_vendor_format; a parser built by
+        # hand (tests, the wizard's dry-run) has no row to name.
+        self.format_name = None
+        self.format_id = None
 
     # ------------------------------------------------------------------
     @classmethod
@@ -135,7 +140,7 @@ class DynamicParser(BaseParser):
         stale row (or a lightweight stub in tests) still works.
         """
         g = lambda name: getattr(fmt, name, None)  # noqa: E731
-        return cls(
+        parser = cls(
             vendor_code=vendor_code,
             header_row=fmt.header_row,
             data_start_row=fmt.data_start_row,
@@ -175,6 +180,9 @@ class DynamicParser(BaseParser):
             merge_sheets=g("merge_sheets"),
             product_at_upload=g("product_at_upload"),
         )
+        parser.format_id = g("id")
+        parser.format_name = g("format_name")
+        return parser
 
     # --- helpers -------------------------------------------------------
     @staticmethod

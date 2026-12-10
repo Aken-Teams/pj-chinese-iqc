@@ -92,15 +92,19 @@ def scope_formats_by_domain(query, user: Optional[User]):
     become `IS NULL` and show it exactly the unassigned templates."""
     from sqlalchemy import false, or_, select
     from app.models.vendor import VendorFormat, VendorFormatDomain
-    if can_see_all_domains(user) or user is None:
-        return query
-    if not user.domain:
-        return query.filter(false())
-    # Its own site's, plus any another site has shared with it (migration 034).
-    shared = select(VendorFormatDomain.vendor_format_id).where(
-        VendorFormatDomain.domain == user.domain)
-    return query.filter(or_(VendorFormat.domain == user.domain,
-                            VendorFormat.id.in_(shared)))
+    # Ordered so template ranking is reproducible: _best_format_parser keeps the
+    # first of two templates that tie on score, and without an ORDER BY that
+    # "first" is whatever order MySQL happened to return -- the same file could
+    # import under a different template on a different day.
+    if not (can_see_all_domains(user) or user is None):
+        if not user.domain:
+            return query.filter(false())
+        # Its own site's, plus any another site has shared with it (migration 034).
+        shared = select(VendorFormatDomain.vendor_format_id).where(
+            VendorFormatDomain.domain == user.domain)
+        query = query.filter(or_(VendorFormat.domain == user.domain,
+                                 VendorFormat.id.in_(shared)))
+    return query.order_by(VendorFormat.id)
 
 
 def formats_for_site(query, site: str):
