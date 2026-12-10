@@ -127,13 +127,12 @@ def test_stray_rows_a_template_always_reads_are_not_held_against_it(db, uploads)
     assert [c["format_id"] for c in _try(db, _user(db))] == [fmt.id]
 
 
-def test_another_vendors_template_of_the_same_layout_is_offered(db, uploads):
-    """莫迅 and 新順微 share a tester: a template either one built reads both."""
-    other = _template(db, vendor_id=2, domain="PANJIT", name="MX layout")
+def test_another_vendors_template_of_the_same_layout_is_not_offered(db, uploads):
+    """It reads the file (one tester, two vendors), but offering 力源's template
+    for a 广闳 file read as the system mistaking the vendor (2026-12-10)."""
+    _template(db, vendor_id=2, domain="PANJIT", name="MX layout")
 
-    [c] = _try(db, _user(db), template=DESCRIPTOR)
-
-    assert (c["format_id"], c["same_vendor"], c["vendor_code"]) == (other.id, False, "MX")
+    assert _try(db, _user(db), template=DESCRIPTOR) == []
 
 
 def test_another_vendors_template_must_read_about_as_many_tests(db, uploads):
@@ -151,9 +150,9 @@ def test_another_vendors_template_must_read_the_same_lot(db, uploads):
 
 
 def test_without_a_draft_the_file_is_detected_here(db, uploads):
-    other = _template(db, vendor_id=2, domain="PANJIT")
+    theirs = _template(db, domain="WXPJ")
 
-    assert [c["format_id"] for c in _try(db, _user(db))] == [other.id]
+    assert [c["format_id"] for c in _try(db, _user(db))] == [theirs.id]
 
 
 def test_another_vendors_template_this_site_cannot_use_is_not_offered(db, uploads):
@@ -162,12 +161,12 @@ def test_another_vendors_template_this_site_cannot_use_is_not_offered(db, upload
     assert _try(db, _user(db), template=DESCRIPTOR) == []
 
 
-def test_one_shared_with_this_site_is(db, uploads):
+def test_not_even_one_shared_with_this_site(db, uploads):
     shared = _template(db, vendor_id=2, domain="WXPJ")
     db.add(VendorFormatDomain(vendor_format_id=shared.id, domain="PANJIT"))
     db.flush()
 
-    assert [c["format_id"] for c in _try(db, _user(db), template=DESCRIPTOR)] == [shared.id]
+    assert _try(db, _user(db), template=DESCRIPTOR) == []
 
 
 def test_another_vendors_template_of_another_file_type_is_not_tried(db, uploads):

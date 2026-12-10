@@ -646,7 +646,7 @@
     "sameCreate": "仍要另建新模板",
     "sameSafe": "都不會影響已設定的審核規則",
     "exTitle": "已有模板讀得懂這個檔案",
-    "exBody": "用「{{name}}」讀這份檔案：{{wafers}} 片、{{params}} 項測試，批號 {{lot}}。",
+    "exBody": "用「{{name}}」讀這份檔案：",
     "exFrom": "來源：{{vendor}}・{{site}}",
     "exUse": "使用這份模板",
     "exUseHint": "檔案加入這份模板的樣本，不用再設定欄位",
@@ -715,7 +715,10 @@
     "askAlreadyOk": "目前的設定已經讀對了：{{v}}，不用改",
     "askNotSure": "AI 這次沒有找到能讀對的設定，請照下面的步驟手動設定：",
     "askGuideApply": "套用並帶我看",
-    "askGuide": "帶我操作"
+    "askGuide": "帶我操作",
+    "exClose": "關閉",
+    "exOtherVendorShort": "其他廠商、同機台格式",
+    "exBodyStats": "{{wafers}} 片、{{params}} 項測試，批號 {{lot}}"
   },
   "thresholds": {
     "title": "判定門檻",

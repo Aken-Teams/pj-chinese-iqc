@@ -1075,9 +1075,9 @@ def try_existing(req: TryExistingRequest, db: Session = Depends(get_db),
     new one.
 
     Tried: every template of this vendor at any site (無錫's 博盛 template for
-    強茂's 博盛 file), and the templates of other vendors this site can use
-    whose sample is the same kind of file (莫迅's -Data.xls reads under 新順微's
-    template - one tester, two vendors). Each one parses the file for real; a
+    強茂's 博盛 file). Only this vendor's: another vendor's template on the same
+    tester (力源 for a 广闳 file) read as the system having mistaken the vendor
+    (2026-12-10), so those are not offered here. Each one parses the file for real; a
     candidate has to find wafers of a sensible size, no stray rows, a lot that
     looks like a lot, and close to as many tests as the detection sees.
     """
@@ -1112,14 +1112,7 @@ def try_existing(req: TryExistingRequest, db: Session = Depends(get_db),
             pass
 
     same_vendor = db.query(VendorFormat).filter(VendorFormat.vendor_id == vendor.id).all()
-    others = []
-    if site:
-        for f in formats_for_site(db.query(VendorFormat), site).filter(
-                VendorFormat.vendor_id != vendor.id).all():
-            newest = (db.query(VendorFormatSample).filter(VendorFormatSample.vendor_format_id == f.id)
-                      .order_by(VendorFormatSample.id.desc()).first())
-            if newest and os.path.splitext(newest.file_name or "")[1].lower() == ext:
-                others.append(f)
+    others: list = []
 
     vendors = {v.id: v for v in db.query(Vendor).filter(
         Vendor.id.in_({f.vendor_id for f in same_vendor + others} or {0}))}

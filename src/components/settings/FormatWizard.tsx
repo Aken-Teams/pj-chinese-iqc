@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { driver } from 'driver.js'
+import { siteLabel } from '@/config/sites'
 import 'driver.js/dist/driver.css'
 import { useTranslation } from 'react-i18next'
 import {
@@ -1016,30 +1017,44 @@ export default function FormatWizard({
         const c = existing[Math.min(existingIdx, existing.length - 1)]
         const joins = c.own_site && c.same_vendor
         return (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
+          // Closable like any dialog (X, Esc, a click outside): it had only
+          // its two answers, so the way out was to reload the page.
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6"
+               onClick={(e) => { if (e.target === e.currentTarget && busy !== 'save') setExisting(null) }}
+               onKeyDown={(e) => { if (e.key === 'Escape' && busy !== 'save') setExisting(null) }}
+               tabIndex={-1} ref={(el) => el?.focus()}>
             <div className="w-full max-w-[480px] bg-bg-card" data-testid="existing-template">
-              <div className="border-b border-border-light px-6 py-4">
+              <div className="flex items-center border-b border-border-light px-6 py-4">
                 <h3 className="font-heading text-base font-bold text-text-primary">{t('wizard.exTitle')}</h3>
+                <button onClick={() => setExisting(null)} disabled={busy === 'save'}
+                        title={t('wizard.exClose')} data-testid="existing-close"
+                        className="ml-auto p-1 text-text-muted hover:text-text-primary disabled:opacity-50">
+                  <X size={18} />
+                </button>
               </div>
               <div className="flex flex-col gap-4 px-6 py-5 text-[13px]">
                 {existing.length > 1 && (
                   <Select
                     value={String(c.format_id)}
                     onChange={(v) => setExistingIdx(existing.findIndex((x) => String(x.format_id) === v))}
+                    // Vendor by name and site by name: "LY・PANJIT" read as a code
+                    // nobody recognised (力源, a vendor on the same tester).
                     options={existing.map((x) => ({
                       value: String(x.format_id),
-                      label: `${x.format_name}（${x.vendor_code}・${x.domain ?? '-'}）`,
+                      label: `${x.format_name}（${x.vendor_name || x.vendor_code}・${siteLabel(x.domain)}`
+                        + `${x.same_vendor ? '' : '・' + t('wizard.exOtherVendorShort')}）`,
                     }))}
                   />
                 )}
                 <div className="flex flex-col gap-1">
+                  <p className="text-text-primary">{t('wizard.exBody', { name: c.format_name })}</p>
                   <p className="text-text-primary">
-                    {t('wizard.exBody', { name: c.format_name, wafers: c.wafers ?? '-', params: c.params, lot: c.lot ?? '-' })}
+                    {t('wizard.exBodyStats', { wafers: c.wafers ?? '-', params: c.params, lot: c.lot ?? '-' })}
                   </p>
                   <p className="text-[11.5px] text-text-muted">
                     {c.same_vendor ? t('wizard.exSameVendor') : t('wizard.exOtherVendor')}
                     {' · '}
-                    {t('wizard.exFrom', { vendor: `${c.vendor_code} ${c.vendor_name}`.trim(), site: c.domain ?? '-' })}
+                    {t('wizard.exFrom', { vendor: `${c.vendor_code} ${c.vendor_name}`.trim(), site: siteLabel(c.domain) })}
                   </p>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -2283,7 +2298,21 @@ function scrubFieldNames(text: string, t: (k: string) => string): string {
 function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>) => string) {
   const shown = steps.filter((s) => document.querySelector(s.target))
   if (!shown.length) return
+  // The targets sit inside the wizard's own scrolling panels, not the page:
+  // driver measured them before the panel had scrolled, and the highlight
+  // landed on whatever was there before (數據起始行 instead of 批號). Each
+  // target is brought to the middle of its panel at once, and the highlight
+  // re-measured once any scrolling has settled.
+  let settle = 0
   const tour = driver({
+    onHighlightStarted: (el) => {
+      (el as HTMLElement | undefined)?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' as ScrollBehavior })
+    },
+    onHighlighted: () => {
+      window.clearTimeout(settle)
+      settle = window.setTimeout(() => tour.refresh(), 350)
+    },
+    onDestroyed: () => window.clearTimeout(settle),
     showProgress: true,
     progressText: t('wizard.guideProgress'),
     nextBtnText: t('wizard.guideNext'),

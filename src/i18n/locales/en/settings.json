@@ -646,7 +646,7 @@
     "sameCreate": "Create a new template anyway",
     "sameSafe": "Neither changes existing review rules",
     "exTitle": "An existing template reads this file",
-    "exBody": "\"{{name}}\" reads this file: {{wafers}} wafers, {{params}} tests, lot {{lot}}.",
+    "exBody": "\"{{name}}\" reads this file:",
     "exFrom": "From: {{vendor}} · {{site}}",
     "exUse": "Use this template",
     "exUseHint": "The file joins this template's samples; no fields to set",
@@ -715,7 +715,10 @@
     "askAlreadyOk": "The current settings already read it: {{v}}. Nothing to change",
     "askNotSure": "The AI found no setting that reads it correctly. Set it by hand:",
     "askGuideApply": "Apply and show me",
-    "askGuide": "Show me how"
+    "askGuide": "Show me how",
+    "exClose": "Close",
+    "exOtherVendorShort": "another vendor, same tester layout",
+    "exBodyStats": "{{wafers}} wafers, {{params}} tests, lot {{lot}}"
   },
   "thresholds": {
     "title": "Thresholds",

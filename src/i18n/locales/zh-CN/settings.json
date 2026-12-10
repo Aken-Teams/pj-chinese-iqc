@@ -646,7 +646,7 @@
     "sameCreate": "仍要另建新模板",
     "sameSafe": "都不会影响已设定的审核规则",
     "exTitle": "已有模板读得懂这个文件",
-    "exBody": "用「{{name}}」读这份文件：{{wafers}} 片、{{params}} 项测试，批号 {{lot}}。",
+    "exBody": "用「{{name}}」读这份文件：",
     "exFrom": "来源：{{vendor}}・{{site}}",
     "exUse": "使用这份模板",
     "exUseHint": "文件加入这份模板的样本，不用再设定字段",
@@ -715,7 +715,10 @@
     "askAlreadyOk": "目前的设置已经读对了：{{v}}，不用改",
     "askNotSure": "AI 这次没有找到能读对的设置，请照下面的步骤手动设置：",
     "askGuideApply": "应用并带我看",
-    "askGuide": "带我操作"
+    "askGuide": "带我操作",
+    "exClose": "关闭",
+    "exOtherVendorShort": "其他厂商、同机台格式",
+    "exBodyStats": "{{wafers}} 片、{{params}} 项测试，批号 {{lot}}"
   },
   "thresholds": {
     "title": "判定门槛",
