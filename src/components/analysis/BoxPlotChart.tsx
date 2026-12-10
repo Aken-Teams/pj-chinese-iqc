@@ -48,7 +48,7 @@ export default function BoxPlotChart({ boxes, paramName }: BoxPlotChartProps) {
   const extraLines = EXTRA.flatMap((e) => [
     { v: shared(e.lo), label: `${e.name} L`, color: e.color },
     { v: shared(e.hi), label: `${e.name} U`, color: e.color },
-  ]).filter((x): x is { v: number; label: string; color: string } => x.v !== null)
+  ]).filter((x): x is typeof x & { v: number } => x.v !== null)
   // Only lines near the data take part in the scale: a QC limit ten times the
   // spread would flatten every box to a line.
   const dataMin = Math.min(...boxes.map((b) => b.whiskerLow))

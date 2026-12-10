@@ -1086,15 +1086,16 @@ async def batch_upload(
             # labelling, since "which vendor did it think this was" is usually
             # the first question about a failure.
             entry["vendor"] = getattr(parser, "vendor_code", None) or entry["vendor"]
-            results = _parse_lots(parser, actual_path)
-            _require_product(parser, product, err, db, domain, results, file.filename)
+            # Not `results`: that is the list of rows this endpoint returns.
+            lots = _parse_lots(parser, actual_path)
+            _require_product(parser, product, err, db, domain, lots, file.filename)
             # One product for the whole batch: 無錫 uploads a shipping list's
             # wafers together, and the list names the product once.
             summaries = [_persist_result(r, db, err, domain=domain, user=user,
                                          file_name=file.filename,
-                                         product_code=(product or None) if len(results) == 1 else None,
+                                         product_code=(product or None) if len(lots) == 1 else None,
                                          on_duplicate=on_duplicate)
-                         for r in results]
+                         for r in lots]
             entry.update(summaries[0])
             if len(summaries) > 1:
                 entry["lots"] = summaries
