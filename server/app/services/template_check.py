@@ -65,12 +65,26 @@ def layout_gaps(layout: dict, product_from_erp: bool = False) -> list[dict]:
         gaps.append({"key": "lot_id", "label": "批號",
                      "hint": "點批號所在的格子，或從檔名取"})
 
+    elif _is_fixed_string(layout.get("lot_id_filename_pattern")) and not _has(
+            layout, "lot_id_cell", "lot_id_col", "lot_id_label"):
+        # "(HANW18)": reads the sample's lot and no later one.
+        gaps.append({"key": "lot_id", "label": "批號",
+                     "hint": "批號是寫死的固定字串，換一批就讀不到；改成點批號所在的格子，或從檔名選「片號前面那段」"})
+
     if not product_from_erp and not layout.get("product_at_upload") and not _has(
             layout, "product_id_cell", "product_id_col", "product_id_label",
             "product_id_filename_pattern"):
         gaps.append({"key": "product_id", "label": "型號",
                      "hint": "點型號所在的格子、從檔名取，或檔案裡沒有時選「上傳時選擇」"})
     return gaps
+
+
+def _is_fixed_string(pattern) -> bool:
+    """A pattern that matches one literal text only, e.g. "(HANW18)"."""
+    if not pattern:
+        return False
+    body = str(pattern).replace("(", "").replace(")", "")
+    return bool(body) and not any(c in body for c in r"\^$.*+?{}[]|")
 
 
 def reading_gaps(preview: dict, layout: dict) -> list[dict]:

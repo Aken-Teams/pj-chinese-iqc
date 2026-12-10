@@ -1284,6 +1284,7 @@ def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
         "product_id_filename_pattern 型號、product_at_upload（檔案沒有型號時設 true）。"
         "儲存格寫成 \"列,欄\"；pattern 是 Python 正規表達式，第一個群組取出值；"
         "*_filename_pattern 套用在不含副檔名的檔名。"
+        "批號每批不同：pattern 不可寫死這個檔的批號文字，要寫成規則（例如「片號前面那段」^(.+?)-\\d{1,3}$）。"
         "只回 JSON：{\"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
         "沒有把握就 patch 給 null，並在 answer 說明需要使用者確認什麼。")
     user_msg = (
@@ -1304,9 +1305,21 @@ def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
                 re.compile(str(patch[k]))
             except re.error:
                 patch.pop(k)
+        # The model copies this file's lot into the rule ("SPC0176N-FT02014"),
+        # which reads this file and no later lot. Swap in the rule-based
+        # "before the wafer number" when the name has one, else drop it.
+        from app.services.template_check import _is_fixed_string
+        if _is_fixed_string(patch.get("lot_id_filename_pattern")):
+            rule = next((o.fields["lot_id_filename_pattern"]
+                         for o in infer_from_filename(os.path.basename(path), "lot")), None)
+            if rule:
+                patch["lot_id_filename_pattern"] = rule
+            else:
+                patch.pop("lot_id_filename_pattern")
+                answer += "（批號不能寫死成這個檔的批號，換一批就讀不到；請點批號所在的格子）"
         if patch:
             try:
-                reads = _reading(_draft_parser(code, {**draft, **patch}).preview(path))
+                reads =_reading(_draft_parser(code, {**draft, **patch}).preview(path))
             except Exception as exc:  # noqa: BLE001 - a suggestion that cannot read is not offered
                 answer += "（AI 建議的設定讀不了這個檔案：%s）" % str(exc)[:80]
                 patch = None

@@ -2252,7 +2252,7 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
                     </div>
                   )}
                   <button onClick={() => { onApply(reply.patch as Draft); setReply(null) }}
-                          className="self-start bg-accent px-3 py-1 text-[12px] text-white hover:opacity-90">
+                          className="self-end bg-accent px-3 py-1 text-[12px] text-white hover:opacity-90">
                     {t('wizard.askApply')}
                   </button>
                 </>

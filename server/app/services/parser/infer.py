@@ -421,6 +421,11 @@ def infer_from_filename(file_name: str, role: str) -> list[InferOption]:
                 preview=head.group(1), fields={field_name: _LOT_HEAD},
                 recommended=True, note="檔名是「批號-片號」，換批號也讀得到"))
 
+    # A fixed string is offered for the 型號 only: a template often serves one
+    # model. A lot never repeats, so "(HANW18)" reads this file and no other -
+    # 無錫 (2026-12-07) picked it, and the next lot's batch upload failed.
+    if role == "lot":
+        return out[:6]
     for seg in _segments(stem):
         # Skip anything carrying CJK: those are the field labels ("型号…"),
         # not the model code itself.

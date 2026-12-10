@@ -188,6 +188,13 @@ def test_a_broken_pattern_is_not_offered(monkeypatch, tmp_path):
     assert out["patch"] is None
 
 
+def test_the_model_copying_this_files_lot_is_not_offered(monkeypatch, tmp_path):
+    """無錫 (2026-12-10): AI answered lot_id_filename_pattern = SPC0176N-FT02014,
+    this file's own text - it would read no later lot."""
+    out = _ask(monkeypatch, tmp_path, {"answer": "從檔名取", "patch": {"lot_id_filename_pattern": "SPC0176N-FT02014"}})
+    assert out["patch"] is None and "寫死" in out["answer"]
+
+
 def test_without_the_model_the_helper_says_so(monkeypatch, tmp_path):
     out = _ask(monkeypatch, tmp_path, None, configured=False)
     assert "沒有啟用" in out["answer"] and out["patch"] is None
@@ -285,3 +292,22 @@ def test_a_filename_lot_keeps_its_own_trailing_number(tmp_path):
 def test_a_typed_lot_is_what_the_upload_files(monkeypatch):
     from app.schemas.upload import UploadConfirmRequest
     assert UploadConfirmRequest(file_path="x", vendor_code="JM", lot_code="SK268218-01-A").lot_code == "SK268218-01-A"
+
+
+# 無錫 (2026-12-07): "(HANW18)" picked as the lot rule read the sample and no
+# later lot, and the next batch upload failed with no lot number.
+
+def test_a_fixed_lot_string_is_not_offered():
+    from app.services.parser.infer import infer_from_filename
+    opts = infer_from_filename("HANW18-01.xls", "lot")
+    assert opts and all("(HANW18)" not in str(o.fields) for o in opts)
+    assert infer_from_filename("HANW18.xls", "lot") == []
+
+
+def test_a_fixed_lot_string_is_a_gap():
+    from app.services.template_check import layout_gaps
+    base = {"wafer_id_source": "filename"}
+    keys = lambda lay: [g["key"] for g in layout_gaps(lay, True)]
+    assert "lot_id" in keys({**base, "lot_id_filename_pattern": "(HANW18)"})
+    assert "lot_id" not in keys({**base, "lot_id_filename_pattern": r"^(.+?)-\d{1,3}$"})
+    assert "lot_id" not in keys({**base, "lot_id_filename_pattern": "(HANW18)", "lot_id_cell": "4,2"})
