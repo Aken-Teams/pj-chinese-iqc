@@ -17,7 +17,7 @@
   },
   "anomaly": {
     "title": "AI 异常检测",
-    "description": "机器学习模型持续监控电性参数趋势，自动检测异常模式",
+    "description": "系统持续监控电性参数趋势，自动检测异常模式",
     "confidence": "置信度",
     "analyzing": "AI 分析中...",
     "unavailable": "AI 异常检测暂时无法使用，这批尚未检测，请稍后再试。"

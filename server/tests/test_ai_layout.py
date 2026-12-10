@@ -61,7 +61,7 @@ class TestGracefulDegradation:
         det, conflicts = ai_layout.detect_layout_full(sample_grid, use_ai=True)
         assert det.value("upper_limit_row") == 3
         assert conflicts == []
-        assert any("未設定地端模型" in w for w in det.warnings)
+        assert any("AI 輔助未啟用" in w for w in det.warnings)
 
     def test_gateway_failure_keeps_rule_result(self, sample_grid, monkeypatch):
         monkeypatch.setattr(ai_layout.settings, "LLM_BASE_URL", "http://x/v1")
@@ -69,7 +69,7 @@ class TestGracefulDegradation:
         det = ai_layout.complete_with_ai(
             sample_grid, ai_layout.detect_layout(sample_grid))
         assert det.value("upper_limit_row") == 3
-        assert any("無回應" in w for w in det.warnings)
+        assert any("沒有回應" in w for w in det.warnings)
 
 
 class TestFieldRestrictions:
@@ -110,7 +110,7 @@ class TestFieldRestrictions:
         assert cand.value == 4
         assert cand.source == "rule"         # still the rule's answer
         assert cand.confidence >= 0.9        # but now corroborated
-        assert "地端模型同意" in cand.evidence
+        assert "AI 判斷相同" in cand.evidence
 
 
 class TestExcerpt:

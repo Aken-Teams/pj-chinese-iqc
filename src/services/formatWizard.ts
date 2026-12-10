@@ -376,7 +376,7 @@ export async function checkTemplate(payload: {
   template: Partial<VendorFormat>
   file_token?: string | null
   site?: string
-}): Promise<{ gaps: TemplateGap[] }> {
+}): Promise<{ gaps: TemplateGap[]; productFromErp?: boolean }> {
   return apiFetch('/format-wizard/check', { method: 'POST', body: JSON.stringify(payload) })
 }
 
@@ -402,6 +402,8 @@ export interface AskReply {
   topic: 'lot' | 'product' | 'wafer' | 'other'
   nowOk: boolean
   complete: boolean
+  /** Not a question about the template: `answer` says so, nothing else is offered. */
+  offTopic?: boolean
 }
 
 /** Ask the on-premise model about this template. A suggested change comes

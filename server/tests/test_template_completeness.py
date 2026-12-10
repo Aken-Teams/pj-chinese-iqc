@@ -215,6 +215,14 @@ def test_nothing_to_change_is_a_complete_answer(monkeypatch, tmp_path):
     assert out["nowOk"] is True and out["complete"] is True and out["patch"] is None
 
 
+def test_a_wrong_suggestion_over_a_template_that_already_reads_it(monkeypatch, tmp_path):
+    """The model proposes a cell that reads no lot; the template already reads
+    one. The answer is "already right", not "nothing found"."""
+    out = _ask(monkeypatch, tmp_path, {"answer": "批號在 Z99。", "patch": {"lot_id_cell": "99,26"}}, drop="nothing")
+    assert out["nowOk"] is True and out["complete"] is True
+    assert out["patch"] is None and out["answer"] == ""
+
+
 def test_the_topic_comes_from_the_words():
     from app.routers.format_wizard import _ask_topic
     assert _ask_topic("片号要怎么设?", None, None) == "wafer"
@@ -370,3 +378,37 @@ def test_the_system_trims_a_stray_mark_off_the_wafer(monkeypatch, tmp_path):
     assert out["now"]["waferIds"] == ["Wafer 01"] and out["nowOk"] is False
     assert out["complete"] is True and out["reads"]["waferIds"] == ["01"]
     assert "wafer_id_pattern" in out["patch"]
+
+
+# 2026-12-10: the answer agrees with the detection. Asked about a value it
+# already settled, the model is not asked at all; a suggestion may change only
+# the value asked about, and a free question may only fill what is empty.
+
+def test_a_settled_value_is_answered_by_the_detection_not_the_model(monkeypatch, tmp_path):
+    calls = []
+    out = _ask(monkeypatch, tmp_path, {"answer": "從檔名取", "patch": {"lot_id_filename_pattern": "^(.+)$"}},
+               drop="nothing")
+    from app.services.parser import ai_layout
+    monkeypatch.setattr(ai_layout, "_ask", lambda *a, **k: calls.append(1) or {})
+    assert out["complete"] is True and out["patch"] is None and out["answer"] == ""
+
+
+def test_a_suggestion_about_the_lot_does_not_move_the_header(monkeypatch, tmp_path):
+    out = _ask(monkeypatch, tmp_path, {"answer": "批號在 B4。", "patch": {"lot_id_cell": "4,2", "header_row": 3}})
+    assert out["patch"] == {"lot_id_cell": "4,2"}
+
+
+def test_chosen_at_upload_is_not_solved_by_a_rule_that_reads_nothing():
+    from app.routers.format_wizard import _solved
+    reads = {"rows": 9, "product": None}
+    assert _solved("product", reads, {"product_at_upload": True})
+    assert not _solved("product", reads, {"product_at_upload": True, "product_id_filename_pattern": "x(.+)"})
+
+
+def test_a_question_not_about_the_template_is_declined(monkeypatch, tmp_path):
+    """2026-12-10: the helper answers template questions and nothing else."""
+    from app.routers import format_wizard as fw
+    out = _ask(monkeypatch, tmp_path, {"related": False, "answer": "今天天氣很好", "patch": {"lot_id_cell": "4,2"}},
+               question="今天天氣如何？")
+    assert out["offTopic"] is True and out["patch"] is None and out["complete"] is False
+    assert out["answer"] == fw._OFF_TOPIC["zh-TW"]

@@ -88,3 +88,8 @@
   border-color: var(--color-accent);
   color: #fff;
 }
+/* driver.js sets overflow:hidden on the highlighted element's parent. In the
+   wizard's scrolling side panel that parent is a flex item, which may then
+   shrink to nothing - the 產品型號與批號 section collapsed and the highlight
+   landed on 資料起始行 below it. Keep the parent as it was. */
+.driver-active :has(> .driver-active-element) { overflow: visible !important; }

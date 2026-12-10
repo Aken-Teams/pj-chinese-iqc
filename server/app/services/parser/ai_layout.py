@@ -182,7 +182,7 @@ def complete_with_ai(grid: Grid, detection: LayoutDetection,
     if not weak:
         return detection
     if not is_configured():
-        detection.warnings.append("未設定地端模型，僅使用規則辨識結果")
+        detection.warnings.append("AI 輔助未啟用，僅使用規則辨識結果")
         return detection
 
     answer = _ask(
@@ -191,7 +191,7 @@ def complete_with_ai(grid: Grid, detection: LayoutDetection,
         % (EXCERPT_ROWS, grid_excerpt(grid)),
         feature="layout_detect", user_id=user_id)
     if answer is None:
-        detection.warnings.append("地端模型無回應，僅使用規則辨識結果")
+        detection.warnings.append("AI 輔助沒有回應，僅使用規則辨識結果")
         return detection
 
     for name in weak:
@@ -202,10 +202,10 @@ def complete_with_ai(grid: Grid, detection: LayoutDetection,
         if existing and existing.value == row:
             # Rules and model agree — that agreement is itself evidence.
             existing.confidence = min(0.99, max(existing.confidence, 0.9))
-            existing.evidence += "；地端模型同意"
+            existing.evidence += "；AI 判斷相同"
             continue
         detection.fields[name] = Candidate(
-            row, 0.8, "地端模型判定第 %d 列（規則無法確定）" % row, source="ai")
+            row, 0.8, "AI 判定第 %d 列（規則無法確定）" % row, source="ai")
         if name in detection.missing:
             detection.missing.remove(name)
     return detection
@@ -245,14 +245,14 @@ def verify_with_ai(grid: Grid, detection: LayoutDetection,
             if cand:
                 # Independent agreement is real evidence; record it.
                 cand.confidence = min(0.99, max(cand.confidence, 0.92))
-                cand.evidence += "；驗證模型獨立判定相同"
+                cand.evidence += "；AI 複核判定相同"
             continue
         out.append({
             "field": name,
             "proposed": ours,
             "shouldBe": theirs,
-            "why": "驗證模型（%s）獨立判定為第 %d 列"
-                   % (settings.LLM_VERIFY_MODEL.split("/")[-1], theirs),
+            # Which model is never shown (2026-12-10).
+            "why": "AI 複核判定為第 %d 列" % theirs,
         })
     return out
 
@@ -289,6 +289,6 @@ def detect_layout_full(grid: Grid, use_ai: bool = True,
             # A flagged field must stop looking settled in the UI.
             cand.confidence = min(cand.confidence, 0.5)
         detection.warnings.append(
-            "驗證模型對「%s」有異議：建議 %s（%s）"
+            "AI 複核對「%s」有異議：建議 %s（%s）"
             % (conflict["field"], conflict["shouldBe"], conflict["why"]))
     return detection, conflicts

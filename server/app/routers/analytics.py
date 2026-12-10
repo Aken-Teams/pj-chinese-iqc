@@ -652,8 +652,9 @@ def cross_lot_summary(
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
     except Exception as exc:  # noqa: BLE001 — the gateway is external
-        raise HTTPException(502, "LLM request failed: %s" % str(exc)[:200])
-    return {"summary": text, "model": model,
+        raise HTTPException(502, "AI 服務沒有回應，請稍後再試")
+    # Which model answered is not the reader's business (2026-12-10).
+    return {"summary": text,
             "lotCount": len(payload["trend"]), "paramName": param_name}
 
 

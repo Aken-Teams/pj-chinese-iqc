@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { driver } from 'driver.js'
 import { siteLabel } from '@/config/sites'
 import 'driver.js/dist/driver.css'
 import { useTranslation } from 'react-i18next'
 import {
   Upload, Wand2, Play, Check, X, AlertTriangle, Loader2,
-  ChevronDown, History, FileClock, Sparkles, Cpu, Download as DownloadIcon,
+  ChevronDown, History, FileClock, Sparkles, Cpu, Download as DownloadIcon, Bot,
 } from 'lucide-react'
 import {
   detectFormat, dryRunFormat, previewSample, downloadSample,
@@ -213,6 +214,14 @@ export default function FormatWizard({
 
   const [selection, setSelection] = useState<Selection | null>(null)
   const [infer, setInfer] = useState<{ role: InferRole; result: InferResult } | null>(null)
+  // The AI helper's panel.
+  const [askOpen, setAskOpen] = useState(false)
+  const startGuide = (steps: GuideStep[], patch: Draft | null) => {
+    if (patch) setDraft((d) => ({ ...d, ...patch }))
+    setAskOpen(false)
+    // After the applied settings have rendered the inputs the tour points at.
+    window.setTimeout(() => runGuide(steps, t), 300)
+  }
   const [filenameOptions, setFilenameOptions] = useState<
     { role: 'product' | 'lot'; options: InferOption[] } | null>(null)
 
@@ -269,13 +278,15 @@ export default function FormatWizard({
   // no lot or 型號 used to save fine and show its gap only at upload, where it
   // looked like a fault in the CP file. null while being checked.
   const [gaps, setGaps] = useState<TemplateGap[] | null>(null)
+  // The site picks the 型號 from its ERP 用料表 at upload (強茂).
+  const [productFromErp, setProductFromErp] = useState(false)
   useEffect(() => {
     if (!detected) return
     setGaps(null)
     let current = true
     const h = setTimeout(() => {
       checkTemplate({ vendor_id: vendorId, template: draft, file_token: detected.fileToken || null, site: site ?? '' })
-        .then((r) => { if (current) setGaps(r.gaps) })
+        .then((r) => { if (current) { setGaps(r.gaps); setProductFromErp(!!r.productFromErp) } })
         .catch(() => { if (current) setGaps([]) })
     }, 400)
     return () => { current = false; clearTimeout(h) }
@@ -783,16 +794,12 @@ export default function FormatWizard({
         {/* right: every field, editable */}
         <div ref={sidePanelRef}
              className="w-full lg:w-[430px] shrink-0 overflow-auto max-h-[80vh] p-4 flex flex-col gap-4">
-          {detected.stats && <StatsBar stats={detected.stats} t={t} />}
 
           {/* Everything the system decided, and anything still missing, first
               in the panel: users do not scroll, so notices left at the bottom
               were never seen - nor the fact that a field had been guessed. */}
-          <DecisionSummary gaps={gaps} filled={detected.filled ?? []} warnings={detected.warnings} t={t}>
-            <AskAiBox fileToken={detected.fileToken} draft={draft} vendorCode={vendorCode}
-                      focus={focused} gaps={gaps ?? []}
-                      onApply={(patch) => setDraft((d) => ({ ...d, ...patch }))} t={t} />
-          </DecisionSummary>
+          <DecisionSummary gaps={gaps} filled={detected.filled ?? []} warnings={detected.warnings}
+                           stats={detected.stats ?? null} t={t} />
 
           {/* What a click on the sheet means, when there is one. Kept above the
               field list so the answer appears where the user is looking. */}
@@ -888,7 +895,7 @@ export default function FormatWizard({
               because this is where the detector said it. */}
           <PassRuleEditor draft={draft} onChange={setField} t={t} />
 
-          <MetaEditor draft={draft} grid={grid} fileToken={detected.fileToken}
+          <MetaEditor draft={draft} grid={grid} fileToken={detected.fileToken} productFromErp={productFromErp}
                       onChange={setField}
                       onAskFilename={askFilename} filenameOptions={filenameOptions}
                       onPickFilename={(o) => { setField(o.fields as Draft); setFilenameOptions(null) }}
@@ -1087,6 +1094,16 @@ export default function FormatWizard({
           </div>
         )
       })()}
+
+      {/* The template helper: above the page in its own corner, not part of
+          the form (2026-12-10); there only while the wizard is open. Kept
+          mounted while closed so a reply survives closing it. */}
+      <AskAiDock open={askOpen} onToggle={() => setAskOpen((v) => !v)} alert={(gaps ?? []).length > 0} t={t}>
+        <AskAiBox fileToken={detected.fileToken} draft={draft} vendorCode={vendorCode}
+                  focus={focused} gaps={gaps ?? []}
+                  onApply={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+                  onGuide={startGuide} t={t} />
+      </AskAiDock>
     </Shell>
   )
 }
@@ -1099,7 +1116,7 @@ function Shell({ title, onClose, wide, actions, children }: {
 }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className={`bg-bg-card border border-border-light shadow-2xl flex flex-col
+      <div className={`relative bg-bg-card border border-border-light shadow-2xl flex flex-col
                        max-h-[92vh] w-full ${wide ? 'max-w-[1440px]' : 'max-w-2xl'}`}>
         <div className="flex items-center gap-3 px-5 py-3.5 border-b border-border-light">
           <Wand2 size={16} className="text-accent" />
@@ -1155,6 +1172,9 @@ function StepRail({ active, t, compact }: {
 /** A section the template cannot work without. The status is stated rather
  *  than implied, because these three drive which product and lot the data is
  *  filed under — and they sat below the fold with no marking at all. */
+// Always open (2026-12-10): folding a settled section to one line read as
+// "nothing here to check", when what the detection decided is exactly what
+// the person is there to confirm.
 function SectionRequired({ title, met, explain, children, guide }: {
   title: string; met: boolean; explain: string; children: React.ReactNode; guide?: string
 }) {
@@ -1297,31 +1317,6 @@ function OptionRow({ option, onPick }: { option: InferOption; onPick: () => void
   )
 }
 
-function StatsBar({ stats, t }: {
-  stats: NonNullable<DetectResponse['stats']>
-  t: (k: string, o?: Record<string, unknown>) => string
-}) {
-  return (
-    <div className="border border-border-light bg-bg-page px-3 py-2 flex items-center gap-3 flex-wrap">
-      <Sparkles size={13} className="text-accent shrink-0" />
-      <span className="text-[12.5px] text-text-secondary">
-        {t('wizard.statsRules', { n: stats.ruleFields })}
-      </span>
-      <span className="text-[12.5px] text-text-secondary flex items-center gap-1">
-        <Cpu size={11} />
-        {t('wizard.statsAi', { n: stats.aiFields, calls: stats.aiCalls })}
-      </span>
-      <span className="text-[12px] text-text-muted ml-auto">
-        {(stats.elapsedMs / 1000).toFixed(1)}s
-        {stats.detectModel ? ` · ${t('wizard.localModel')}` : ''}
-      </span>
-      {stats.aiCalls === 0 && (
-        <p className="w-full text-[11.5px] text-text-muted">{t('wizard.statsNoAiNeeded')}</p>
-      )}
-    </div>
-  )
-}
-
 /** One mapping field: editable directly, or armed for a click on the sheet. */
 function FieldRow({ kind, tone, label, required, value, candidate, weak,
                     focused, onFocus, onHover, onChange, t, guide }: {
@@ -1389,7 +1384,7 @@ function FieldRow({ kind, tone, label, required, value, candidate, weak,
   )
 }
 
-const WAFER_MODES = ['column', 'cell', 'label', 'filename', 'single'] as const
+const WAFER_MODES = ['column', 'cell', 'label', 'filename', 'single', 'sheet'] as const
 
 /** A label cell folded the way the parser folds it (grid._norm): case, spaces
  *  and separator punctuation dropped, so "Serial ID:" matches "serial id". */
@@ -1488,6 +1483,8 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
     : mode === 'label' ? applyPattern(labelHit)
       : mode === 'filename' ? applyPattern(fileName.replace(/\.[^.]+$/, ''))
         : mode === 'single' ? fileName.replace(/\.[^.]+$/, '')
+          // 杰利: one sheet per wafer, named after it (64709223-01-11#).
+          : mode === 'sheet' ? applyPattern(grid?.sheetUsed ?? null)
           : mode === 'column' && draft.wafer_id_col
             ? t('wizard.perRowValue', { col: colName(Number(draft.wafer_id_col)) })
             : ''
@@ -1532,7 +1529,10 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
         </div>
       )}
       <div className="flex flex-wrap gap-1.5">
-        {WAFER_MODES.map((m) => (
+        {/* 「每個工作表一片」 only means something for a workbook of several
+            sheets; it was missing altogether, so 杰利's template showed no
+            choice, an untranslated hint and a red section that read fine. */}
+        {WAFER_MODES.filter((m) => m !== 'sheet' || mode === 'sheet' || (grid?.sheets.length ?? 0) > 1).map((m) => (
           <button key={m} data-guide={`wafer-mode-${m}`}
                   onClick={() => onChange({
                     ...clear, wafer_id_source: m,
@@ -1611,8 +1611,10 @@ function WaferSourceEditor({ draft, grid, fileName, onChange, t }: {
 /** Product and lot: show what is currently configured, in words, and offer the
  *  file-name route when the sheet does not carry the value. */
 function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameOptions,
-                     onPickFilename, t }: {
+                     onPickFilename, productFromErp, t }: {
   draft: Draft
+  /** The 型號 comes from the ERP 用料表 at upload: unset is not missing. */
+  productFromErp?: boolean
   grid: GridPreview | null
   /** Needed to read a cell that lives on another sheet of the same workbook. */
   fileToken: string | null
@@ -1653,6 +1655,7 @@ function MetaEditor({ draft, grid, fileToken, onChange, onAskFilename, filenameO
     const label = draft[`${prefix}_label` as keyof VendorFormat] as string | null
     const fromName = draft[`${prefix}_filename_pattern` as keyof VendorFormat] as string | null
     if (prefix === 'product_id' && draft.product_at_upload) return t('wizard.atUpload')
+    if (prefix === 'product_id' && productFromErp && !cell && !col && !label && !fromName) return t('wizard.fromErp')
     if (fromName) return t('wizard.fromFileName')
     if (cell) return cell
     if (label) return `「${label}」`
@@ -1858,7 +1861,7 @@ function AdvancedFields({ draft, onChange, t }: {
                 })}
                 className="border border-border-light px-2 py-1 text-[12px] bg-bg-page">
           <option value="">{t('wizard.unset')}</option>
-          {['column', 'cell', 'label', 'filename', 'single'].map((s) => (
+          {['column', 'cell', 'label', 'filename', 'single', 'sheet'].map((s) => (
             <option key={s} value={s}>{t(`wizard.src_${s}`)}</option>
           ))}
         </select>
@@ -2274,6 +2277,15 @@ function stepsFromPatch(patch: Draft, reads: AskReading | null, t: (k: string, o
   return steps
 }
 
+/** The current settings of one value, to describe what the detection set. */
+function settingsOf(draft: Draft, topic: AskTopic): Draft | null {
+  const prefix = topic === 'lot' ? 'lot_id_' : topic === 'product' ? 'product_' : topic === 'wafer' ? 'wafer_id_' : null
+  if (!prefix) return null
+  const out = Object.fromEntries(Object.entries(draft as Record<string, unknown>)
+    .filter(([k, v]) => k.startsWith(prefix) && v != null && v !== '' && v !== false))
+  return Object.keys(out).length ? out as Draft : null
+}
+
 /** When nothing verified could be offered: the whole manual route for the
  *  value asked about, never a fragment of one. */
 function manualSteps(topic: AskTopic, t: (k: string, o?: Record<string, unknown>) => string): GuideStep[] {
@@ -2295,9 +2307,10 @@ function scrubFieldNames(text: string, t: (k: string) => string): string {
     .reduce((s, [key, label]) => s.split(key).join(`「${t(label)}」`), text)
 }
 
-function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>) => string) {
+function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>) => string,
+                  onDone?: () => void) {
   const shown = steps.filter((s) => document.querySelector(s.target))
-  if (!shown.length) return
+  if (!shown.length) { onDone?.(); return }
   // The targets sit inside the wizard's own scrolling panels, not the page:
   // driver measured them before the panel had scrolled, and the highlight
   // landed on whatever was there before (數據起始行 instead of 批號). Each
@@ -2312,7 +2325,7 @@ function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>
       window.clearTimeout(settle)
       settle = window.setTimeout(() => tour.refresh(), 350)
     },
-    onDestroyed: () => window.clearTimeout(settle),
+    onDestroyed: () => { window.clearTimeout(settle); onDone?.() },
     showProgress: true,
     progressText: t('wizard.guideProgress'),
     nextBtnText: t('wizard.guideNext'),
@@ -2324,17 +2337,18 @@ function runGuide(steps: GuideStep[], t: (k: string, o?: Record<string, unknown>
   tour.drive()
 }
 
-function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
+function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, onGuide, t }: {
   fileToken: string
   draft: Draft
   vendorCode: string
   focus: string | null
   gaps: TemplateGap[]
   onApply: (patch: Draft) => void
+  /** Walk `steps` on screen, applying `patch` first when there is one. */
+  onGuide: (steps: GuideStep[], patch: Draft | null) => void
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
   const { i18n } = useTranslation()
-  const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const [reply, setReply] = useState<AskReply | null>(null)
@@ -2366,28 +2380,22 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
 
   const topic = (reply?.topic ?? 'other') as AskTopic
   const patch = reply?.patch as Draft | null
-  const steps = reply
-    ? (reply.complete && patch ? stepsFromPatch(patch, reply.reads, t)
-      : reply.complete ? [] : manualSteps(topic, t))
-    : []
-  const nowValue = topic === 'lot' ? reply?.now?.lot : topic === 'product' ? reply?.now?.product
-    : topic === 'wafer' ? (reply?.now?.waferIds ?? []).slice(0, 3).join('、') : null
-  const guide = () => {
-    if (patch && reply?.complete) onApply(patch)
-    // After the applied settings have rendered the inputs the tour points at.
-    window.setTimeout(() => runGuide(steps, t), 250)
-  }
+  // Settled already: the steps describe what the detection set, so the answer
+  // and the form say the same thing.
+  const current = reply && reply.complete && !patch ? settingsOf(draft, topic) : null
+  const steps = !reply || reply.offTopic ? []
+    : reply.complete && patch ? stepsFromPatch(patch, reply.reads, t)
+      : current ? stepsFromPatch(current, reply.now, t)
+        : reply.complete ? [] : manualSteps(topic, t)
+  const nowValue = topic === 'lot' ? reply?.now?.lot
+    : topic === 'product' ? (reply?.now?.product || (draft.product_at_upload ? t('wizard.atUpload') : null))
+      : topic === 'wafer' ? (reply?.now?.waferIds ?? []).slice(0, 3).join('、') : null
+  const guide = () => onGuide(steps, patch && reply?.complete ? patch : null)
 
   return (
-    <div className="border border-accent/30 bg-accent/5" data-testid="ask-ai">
-      <button onClick={() => setOpen((v) => !v)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] font-semibold text-accent">
-        <Sparkles size={13} /> {t('wizard.askTitle')}
-        <span className="ml-auto text-[11px] font-normal text-text-muted">{t('wizard.askLocal')}</span>
-        <ChevronDown size={13} className={open ? 'rotate-180' : ''} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-2 border-t border-accent/20 px-3 py-2.5">
+    <div data-testid="ask-ai">
+      {(
+        <div className="flex flex-col gap-2 px-3 py-2.5">
           <div className="flex flex-wrap gap-1">
             {presets.map((p) => (
               <button key={p.q} onClick={() => void ask(p.q, p.topic)} disabled={busy}
@@ -2420,7 +2428,10 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
                   <span>{t('wizard.askAlreadyOk', { v: nowValue || '-' })}</span>
                 </div>
               )}
-              {!reply.complete && (
+              {reply.offTopic && (
+                <p className="text-text-secondary" data-testid="ask-offtopic">{reply.answer}</p>
+              )}
+              {!reply.complete && !reply.offTopic && (
                 <div className="flex items-start gap-1.5 font-semibold text-amber-700">
                   <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                   <span>{reply.answer || t('wizard.askNotSure')}</span>
@@ -2457,6 +2468,48 @@ function AskAiBox({ fileToken, draft, vendorCode, focus, gaps, onApply, t }: {
 }
 
 
+/* ── the template helper's corner ──
+   A round avatar at the bottom right of the wizard; its panel opens above it.
+   Only in the template wizard for now - whether the rest of the system wants
+   one is to be seen (2026-12-10). A dot when the template still lacks
+   something, which is when it is most worth asking. */
+function AskAiDock({ open, onToggle, alert, children, t }: {
+  open: boolean
+  onToggle: () => void
+  alert: boolean
+  children: React.ReactNode
+  t: (k: string, o?: Record<string, unknown>) => string
+}) {
+  // Rendered on <body>: fixed to the window, above the wizard and its dialogs.
+  return createPortal(
+    <div className="pointer-events-none fixed bottom-[104px] right-6 z-[80] flex flex-col items-end gap-2">
+      <div data-testid="ask-ai-panel"
+           className={`pointer-events-auto flex max-h-[58vh] w-[400px] max-w-[calc(100vw-64px)] flex-col border border-bg-sidebar bg-white shadow-2xl ${open ? '' : 'hidden'}`}>
+        {/* Its own colours, so it reads as a helper over the wizard rather
+            than one more part of the form. */}
+        <div className="flex items-center gap-2 bg-bg-sidebar px-3 py-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-white"><Bot size={15} /></span>
+          <span className="text-[13px] font-semibold text-text-on-dark">{t('wizard.askDockTitle')}</span>
+          <span className="ml-1 text-[11px] text-text-on-dark/60">{t('wizard.askLocal')}</span>
+          <button onClick={onToggle} title={t('wizard.exClose')} className="ml-auto p-1 text-text-on-dark/70 hover:text-text-on-dark">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="min-h-0 overflow-auto">{children}</div>
+      </div>
+      <button onClick={onToggle} data-testid="ask-ai-dock" title={t('wizard.askDockTitle')}
+              className="pointer-events-auto relative flex items-center gap-2 rounded-full bg-bg-sidebar py-1.5 pl-1.5 pr-4 text-text-on-dark shadow-lg hover:opacity-90">
+        {/* Dark like its panel's header: the orange was the save button's. */}
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-white"><Bot size={18} /></span>
+        <span className="text-[12.5px] font-semibold">{t('wizard.askDock')}</span>
+        {alert && !open && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-bg-card bg-error" />}
+      </button>
+    </div>,
+    document.body,
+  )
+}
+
+
 /* ── what the system decided ──
    One card at the top of the panel: missing items in red first, then one line
    per decision the system made by itself (a wafer from the file name, sheets
@@ -2467,14 +2520,19 @@ function shortNotice(text: string): string {
   return first.split(/，(?:否則|若|如果)/)[0]
 }
 
-function DecisionSummary({ gaps, filled, warnings, children, t }: {
+function DecisionSummary({ gaps, filled, warnings, stats, t }: {
   gaps: TemplateGap[] | null
   filled: string[]
   warnings: string[]
-  children: React.ReactNode
+  /** How the detection went - one quiet line in this card, not a box of its
+   *  own above it (2026-12-10). */
+  stats: DetectResponse['stats'] | null
   t: (k: string, o?: Record<string, unknown>) => string
 }) {
   const missing = gaps ?? []
+  // Complete: the system's own decisions fold to one line (open on a click);
+  // something missing: they are shown, as they may be why.
+  const [showLines, setShowLines] = useState(false)
   const lines = [
     ...filled.map((f) => ({ ai: true, text: f })),
     ...warnings.map((w) => ({ ai: false, text: shortNotice(w) })),
@@ -2488,16 +2546,36 @@ function DecisionSummary({ gaps, filled, warnings, children, t }: {
           : gaps === null
             ? <><Loader2 size={14} className="animate-spin text-text-muted" /><span className="text-text-muted">{t('wizard.sumChecking')}</span></>
             : <><Check size={14} className="text-emerald-600" /><span className="text-emerald-700">{t('wizard.sumComplete')}</span></>}
+        {/* The fold sits top right, beside the verdict it explains. */}
+        {lines.length > 0 && (
+          <button type="button" onClick={() => setShowLines((v) => !v)} data-testid="decided-toggle"
+                  className="ml-auto flex shrink-0 items-center gap-1 text-[11px] font-semibold text-text-muted hover:text-text-secondary">
+            {t('wizard.sumDecidedN', { n: lines.length })}
+            <ChevronDown size={12} className={showLines || missing.length ? 'rotate-180' : ''} />
+          </button>
+        )}
       </div>
       {missing.map((g) => (
         <div key={g.key} className="flex gap-1.5 text-[12px] text-error">
           <span className="shrink-0 font-semibold">{g.label}</span><span>{g.hint}</span>
         </div>
       ))}
-      {lines.length > 0 && (
+      {(lines.length > 0 || stats) && (
         <div className="flex flex-col gap-1 border-t border-border-light pt-2">
-          <div className="text-[11px] font-semibold text-text-muted">{t('wizard.sumDecided')}</div>
-          {lines.map((l, i) => (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {stats && (
+              <span className="ml-auto flex items-center gap-1.5 text-[11px] text-text-muted" data-testid="detect-stats">
+                <Sparkles size={11} className="text-accent" />
+                {t('wizard.statsRules', { n: stats.ruleFields })}
+                <span>·</span>
+                <Cpu size={10} />
+                {t('wizard.statsAi', { n: stats.aiFields, calls: stats.aiCalls })}
+                <span>·</span>
+                {(stats.elapsedMs / 1000).toFixed(1)}s
+              </span>
+            )}
+          </div>
+          {(showLines || missing.length > 0) && lines.map((l, i) => (
             <div key={i} className="flex items-start gap-1.5 text-[12px] text-text-primary" data-testid={l.ai ? 'ai-filled' : undefined}>
               {l.ai ? <Sparkles size={12} className="mt-0.5 shrink-0 text-accent" /> : <Check size={12} className="mt-0.5 shrink-0 text-emerald-600" />}
               <span>{l.text}</span>
@@ -2505,7 +2583,6 @@ function DecisionSummary({ gaps, filled, warnings, children, t }: {
           ))}
         </div>
       )}
-      {children}
     </div>
   )
 }

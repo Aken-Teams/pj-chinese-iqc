@@ -213,7 +213,7 @@ class AIService:
             raise AIUnavailable(str(exc)[:300]) from exc
         text = _clean(response.choices[0].message.content)
         if not text:
-            raise AIUnavailable("模型沒有回應內容")
+            raise AIUnavailable("AI 沒有回應內容")
         return text
 
     def _build_prompt(

@@ -46,7 +46,7 @@ export function cannotUpload(vendor: Vendor): boolean {
 
 /** Where a file's wafer id comes from. Only two of the six real vendor formats
  *  surveyed in 2026-08 carry a per-row wafer id column. */
-export type WaferIdSource = 'column' | 'cell' | 'label' | 'filename' | 'single'
+export type WaferIdSource = 'column' | 'cell' | 'label' | 'filename' | 'single' | 'sheet'
 
 export interface VendorFormat {
   id: number

@@ -444,8 +444,8 @@ async def detect(
         aiCalls=ai_layout.CALL_COUNTER["n"],
         verifyRan=bool(verify),
         elapsedMs=elapsed_ms,
-        detectModel=(settings.LLM_DETECT_MODEL.split("/")[-1]
-                     if use_ai and ai_layout.is_configured() else None),
+        # Only whether AI took part - never which model (2026-12-10).
+        detectModel=("ai" if use_ai and ai_layout.is_configured() else None),
     )
 
     return DetectResponse(
@@ -834,8 +834,14 @@ def check_template(req: CheckRequest, db: Session = Depends(get_db),
     layout = {k: v for k, v in req.template.model_dump().items() if k != "format_name"}
     vendor = db.query(Vendor).filter(Vendor.id == req.vendor_id).first() if req.vendor_id else None
     sample = os.path.join(settings.UPLOAD_DIR, _safe_token(req.file_token)) if req.file_token else None
+    erp = site_has_erp(db, _site_of(user, req.site))
+    # productFromErp tells the screen the same thing the gaps already assume:
+    # at a site with an ERP 用料表 the 型號 is picked from it at upload, so an
+    # unset product is not shown red (2026-12-10: 創圓 at 強茂 read 「未設定」
+    # beside a template the check called complete).
     return {"gaps": template_gaps(layout, vendor.code if vendor else "X", sample,
-                                  product_from_erp=site_has_erp(db, _site_of(user, req.site)))}
+                                  product_from_erp=erp),
+            "productFromErp": erp}
 
 
 class SameFormatRequest(BaseModel):
@@ -1284,11 +1290,24 @@ def _solved(topic: str, reads: dict | None, template: dict) -> bool:
         from app.services.template_check import _is_fixed_string
         return _clean_id(reads.get("lot")) and not _is_fixed_string(template.get("lot_id_filename_pattern"))
     if topic == "product":
-        return bool(template.get("product_at_upload")) or _clean_id(reads.get("product"))
+        if _clean_id(reads.get("product")):
+            return True
+        # Chosen at upload, and nothing else set that would read it (and read
+        # "-"): 2026-12-10 the model added a file-name rule to a template set
+        # to 上傳時選擇, and the old check passed it on the flag alone.
+        return bool(template.get("product_at_upload")) and not any(
+            template.get(k) for k in ("product_id_cell", "product_id_col", "product_id_label",
+                                      "product_id_filename_pattern"))
     if topic == "wafer":
         ids = reads.get("waferIds") or []
         return bool(reads.get("wafers")) and bool(ids) and all(_clean_id(w) for w in ids)
     return True
+
+
+# What a question about one value may change. Asked about the lot, the
+# model's answer may not move the header row: the rest is the detection's,
+# and the answer has to agree with it.
+_TOPIC_KEYS = {"lot": ("lot_id_",), "product": ("product_",), "wafer": ("wafer_id_",)}
 
 
 # Tried when wafer numbers come out with a stray mark (",001", "#03 "): the
@@ -1326,8 +1345,19 @@ _ASK_SYSTEM = (
     "儲存格值寫成 \"列,欄\"；pattern 是 Python 正規表達式，第一個群組取出值；"
     "*_filename_pattern 套用在不含副檔名的檔名。"
     "批號每批不同：pattern 不可寫死這個檔的批號文字，要寫成規則（例如 ^(.+?)-\\d{1,3}$）。"
-    "只回 JSON：{\"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
+    "只回答跟這份 CP 檔案或模板設定有關的問題；其他問題（閒聊、一般知識、寫程式、別的系統功能等）"
+    "一律 related 給 false、answer 給空字串、patch 給 null。"
+    "只回 JSON：{\"related\": true 或 false, \"answer\": \"給使用者的說明\", \"patch\": {欄位: 值} 或 null}。"
     "沒有把握就 patch 給 null。")
+
+
+# Said instead of answering a question that is not about the template
+# (2026-12-10: the helper answers template questions and nothing else).
+_OFF_TOPIC = {
+    "zh-TW": "我只能回答這份模板的設定問題（例如批號、型號、片號要從哪裡取）。",
+    "zh-CN": "我只能回答这份模板的设置问题（例如批号、型号、片号要从哪里取）。",
+    "en": "I can only answer questions about this template's settings (where the lot, product or wafer number comes from).",
+}
 
 
 @router.post("/ask")
@@ -1355,7 +1385,14 @@ def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
     except Exception:  # noqa: BLE001
         now = {}
     out = {"topic": topic, "now": now, "nowOk": _solved(topic, now, draft),
-           "answer": "", "patch": None, "reads": None, "complete": False}
+           "answer": "", "patch": None, "reads": None, "complete": False, "offTopic": False}
+    # Asked about something the detection already settled: the answer is the
+    # detection's - what is set and what it reads - and the model is not asked
+    # for another opinion. Only an empty or red value goes to the model
+    # (2026-12-10: it proposed the file name for a 型號 set to 上傳時選擇).
+    if topic in _TOPIC_KEYS and out["nowOk"]:
+        out["complete"] = True
+        return out
     if not ai_layout.is_configured():
         out["answer"] = "本地 AI 目前沒有啟用，請聯絡系統管理員。"
         return out
@@ -1368,10 +1405,19 @@ def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
            req.question.strip()[:500]))
     reply = ai_layout._ask(settings.LLM_DETECT_MODEL, _ASK_SYSTEM % lang, user_msg,
                            feature="layout_ask", user_id=user.id) or {}
+    if reply.get("related") is False:
+        out.update(answer=_OFF_TOPIC.get(req.lang, _OFF_TOPIC["zh-TW"]), offTopic=True)
+        return out
     # The model now and then emits a broken character mid-word; drop it.
     answer = str(reply.get("answer") or "").replace("�", "")[:600]
     patch = reply.get("patch") if isinstance(reply.get("patch"), dict) else {}
     patch = {k: v for k, v in patch.items() if k in _ASK_FIELDS}
+    if topic in _TOPIC_KEYS:
+        patch = {k: v for k, v in patch.items() if k.startswith(_TOPIC_KEYS[topic])}
+    else:
+        # A free question may fill what is empty, never overwrite a value the
+        # detection set.
+        patch = {k: v for k, v in patch.items() if draft.get(k) in (None, "", False)}
     for k in [k for k in patch if k.endswith("_pattern") and patch[k]]:
         try:
             re.compile(str(patch[k]))
@@ -1400,10 +1446,16 @@ def ask_ai(req: AskRequest, user: User = Depends(get_current_user)):
         if fixed:
             patch = {**patch, **fixed[0]}
             reads = fixed[1]
-    if patch and _solved(topic, reads, {**draft, **patch}):
+    # Nothing the detection read right may read worse after it.
+    kept = all(_solved(tp, reads, {**draft, **patch}) for tp in _TOPIC_KEYS
+               if _solved(tp, now, draft)) if patch else False
+    if patch and kept and _solved(topic, reads, {**draft, **patch}):
         out.update(patch=patch, reads=reads, complete=True, answer=answer)
-    elif not patch and out["nowOk"]:
-        out.update(complete=True, answer=answer)
+    elif out["nowOk"]:
+        # Already reads right. A suggestion that did not was dropped above, and
+        # so is the model's text about it: "沒有找到" over a template that
+        # already read HAUM88 (2026-12-10) was the wrong answer.
+        out.update(complete=True, answer=answer if not reply.get("patch") else "")
     # Otherwise: not complete - the screen shows the manual steps, and the
     # model's partial reasoning is not shown at all.
     return out

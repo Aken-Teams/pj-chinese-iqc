@@ -150,7 +150,7 @@ def summarise_cross_lot(payload: dict[str, Any], param_name: str,
     """(summary text, model name). Raises RuntimeError when no gateway is set."""
     client = _client()
     if client is None:
-        raise RuntimeError("LLM_BASE_URL is not configured")
+        raise RuntimeError("AI 服務未設定")
 
     brief = build_brief(payload, param_name)
     model = settings.LLM_DETECT_MODEL

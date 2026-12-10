@@ -146,7 +146,6 @@ export async function downloadRawData(lotIds: number[]): Promise<void> {
 
 export interface CrossLotSummary {
   summary: string
-  model: string
   lotCount: number
   paramName: string
 }

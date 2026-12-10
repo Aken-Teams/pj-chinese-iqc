@@ -170,14 +170,14 @@ def autofill(det: LayoutDetection, grid, path: str, file_name: str, *,
         patch = _model_patch("product", answer.get("product"))
         got = accept(patch, "product") if patch else None
         if got:
-            put(patch, "AI 補齊：本地模型判斷型號是「%s」" % got, 0.7)
+            put(patch, "AI 補齊：判斷型號是「%s」" % got, 0.7)
             notes.append("型號：AI 判斷是「%s」，請確認" % got)
             need_product = False
     if need_lot and answer:
         patch = _model_patch("lot", answer.get("lot"))
         got = accept(patch, "lot") if patch else None
         if got:
-            put(patch, "AI 補齊：本地模型判斷批號是「%s」" % got, 0.7)
+            put(patch, "AI 補齊：判斷批號是「%s」" % got, 0.7)
             notes.append("批號：AI 判斷是「%s」，請確認" % got)
             need_lot = False
     if need_lot:
